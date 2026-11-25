@@ -10,10 +10,14 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\Features\SupportTesting\Testable;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Helpers\SeedSharedReferenceData;
@@ -312,8 +316,10 @@ function seedDemoGameSystems()
  * would have stamped (MEM291): pass the id (HasPlatformUuid generation
  * never runs without a save) and any NOT NULL timestamp columns through
  * $extra, and mirror observer side effects the rows' readers actually
- * depend on (e.g. GameParticipantObserver's approved_at stamp on Approved
- * rows). Rows whose model events matter to what is being asserted stay on
+ * depend on (e.g. the participant observers' approved_at stamp on Approved
+ * rows — GameParticipantObserver and CampaignParticipantObserver alike, so a
+ * bulk-inserted Approved row reads as "never approved" by the agreement lock).
+ * Rows whose model events matter to what is being asserted stay on
  * factory create() — bulk-insert only pure volume.
  *
  * Defined here (not per-file) so every Pest process sees it — the badge
@@ -421,6 +427,63 @@ function countStatus(Game $game, ParticipantStatus $status): int
     return $game->participants()
         ->where('status', $status->value)
         ->count();
+}
+
+/**
+ * Strip the metadata sidecar of a Livewire temporary upload a test picked on a
+ * form, so every later read of that upload takes its PRODUCTION branch.
+ *
+ * `->set('<property>', <file>)` drives the real upload round trip, so the form
+ * holds a real TemporaryUploadedFile on the temporary disk. The harness stores a
+ * `<hash>.json` sidecar next to it, and TemporaryUploadedFile::getSize() and
+ * ::getMimeType() answer from that sidecar only under runningUnitTests() — the
+ * branch that hides a read of an upload AFTER it was stored. Stripping `size`
+ * and `type` makes both reads hit the temporary file itself, exactly as in
+ * production, where a stored upload is already gone.
+ *
+ * Defined here (not per-file) so every Pest process sees it, whichever suite
+ * exercises a consumed upload.
+ */
+function stripTemporaryUploadMetadata(Testable $form, string $property = 'cover_image'): void
+{
+    $upload = $form->get($property);
+
+    if (! $upload instanceof TemporaryUploadedFile) {
+        throw new RuntimeException("Pick an upload on [{$property}] before stripping its metadata sidecar.");
+    }
+
+    $disk = FileUploadConfiguration::storage();
+    $sidecar = FileUploadConfiguration::path($upload->getFilename().'.json');
+    $meta = json_decode((string) $disk->get($sidecar), true);
+
+    if (! is_array($meta) || ! isset($meta['size'], $meta['type'])) {
+        throw new RuntimeException('The metadata sidecar of the picked upload was not found: the Livewire upload harness changed.');
+    }
+
+    $disk->put($sidecar, json_encode(Arr::except($meta, ['size', 'type'])));
+}
+
+/**
+ * Whether a rendered form shows the input or select with the given id as
+ * disabled. Read off the tag itself, so the attribute order of the markup is
+ * not part of the assertion.
+ */
+function htmlFieldIsDisabled(string $html, string $id): bool
+{
+    return (bool) preg_match('/<(?:input|select)\b[^>]*\bid="'.preg_quote($id, '/').'"[^>]*\bdisabled/', $html);
+}
+
+/**
+ * Whether a rendered <select> shows its option with the given value as disabled.
+ * Only that select's own options are read, whatever else the page renders.
+ */
+function htmlSelectOptionIsDisabled(string $html, string $selectId, string $value): bool
+{
+    if (preg_match('/<select\b[^>]*\bid="'.preg_quote($selectId, '/').'"[^>]*>(.*?)<\/select>/s', $html, $select) !== 1) {
+        return false;
+    }
+
+    return (bool) preg_match('/<option value="'.preg_quote($value, '/').'"[^>]*\bdisabled/', $select[1]);
 }
 
 // ── SEO Test Helpers ──────────────────────────────────────────────────────

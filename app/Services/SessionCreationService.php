@@ -17,7 +17,8 @@ use RuntimeException;
  *
  * The service owns everything that happens AFTER the Livewire component has
  * authorized the user, validated the form, and built its translatable values:
- * the bench-mode GM gate, gathering field scrubbing, pivot canonicalization,
+ * the bench-mode GM gate, the gathering scrub (bench mode and reliability only),
+ * pivot canonicalization,
  * the create transaction (model + owner participant + canonical pivot sync +
  * the zero-offered-system invariant), the cover upload, and the GM short
  * link. Components keep authorization, validation, Livewire error feedback,
@@ -36,6 +37,7 @@ use RuntimeException;
  *     complexity: string|null,
  *     min_reliability_preference?: string|null,
  *     cover_image: UploadedFile|null,
+ *     recreates_game_id?: string|null,
  * }
  * @phpstan-type SessionCreationContext array{
  *     validated: array<string, mixed>,
@@ -47,6 +49,7 @@ use RuntimeException;
  *     min_reliability_preference: string|null,
  *     pivot_system_ids: list<string>,
  *     owner_id: int|string|null,
+ *     recreates_game_id: string|null,
  * }
  */
 class SessionCreationService
@@ -97,10 +100,11 @@ class SessionCreationService
             $benchMode = false;
         }
 
-        // Gatherings are multi-system social sessions: force complexity/bench/
-        // reliability clean so the warm form can't persist GM-complexity state.
+        // Gatherings are multi-system social sessions: the bench switch and the
+        // reliability preference are not on the gathering form, so they are forced
+        // clean. The complexity IS on that form (D325): the value the host typed is kept.
         $isGathering = ($validated['game_type'] ?? null) === 'gathering';
-        $complexity = $isGathering ? null : $draft['complexity'];
+        $complexity = $draft['complexity'];
         $minReliabilityPreference = $isGathering ? null : ($draft['min_reliability_preference'] ?? null);
         $benchMode = $isGathering ? false : $benchMode;
 
@@ -110,7 +114,18 @@ class SessionCreationService
         // single picker carries one system.
         $pivotSystemIds = $this->canonicalSystemIds($validated, $isGathering);
 
-        $model = DB::transaction(function () use ($draft, $creator, $entityType, $makeModel, $afterSync, $vibeFlags, $benchMode, $complexity, $minReliabilityPreference, $pivotSystemIds) {
+        // Linked recreate (D318/D319): the cancelled predecessor this game
+        // replaces, already validated by the component (its game, cancelled,
+        // declared, no replacement yet). Only a well-formed id travels on.
+        // Whether it may STILL be carried is decided inside the transaction
+        // (claimRecreateLink): the one condition that can change between the
+        // component's check and the insert is whether a replacement exists.
+        $recreatesGameId = $draft['recreates_game_id'] ?? null;
+        $recreatesGameId = is_string($recreatesGameId) && $recreatesGameId !== '' ? $recreatesGameId : null;
+
+        $model = DB::transaction(function () use ($draft, $creator, $entityType, $makeModel, $afterSync, $vibeFlags, $benchMode, $complexity, $minReliabilityPreference, $pivotSystemIds, $recreatesGameId) {
+            $recreatesGameId = $this->claimRecreateLink($recreatesGameId);
+
             /** @var SessionCreationContext $context */
             $context = [
                 'validated' => $draft['validated'],
@@ -122,6 +137,7 @@ class SessionCreationService
                 'min_reliability_preference' => $minReliabilityPreference,
                 'pivot_system_ids' => $pivotSystemIds,
                 'owner_id' => $creator->getKey(),
+                'recreates_game_id' => $recreatesGameId,
             ];
 
             $model = $makeModel($context);
@@ -160,6 +176,16 @@ class SessionCreationService
             return $model;
         });
 
+        // Linked recreate: the host's late-cancel offence on the cancelled
+        // predecessor turns neutral ONLY now that the replacement is committed
+        // (D319). Deliberately outside and after the create transaction — the
+        // game exists whether or not the offence resolves. Failure-isolated:
+        // a failed resolve leaves the offence standing, which is the safe
+        // default, and must never make game creation fail.
+        if ($model instanceof Game && $model->recreates_game_id !== null) {
+            $this->resolveLinkedRecreate($model);
+        }
+
         // Persist the host-uploaded cover to the Spatie 'cover' collection.
         // singleFile() on the collection means a fresh upload replaces any
         // prior cover. Runs OUTSIDE the create transaction: media storage
@@ -169,13 +195,17 @@ class SessionCreationService
         $coverImage = $draft['cover_image'];
         if ($coverImage instanceof UploadedFile) {
             try {
-                $model->addMedia($coverImage)->toMediaCollection('cover');
+                // The stored model, never the upload: toMediaCollection() consumes a
+                // Livewire temporary upload, so every later read of the upload's
+                // mime type or size would hit a file that no longer exists and
+                // report a cover that WAS stored as a failed upload.
+                $media = $model->addMedia($coverImage)->toMediaCollection('cover');
 
                 Log::info(ucfirst($entityType).' cover image uploaded', [
                     $entityType.'_id' => $model->getKey(),
                     'owner_id' => $creator->id,
-                    'mime' => $coverImage->getMimeType(),
-                    'size' => $coverImage->getSize(),
+                    'mime' => $media->mime_type,
+                    'size' => $media->size,
                 ]);
             } catch (\Throwable $e) {
                 // Upload failures are non-fatal: the entity is already created
@@ -209,6 +239,75 @@ class SessionCreationService
         }
 
         return $model;
+    }
+
+    /**
+     * Resolve the linked recreate for a just-published game, never throwing.
+     *
+     * Mirrors the offence guard in GamesPage::cancelGame: any failure is logged
+     * as recreate.resolve_failed and swallowed, because the game is already
+     * created and the offence standing is the safe default (D319).
+     */
+    private function resolveLinkedRecreate(Game $game): void
+    {
+        $recreatesGameId = $game->recreates_game_id;
+
+        if ($recreatesGameId === null) {
+            return;
+        }
+
+        try {
+            $predecessor = Game::query()->find($recreatesGameId);
+
+            if ($predecessor !== null) {
+                app(AttendanceService::class)->resolveLinkedRecreate($predecessor, $game);
+            }
+        } catch (\Throwable $e) {
+            Log::error('recreate.resolve_failed', [
+                'game_id' => $game->getKey(),
+                'recreates_game_id' => $recreatesGameId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * The link a new game may carry to its cancelled predecessor — or null
+     * when it may carry none, and it is published as a plain, unlinked game.
+     *
+     * "At most one replacement per cancelled game" is enforced in the create
+     * flow, not by a unique index (D322): a duplicate must degrade to an
+     * unlinked game, never fail game creation. The form checks the target
+     * before this transaction, and two forms can both pass that check — each
+     * sees no replacement before the other commits. So the one condition that
+     * can change in that window is decided again here, under the predecessor's
+     * row lock: the second publish waits for the first to commit, then sees
+     * its replacement. Two linked games would each offer the host the same
+     * former roster to re-invite.
+     *
+     * Called inside the create transaction, so the hold lasts through the
+     * insert. A predecessor that no longer exists detaches the same way — the
+     * link is never allowed to fail the replacement.
+     */
+    private function claimRecreateLink(?string $recreatesGameId): ?string
+    {
+        if ($recreatesGameId === null) {
+            return null;
+        }
+
+        /** @var Game|null $predecessor */
+        $predecessor = Game::query()->whereKey($recreatesGameId)->lockForUpdate()->first();
+
+        if ($predecessor === null || $predecessor->recreatedBy()->exists()) {
+            Log::info('recreate.link_dropped', [
+                'recreates_game_id' => $recreatesGameId,
+                'reason' => $predecessor === null ? 'predecessor_missing' : 'replacement_exists',
+            ]);
+
+            return null;
+        }
+
+        return $recreatesGameId;
     }
 
     /**

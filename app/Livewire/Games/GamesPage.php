@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Games;
 
-use App\Enums\ActivityType;
 use App\Enums\CalendarSyncOperation;
 use App\Enums\GameStatus;
 use App\Enums\NotificationCategory;
@@ -12,11 +11,10 @@ use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Notifications\EntityCancelled;
 use App\Notifications\EntityCompleted;
-use App\Notifications\EntityUpdated;
-use App\Services\ActivityLogService;
 use App\Services\AttendanceService;
 use App\Services\Calendar\CalendarSyncDispatcher;
 use App\Services\DebriefingService;
+use App\Services\Edit\AgreementEditService;
 use App\Services\MyGamesBoardService;
 use App\Services\NotificationService;
 use App\Services\ParticipantLifecycle;
@@ -26,6 +24,7 @@ use App\Traits\HandlesInvitations;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -118,6 +117,15 @@ class GamesPage extends Component
 
     // Venue search/address actions provided by EditsVenueLocation trait
 
+    /**
+     * Save the inline edit modal. Validation, the public-visibility gate and
+     * the no-op filter run here; the write itself goes through
+     * {@see AgreementEditService::apply()} — the one place that decides what a
+     * change is worth to the participants (D313) and whether the agreement lock
+     * refuses it (D314). This method carries no tier logic of its own.
+     *
+     * @throws ValidationException From $this->validate(), or from the edit service when a Tier-1 change hits an agreement-locked game — under the `edit` key the modal renders.
+     */
     public function saveGameEdit(): void
     {
         if ($this->editingGameId === null) {
@@ -133,6 +141,8 @@ class GamesPage extends Component
             'edit_expected_duration' => 'nullable|numeric|min:0.5|max:24',
             'edit_visibility' => Visibility::validationRule(),
             'edit_location_details' => 'nullable|string|max:1000',
+            'edit_location_id' => 'nullable|uuid|exists:locations,id',
+            'edit_location_instructions' => 'nullable|string|max:1000',
         ]);
 
         // Gate public visibility
@@ -175,55 +185,12 @@ class GamesPage extends Component
             return;
         }
 
-        $game->fill($changes)->save();
-
-        // Log activity
-        app(ActivityLogService::class)->log(
-            ActivityType::GameUpdated,
-            authenticatedUser(),
-            $game,
-            ['changed_fields' => array_keys($changes)],
-        );
-
-        Log::info('Game updated', [
-            'game_id' => $game->id,
-            'owner_id' => $game->owner_id,
-            'changed_fields' => array_keys($changes),
-        ]);
-
-        // Managed-sync trigger (M083/S03-T03): a venue/detail edit re-upserts
-        // the game on every connected calendar that carries it (host,
-        // approved participants, approved campaign members — the feed's
-        // audience rule, one queued job per user, chunked). Idempotent: an
-        // unchanged payload is a no-op patch; out-of-window occurrences
-        // never fan out.
-        CalendarSyncDispatcher::dispatchToRoster($game, CalendarSyncOperation::Upsert);
-
-        // Notify participants (excluding owner) — every change surfaces now,
-        // including arrival-instruction edits, which previously notified nobody.
-        try {
-            $participants = $game->participants()
-                ->where('status', 'approved')
-                ->where('user_id', '!=', $game->owner_id)
-                ->with('user')
-                ->get();
-
-            foreach ($participants as $participant) {
-                if ($participant->user === null) {
-                    continue;
-                }
-                app(NotificationService::class)->send(
-                    $participant->user,
-                    new EntityUpdated($game, array_keys($changes)),
-                    NotificationCategory::GameUpdated,
-                );
-            }
-        } catch (\Throwable $e) {
-            Log::error('notification.game_updated_dispatch_failed', [
-                'game_id' => $game->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
+        // The ONE write path for owner field changes. It is deliberately NOT
+        // wrapped in a try/catch: when a Tier-1 change hits an agreement-locked
+        // game it throws a ValidationException that Livewire places in the error
+        // bag — the modal stays open and renders the reason, and nothing below
+        // runs, so a refused edit never flashes a success.
+        app(AgreementEditService::class)->apply($game, $changes, authenticatedUser());
 
         $this->cancelEdit();
         session()->flash('success', __('games.flash_game_updated'));
@@ -249,6 +216,11 @@ class GamesPage extends Component
         // See MyGamesBoardService for the bucketing contract.
         $board = app(MyGamesBoardService::class)->build($user, $this->activityFeedLimit);
 
+        // The game in the edit modal, read on every render of an open modal so
+        // its Tier-1 controls show as locked the moment the lock exists (D314).
+        // Rendering only: the gate is AgreementEditService's.
+        $editingGame = $this->editingGameId !== null ? Game::query()->find($this->editingGameId) : null;
+
         return view('livewire.games.games-page', [
             'needsAttention' => $board['needs_attention'],
             'upcomingHosting' => $board['upcoming_hosting'],
@@ -258,6 +230,8 @@ class GamesPage extends Component
             'archiveGames' => $board['archive'],
             'activityFeed' => $board['activity_feed'],
             'hasAnyGames' => $board['has_any_games'],
+            'editingGameLockedAt' => $editingGame?->agreementLockedAt(),
+            'editingGameIsPublic' => $editingGame?->visibility === Visibility::Public,
         ]);
     }
 
@@ -296,17 +270,129 @@ class GamesPage extends Component
 
     public function cancelGame(string $id): void
     {
+        $game = $this->scheduledGameForCancellation($id);
+
+        if ($game === null) {
+            return;
+        }
+
+        $this->cancelScheduledGame($game);
+    }
+
+    /**
+     * "Recreate with changes" (linked recreate, D318/D319): the host declares
+     * the recreate, the game is cancelled exactly like {@see cancelGame}, and
+     * the host lands on the create form pre-filled from the cancelled game,
+     * with ?recreate= carrying the link.
+     *
+     * The declaration is the host's explicit choice — it is never inferred
+     * from a later clone — and it is stamped before the cancellation so it is
+     * on record when the late-cancel offence is recorded. The offence itself
+     * is recorded exactly as today; AttendanceService::resolveLinkedRecreate()
+     * neutralises it only once the replacement is published.
+     */
+    public function recreateGame(string $id): void
+    {
+        $game = $this->scheduledGameForCancellation($id);
+
+        if ($game === null) {
+            return;
+        }
+
+        // Stamped in memory first: the cancellation's own save persists the
+        // declaration in the SAME write as the status flip, so a declared
+        // game can never be left un-cancelled and the model's saved hooks run
+        // once, exactly as they do for a plain cancel. If another request
+        // cancelled the game first, nothing was saved and there is no
+        // declaration to carry to the form.
+        $game->recreate_declared_at = now();
+
+        if (! $this->cancelScheduledGame($game)) {
+            return;
+        }
+
+        Log::info('recreate.declared', [
+            'game_id' => $game->id,
+            'host_id' => $game->owner_id,
+        ]);
+
+        $this->redirect(route('games.create', ['recreate' => $game->id]), navigate: true);
+    }
+
+    /**
+     * The guards every cancel-path action shares: the game must exist, the
+     * user must pass GamePolicy::update, and only a scheduled game can be
+     * cancelled. Returns null once refused, with the reason flashed.
+     */
+    private function scheduledGameForCancellation(string $id): ?Game
+    {
         $game = Game::findOrFail($id);
         $this->authorize('update', $game);
 
         if ($game->status !== GameStatus::Scheduled) {
             session()->flash('error', __('games.error_game_not_scheduled'));
 
-            return;
+            return null;
         }
 
-        $game->status = GameStatus::Canceled;
-        $game->save();
+        return $game;
+    }
+
+    /**
+     * Move a scheduled game to $status under its row lock — or report that it
+     * was no longer scheduled, so the caller does nothing else.
+     *
+     * The status check in scheduledGameForCancellation() is the cheap, unlocked
+     * guard. This is the load-bearing one. Livewire queues actions within a
+     * component, but the board open in two tabs is two components: both
+     * requests can pass the unlocked check before either writes, and a late
+     * cancel records a host offence every time it runs. The row is locked and
+     * read again, so the second request waits for the first and finds the game
+     * already flipped: one offence, one cascade, one notice per game.
+     *
+     * The caller's instance is the one saved, so a stamp it already carries in
+     * memory (the recreate declaration) is written in the same save as the
+     * flip. $afterFlip runs in the same transaction, after the save.
+     *
+     * @param  callable():void|null  $afterFlip
+     */
+    private function transitionScheduledGame(Game $game, GameStatus $status, ?callable $afterFlip = null): bool
+    {
+        return DB::transaction(function () use ($game, $status, $afterFlip): bool {
+            /** @var Game|null $row */
+            $row = Game::query()->whereKey($game->getKey())->lockForUpdate()->first();
+
+            if ($row?->status !== GameStatus::Scheduled) {
+                return false;
+            }
+
+            $game->status = $status;
+            $game->save();
+
+            if ($afterFlip !== null) {
+                $afterFlip();
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Cancel a scheduled game: the status flip, the host late-cancel offence,
+     * the waitlist/bench cascade and the participant notifications. This is
+     * the one cancellation body — cancelGame() and recreateGame() both call
+     * it, so the two paths cannot drift.
+     *
+     * Returns false, having done nothing, when another request already took
+     * the game out of Scheduled (see transitionScheduledGame()).
+     */
+    private function cancelScheduledGame(Game $game): bool
+    {
+        if (! $this->transitionScheduledGame($game, GameStatus::Canceled)) {
+            session()->flash('error', __('games.error_game_not_scheduled'));
+
+            return false;
+        }
 
         Log::info('Game canceled', [
             'game_id' => $game->id,
@@ -356,6 +442,8 @@ class GamesPage extends Component
         }
 
         session()->flash('success', __('games.flash_game_canceled'));
+
+        return true;
     }
 
     public function completeGame(string $id): void
@@ -369,13 +457,19 @@ class GamesPage extends Component
             return;
         }
 
-        DB::transaction(function () use ($game) {
-            $game->status = GameStatus::Completed;
-            $game->save();
+        // Completion and the attendance window it opens stay in one
+        // transaction, as before — with the flip now decided under the lock.
+        $completed = $this->transitionScheduledGame(
+            $game,
+            GameStatus::Completed,
+            fn () => app(AttendanceService::class)->handleGameCompletion($game),
+        );
 
-            // Open attendance reporting window
-            app(AttendanceService::class)->handleGameCompletion($game);
-        });
+        if (! $completed) {
+            session()->flash('error', __('games.error_game_not_scheduled'));
+
+            return;
+        }
 
         Log::info('Game completed', [
             'game_id' => $game->id,

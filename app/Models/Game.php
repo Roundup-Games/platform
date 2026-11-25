@@ -8,11 +8,13 @@ use App\Enums\GameType;
 use App\Enums\JournalEntryKind;
 use App\Enums\ParticipantStatus;
 use App\Enums\Visibility;
+use App\Models\Concerns\HasAgreementLock;
 use App\Models\Concerns\HasCapacity;
 use App\Models\Concerns\HasEntitySeo;
 use App\Models\Concerns\HasPlatformUuid;
 use App\Models\Concerns\HasShareToken;
 use App\Models\Concerns\VisibleToScope;
+use App\Services\AttendanceService;
 use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use App\Services\ShortLinkService;
@@ -46,6 +48,7 @@ use Spatie\SchemaOrg\Place;
 use Spatie\SchemaOrg\PostalAddress;
 use Spatie\SchemaOrg\Thing;
 use Spatie\Translatable\HasTranslations;
+use Throwable;
 
 /**
  * @property Carbon|null $date_time
@@ -61,6 +64,8 @@ use Spatie\Translatable\HasTranslations;
  * @property Carbon|null $attendance_window_opens_at
  * @property Carbon|null $attendance_window_closes_at
  * @property Carbon|null $attendance_resolved_at
+ * @property string|null $recreates_game_id
+ * @property Carbon|null $recreate_declared_at
  * @property GameType|null $game_type
  * @property Visibility|null $visibility
  * @property GameStatus|null $status
@@ -80,6 +85,7 @@ use Spatie\Translatable\HasTranslations;
  */
 class Game extends Model implements HasMedia, TicketSubject
 {
+    use HasAgreementLock;
     use HasCapacity;
     use HasEntitySeo;
 
@@ -166,6 +172,12 @@ class Game extends Model implements HasMedia, TicketSubject
         // (Game::create(['game_system_id' => $id]) and factory overrides)
         // continues to work.
         'game_system_id', 'game_systems',
+        // Linked recreate (D318/D319): the replacement's link to its cancelled
+        // predecessor. The predecessor's pending "Recreate with changes"
+        // declaration (recreate_declared_at) is deliberately NOT fillable: it is
+        // what waives a late-cancel offence, and only the cancel flow stamps it
+        // — as a property assignment, never from a payload.
+        'recreates_game_id',
     ];
 
     protected function casts(): array
@@ -195,6 +207,7 @@ class Game extends Model implements HasMedia, TicketSubject
             'attendance_resolved_at' => 'datetime',
             'attendance_resolution_method' => 'string',
             'signup_cutoff_at' => 'datetime',
+            'recreate_declared_at' => 'datetime',
         ];
     }
 
@@ -229,6 +242,23 @@ class Game extends Model implements HasMedia, TicketSubject
                     'game_id' => $game->id,
                     'new_status' => $game->status->value,
                 ]);
+            }
+
+            // A cancelled replacement ends a linked recreate (D318/D319). The
+            // predecessor's offence stays waived, which is accepted for now
+            // (D333): this signal is what makes that reviewable. Logged from
+            // the model so every cancel path emits it — the owner's, Filament,
+            // a moderation takedown, anonymisation. A failed signal must never
+            // fail the cancellation.
+            if ($game->wasChanged('status') && $game->status === GameStatus::Canceled && $game->recreates_game_id !== null) {
+                try {
+                    app(AttendanceService::class)->noteCancelledReplacement($game);
+                } catch (Throwable $e) {
+                    Log::error('recreate.signal_failed', [
+                        'game_id' => $game->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
             }
         });
     }
@@ -371,6 +401,38 @@ class Game extends Model implements HasMedia, TicketSubject
                 $this->pendingGameSystemIds[] = $id;
             }
         }
+    }
+
+    /**
+     * The cancelled predecessor this game replaces (linked recreate, D318/
+     * D319). Carried by the NEW game; null for every unlinked game. The FK is
+     * nullOnDelete, so deleting the predecessor detaches rather than fails.
+     *
+     * @return BelongsTo<Game, $this>
+     */
+    public function recreates(): BelongsTo
+    {
+        return $this->belongsTo(Game::class, 'recreates_game_id');
+    }
+
+    /**
+     * The published replacement of this cancelled game — the inverse of
+     * recreates(). Null until a replacement is published from the "Recreate
+     * with changes" flow, and null for every game that was plain-cancelled.
+     *
+     * At most one replacement per cancelled game is enforced by the create
+     * flow (recreates_game_id is deliberately not UNIQUE, so a second publish
+     * from the same link degrades to an unlinked game instead of a 500); the
+     * relation therefore matches at most one row. latest('created_at') keeps
+     * the pick deterministic if that backstop is ever widened (same shape as
+     * recapEntry()).
+     *
+     * @return HasOne<Game, $this>
+     */
+    public function recreatedBy(): HasOne
+    {
+        return $this->hasOne(Game::class, 'recreates_game_id')
+            ->latest('created_at');
     }
 
     /**

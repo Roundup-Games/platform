@@ -11,6 +11,7 @@ use App\Models\Location;
 use App\Models\User;
 use App\Notifications\EntityUpdated;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -104,3 +105,36 @@ describe('Campaign location notification uses shared i18n key', function () {
 // shared trait more deeply through the game surface (3 field_location variants,
 // non-verified rejection, search-context, stdClass guard). The campaign-side
 // notification i18n tests above are the unique campaign-surface contracts.
+
+// ── The venue fields are validated like every other field the modal writes ──
+
+describe('venue fields are validated before they are written', function () {
+    it('rejects a venue id that no venue has, and writes nothing', function (string $venueId, string $rule) {
+        $campaign = createOwnedCampaignWithLocation($this->owner, $this->gameSystem);
+
+        Livewire::actingAs($this->owner)->test(CampaignsPage::class)
+            ->call('editCampaign', $campaign->id)
+            ->set('edit_location_id', $venueId)
+            ->call('saveCampaignEdit')
+            ->assertHasErrors(['edit_location_id' => $rule])
+            ->assertSet('editingCampaignId', $campaign->id);
+
+        expect($campaign->fresh()->location_id)->toBeNull();
+    })->with([
+        'not an id' => ['not-a-venue', 'uuid'],
+        'a well-formed id of no venue' => [(string) Str::uuid(), 'exists'],
+    ]);
+
+    it('rejects arrival instructions longer than a thousand characters', function () {
+        $campaign = createOwnedCampaignWithLocation($this->owner, $this->gameSystem);
+
+        Livewire::actingAs($this->owner)->test(CampaignsPage::class)
+            ->call('editCampaign', $campaign->id)
+            ->set('edit_location_instructions', str_repeat('a', 1001))
+            ->call('saveCampaignEdit')
+            ->assertHasErrors(['edit_location_instructions' => 'max'])
+            ->assertSet('editingCampaignId', $campaign->id);
+
+        expect($campaign->fresh()->location_instructions)->toBeNull();
+    });
+});

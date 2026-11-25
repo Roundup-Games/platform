@@ -11,6 +11,7 @@ use App\Models\Location;
 use App\Models\User;
 use App\Notifications\EntityUpdated;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -313,5 +314,38 @@ describe('EditsVenueLocation trait integration', function () {
         expect($result[0])->toBeArray();
         expect($result[0])->toHaveKeys(['id', 'name', 'city', 'address', 'venue_type', 'distance_km']);
         expect($result[0]['name'])->toBe('Board Game Cafe');
+    });
+});
+
+// ── The venue fields are validated like every other field the modal writes ──
+
+describe('venue fields are validated before they are written', function () {
+    it('rejects a venue id that no venue has, and writes nothing', function (string $venueId, string $rule) {
+        $game = createGameWithVenue($this->owner, $this->gameSystem);
+
+        Livewire::actingAs($this->owner)->test(GamesPage::class)
+            ->call('editGame', $game->id)
+            ->set('edit_location_id', $venueId)
+            ->call('saveGameEdit')
+            ->assertHasErrors(['edit_location_id' => $rule])
+            ->assertSet('editingGameId', $game->id);
+
+        expect($game->fresh()->location_id)->toBeNull();
+    })->with([
+        'not an id' => ['not-a-venue', 'uuid'],
+        'a well-formed id of no venue' => [(string) Str::uuid(), 'exists'],
+    ]);
+
+    it('rejects arrival instructions longer than a thousand characters', function () {
+        $game = createGameWithVenue($this->owner, $this->gameSystem);
+
+        Livewire::actingAs($this->owner)->test(GamesPage::class)
+            ->call('editGame', $game->id)
+            ->set('edit_location_instructions', str_repeat('a', 1001))
+            ->call('saveGameEdit')
+            ->assertHasErrors(['edit_location_instructions' => 'max'])
+            ->assertSet('editingGameId', $game->id);
+
+        expect($game->fresh()->location_instructions)->toBeNull();
     });
 });

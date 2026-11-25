@@ -245,6 +245,20 @@
                         </div>
 
                         <form wire:submit="saveGameEdit" class="space-y-4">
+                            {{-- The agreement lock (D314): AgreementEditService refuses a Tier-1 change on a game somebody has joined under this key — without this block the refusal is silent. --}}
+                            @error('edit') <p role="alert" class="mb-3 text-sm text-error">{{ $message }}</p> @enderror
+
+                            {{-- The agreement lock (D314), said up front: once somebody has joined, the Tier-1
+                                 controls of this modal read only, with the reason — a control that looks
+                                 editable and is then refused on save reads as a bug. The gate itself is
+                                 AgreementEditService's. --}}
+                            @if($editingGameLockedAt !== null)
+                                <p role="status" class="mb-3 flex items-start gap-2 text-sm text-on-surface-variant">
+                                    <span class="material-symbols-outlined text-base shrink-0" aria-hidden="true">lock</span>
+                                    <span>{{ __('games.content_agreement_locked', ['date' => format_date($editingGameLockedAt, 'datetime')]) }}</span>
+                                </p>
+                            @endif
+
                             <div>
                                 <label for="edit-game-name" class="block text-sm font-medium text-on-surface mb-1">{{ __('common.field_name') }}</label>
                                 <input type="text" id="edit-game-name" wire:model="edit_name"
@@ -263,7 +277,8 @@
                                 <div>
                                     <label for="edit-game-duration" class="block text-sm font-medium text-on-surface mb-1">{{ __('common.content_duration_hours') }}</label>
                                     <input type="number" id="edit-game-duration" wire:model="edit_expected_duration" step="0.5" min="0.5" max="24"
-                                           class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors" />
+                                           @disabled($editingGameLockedAt !== null)
+                                           class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors{{ $editingGameLockedAt !== null ? ' opacity-60 cursor-not-allowed' : '' }}" />
                                     @error('edit_expected_duration') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
                                 </div>
                                 <div>
@@ -272,7 +287,8 @@
                                             class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors">
                                         <option value="public">{{ __('common.content_public') }}</option>
                                         <option value="protected">{{ __('common.content_protected') }}</option>
-                                        <option value="private">{{ __('common.content_private') }}</option>
+                                        {{-- Only public → private is a Tier-1 change (D313): on a locked public game just that option is unavailable. --}}
+                                        <option value="private" @disabled($editingGameLockedAt !== null && $editingGameIsPublic)>{{ __('common.content_private') }}</option>
                                     </select>
                                     @error('edit_visibility') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
                                 </div>

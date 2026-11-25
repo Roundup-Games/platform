@@ -9,6 +9,7 @@ use App\Models\AttendanceReport;
 use App\Models\Event;
 use App\Models\EventAnnouncement;
 use App\Models\EventRegistration;
+use App\Models\Game;
 use App\Models\GameBulletin;
 use App\Models\GameSystem;
 use App\Models\Review;
@@ -86,7 +87,8 @@ function corpusNotificationDataset(): array
         'GameSystemRequestApproved', 'GameSystemRequestDuplicate',
         'GameSystemRequestRejected', 'NewApplication', 'NewFollower',
         'ParticipantJoined', 'ParticipantRemoved', 'PlayerBenched',
-        'PromotedFromBench', 'RecapPosted', 'ReviewReported', 'SeatDemoted',
+        'PromotedFromBench', 'RecapPosted', 'ReviewReported', 'RosterReinviteInvitation',
+        'SeatDemoted',
         'SessionAddedToCampaign', 'SessionReminder', 'TeamInvitation',
         'TeamMemberRemoved', 'WaitlistExpiredRejected', 'WaitlistPlaced',
         'WaitlistPromoted', 'WeeklyDigest',
@@ -319,6 +321,12 @@ it('renders every defined channel with non-empty payloads in both en and de', fu
             'ReviewReported' => new $fqcn(
                 $fx->review ??= Review::factory()->create(['report_reason' => 'inappropriate content']),
                 $fx->actor,
+            ),
+            'RosterReinviteInvitation' => new $fqcn(
+                $fx->game,
+                $fx->actor,
+                $fx->replaces ??= Game::factory()->create(['owner_id' => $fx->actor->id, 'name' => ['en' => 'Cancelled predecessor']]),
+                ['date_time'],
             ),
             'SeatDemoted' => new $fqcn($fx->game, 'attendance'),
             'SessionAddedToCampaign' => new $fqcn(

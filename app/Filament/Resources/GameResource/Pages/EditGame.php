@@ -5,6 +5,7 @@ namespace App\Filament\Resources\GameResource\Pages;
 use App\Enums\AttendanceResolutionMethod;
 use App\Enums\CalendarSyncOperation;
 use App\Enums\GameType;
+use App\Filament\Concerns\BindsAdminEditToAgreementLock;
 use App\Filament\Concerns\TransformsLocaleSwitchWithoutValidation;
 use App\Filament\Resources\GameResource;
 use App\Models\Event;
@@ -16,11 +17,14 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Support\Components\Attributes\Unexposed;
 use LaraZeus\SpatieTranslatable\Actions\LocaleSwitcher;
 use LaraZeus\SpatieTranslatable\Resources\Pages\EditRecord\Concerns\Translatable;
+use LogicException;
 
 class EditGame extends EditRecord
 {
+    use BindsAdminEditToAgreementLock;
     use TransformsLocaleSwitchWithoutValidation, Translatable {
         TransformsLocaleSwitchWithoutValidation::updatedActiveLocale insteadof Translatable;
     }
@@ -87,6 +91,69 @@ class EditGame extends EditRecord
         return $data;
     }
 
+    /**
+     * This page saves inside ONE database transaction.
+     *
+     * Filament wraps a resource page's save in a transaction only when the page
+     * or its panel says so, and the panel does not: by default every step of
+     * save() commits on its own. The agreement lock needs the opposite. The
+     * game row is locked in mutateFormDataBeforeSave() and has to stay locked
+     * until the record is written, so the page opts in — save() then opens the
+     * transaction before the form state is read and commits it after
+     * afterSave(), and a refused save has written nothing at all.
+     */
+    #[Unexposed]
+    public function hasDatabaseTransactions(): bool
+    {
+        return true;
+    }
+
+    /**
+     * D316: staff are bound by the agreement lock on the IDENTITY fields —
+     * the game type and the offered game system(s) — and free to correct
+     * everything else. Runs before the model and its pivot are written, so a
+     * refused save changes nothing.
+     *
+     * Values are read from the raw form state, not $data: the single-system
+     * picker and the type are ordinary dehydrated fields, but the Gathering
+     * multi-select never reaches $data (see BindsAdminEditToAgreementLock), and
+     * the translatable resource replays this hook per locale with only the
+     * translatable keys in $data.
+     *
+     * Every comparison is against the row under the lock, never the page's
+     * copy of it (see BindsAdminEditToAgreementLock::lockedAgreementRow()).
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $locked = $this->lockedAgreementRow();
+
+        if (! $locked instanceof Game) {
+            throw new LogicException('The game edit page binds the agreement lock on a game.');
+        }
+
+        if ($locked->isAgreementLocked()) {
+            $rawState = $this->rawFormState();
+
+            $submittedType = $rawState['game_type'] ?? null;
+
+            if (is_string($submittedType) && $submittedType !== $locked->game_type?->value) {
+                throw $this->agreementLockedException($locked, 'data.game_type', ['game_type']);
+            }
+
+            $this->refuseChangedGameSystems($locked, $rawState);
+
+            // Single-system picker (focused game types; hidden for Gatherings).
+            $submittedSystemId = $rawState['game_system_id'] ?? null;
+
+            if (is_string($submittedSystemId) && $submittedSystemId !== ''
+                && $submittedSystemId !== $locked->gameSystems()->first()?->id) {
+                throw $this->agreementLockedException($locked, 'data.game_system_id', ['game_system_id']);
+            }
+        }
+
+        return $data;
+    }
+
     protected function afterSave(): void
     {
         /** @var Game $record */
@@ -119,5 +186,11 @@ class EditGame extends EditRecord
         // re-patches content, so this seam is the only admin-path
         // propagation for date/venue/name changes.
         CalendarSyncDispatcher::dispatchToRoster($record, CalendarSyncOperation::Upsert);
+
+        // D316: the admin edit is logged with the admin as actor and announced
+        // to the approved participants, exactly like the owner path. Filament
+        // has already written the row here — no second write, only the
+        // announcement, and nothing at all when nothing changed.
+        $this->announceAdminEdit($record);
     }
 }

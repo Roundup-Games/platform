@@ -187,10 +187,11 @@ class WaitlistService
             throw new \LogicException('Confirmation window has expired.');
         }
 
-        // approved_at exists only on GameParticipant — CampaignParticipant
-        // has no such column, so passing it through this shared seam was
-        // silently discarded on the campaign path (surfaced by strict model
-        // mode's preventSilentlyDiscardingAttributes).
+        // Both participant models carry approved_at (campaigns since
+        // M084/S01-T01, for the agreement lock). Guarded on the model's
+        // fillable set because this is a shared seam — an unknown attribute
+        // would be silently discarded under strict model mode
+        // (preventSilentlyDiscardingAttributes).
         $update = [
             'status' => ParticipantStatus::Approved->value,
             'confirmation_expires_at' => null,
@@ -199,7 +200,13 @@ class WaitlistService
             $update['approved_at'] = now();
         }
 
-        $participant->update($update);
+        // This approval is what locks the agreement (D314): the edit gate
+        // (AgreementEditService::apply) reads approved_at while it holds the
+        // entity row. Take that row first — the canonical lock order
+        // (.ai/rules/services.md) — so an approval and a Tier-1 edit serialise.
+        $this->withEntityRowLocked($participant, $meta, function () use ($participant, $update): void {
+            $participant->update($update);
+        });
 
         Log::info('waitlist.confirmed', [
             $meta->foreignKey => $participant->getAttribute($meta->foreignKey),
@@ -372,20 +379,29 @@ class WaitlistService
             'status' => ParticipantStatus::Approved->value,
             'confirmation_expires_at' => null,
             'waitlisted_at' => null,
-            // promoted_manually distinguishes a host-intentional capacity
-            // override from a normal FIFO/confirmation promotion. It is set
-            // true ONLY here and exempts the player from capacity-demotion
-            // LIFO. Mass-assigned to game_participants only (Campaign's
-            // $fillable excludes it, so Campaign rows are a safe no-op).
-            'promoted_manually' => true,
         ];
+        // promoted_manually distinguishes a host-intentional capacity
+        // override from a normal FIFO/confirmation promotion. It is set
+        // true ONLY here and exempts the player from capacity-demotion
+        // LIFO. A game_participants column (capacity adjustment is
+        // Game-scoped), so guard on the model's fillable set: strict model
+        // mode (every non-production environment) turns an unconditional
+        // write into a MassAssignmentException on the campaign path, where
+        // production merely discards it.
+        if ($participant->isFillable('promoted_manually')) {
+            $update['promoted_manually'] = true;
+        }
 
-        // approved_at exists only on GameParticipant (see confirm() above).
+        // approved_at: both participant models carry it (see confirm() above).
         if ($participant->isFillable('approved_at')) {
             $update['approved_at'] = now();
         }
 
-        $participant->update($update);
+        // A host-initiated approval locks the agreement exactly like a
+        // confirmed promotion does — same lock, same order (see confirmPromotion()).
+        $this->withEntityRowLocked($participant, $meta, function () use ($participant, $update): void {
+            $participant->update($update);
+        });
 
         // Managed-sync trigger (M083/S03-T03): a manual host promotion is
         // an APPROVED seat — same calendar commitment as a confirmed
@@ -524,6 +540,34 @@ class WaitlistService
     }
 
     // ── Internal helpers ────────────────────────────────
+
+    /**
+     * Run $callback inside a transaction that holds the participant's entity
+     * row for the whole run — the entity first, then whatever $callback writes.
+     *
+     * An approval is what locks the agreement (D314): it stamps approved_at,
+     * and the edit gate (AgreementEditService::apply) reads that stamp while it
+     * holds the entity row. An approval therefore has to take the same row:
+     * taken, the two serialise and the gate either sees the approval or the
+     * approval sees the new terms; skipped, the approval can commit inside the
+     * gate's read-to-write window and confirm a participant onto terms that
+     * just changed under them. Every other approval path already locks the
+     * entity first (the canonical lock order, .ai/rules/services.md); this is
+     * the shared seam for the two that did not.
+     *
+     * @param  callable():void  $callback
+     */
+    private function withEntityRowLocked(Participant $participant, EntityMeta $meta, callable $callback): void
+    {
+        $entityId = $participant->getAttribute($meta->foreignKey);
+        \assert(is_string($entityId));
+
+        DB::transaction(function () use ($entityId, $meta, $callback): void {
+            $meta->entityClass::lockForUpdate()->findOrFail($entityId);
+
+            $callback();
+        });
+    }
 
     /**
      * Resolve entity metadata from a class string (used when only the class

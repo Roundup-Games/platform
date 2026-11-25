@@ -25,6 +25,14 @@ $confirmBtnClass = match($severity) {
     default => 'bg-error-container text-on-error-container hover:opacity-90',
 };
 
+// The confirm button is disabled while ITS OWN action is in flight. Livewire
+// queues an action fired during an in-flight request and sends it when that
+// request finishes: a double-click would otherwise send the action twice, and
+// the second one finds the work already done (a game already cancelled) and
+// answers with an error over the success the user has just seen. Scoped to the
+// method, so other requests on the page leave the button alone.
+$actionMethod = explode('(', $action, 2)[0];
+
 // Confirm icon defaults
 $effectiveConfirmIcon = $confirmIcon ?: match($severity) {
     'destructive' => 'delete',
@@ -75,6 +83,8 @@ $effectiveConfirmIcon = $confirmIcon ?: match($severity) {
                     <span class="text-on-surface-variant text-xs">{{ $message }}</span>
                 @endif
                 <button wire:click="{{ $action }}"
+                        wire:loading.attr="disabled"
+                        wire:target="{{ $actionMethod }}"
                         x-init="$nextTick(() => { if (isConfirming) $el.focus() })"
                         class="inline-flex items-center gap-1 px-2.5 py-1 {{ $confirmBtnClass }} text-xs font-medium rounded-lg transition-opacity">
                     @if($effectiveConfirmIcon)
@@ -96,6 +106,8 @@ $effectiveConfirmIcon = $confirmIcon ?: match($severity) {
                 @endif
                 <div class="flex items-center gap-2">
                     <button wire:click="{{ $action }}"
+                        wire:loading.attr="disabled"
+                        wire:target="{{ $actionMethod }}"
                             x-init="$nextTick(() => { if (isConfirming) $el.focus() })"
                             class="inline-flex items-center gap-1.5 px-4 py-2 {{ $confirmBtnClass }} text-sm font-medium rounded-lg transition-opacity">
                         @if($effectiveConfirmIcon)
@@ -114,6 +126,8 @@ $effectiveConfirmIcon = $confirmIcon ?: match($severity) {
             {{-- Compact: just confirm/dismiss buttons, no message --}}
             <div class="flex items-center gap-1.5">
                 <button wire:click="{{ $action }}"
+                        wire:loading.attr="disabled"
+                        wire:target="{{ $actionMethod }}"
                         x-init="$nextTick(() => { if (isConfirming) $el.focus() })"
                         class="inline-flex items-center gap-1 px-2 py-1 {{ $confirmBtnClass }} text-xs font-medium rounded-sm transition-opacity">
                     {{ $confirmLabel ?: __('common.action_yes') }}

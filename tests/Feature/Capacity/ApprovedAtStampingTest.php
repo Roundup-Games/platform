@@ -332,6 +332,106 @@ describe('approved_at stamping', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
+// Approval serialises against the agreement gate (D314)
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * Whether $action took the entity row FOR UPDATE before it first wrote a
+ * participant row — read from the statements Postgres was given, in order.
+ *
+ * AgreementEditService::apply() decides whether a Tier-1 change is allowed
+ * while it holds the entity row lock and reads approved_at. An approval that
+ * stamps approved_at without taking that lock can commit inside the gate's
+ * read-to-write window, leaving a confirmed participant on a game whose terms
+ * changed under them. A suite test cannot open a second connection to the
+ * uncommitted fixture, so the lock is read off the SQL instead.
+ */
+function locksEntityRowBeforeWritingParticipant(string $entityTable, callable $action): bool
+{
+    $statements = [];
+    DB::listen(function ($query) use (&$statements) {
+        $statements[] = $query->sql;
+    });
+
+    $action();
+
+    $entityLockedAt = null;
+    $participantWrittenAt = null;
+
+    foreach ($statements as $index => $sql) {
+        $entityLockedAt ??= str_contains($sql, 'for update') && str_contains($sql, '"'.$entityTable.'"')
+            ? $index
+            : null;
+        $participantWrittenAt ??= str_starts_with($sql, 'update "game_participants"')
+            ? $index
+            : null;
+    }
+
+    return $entityLockedAt !== null
+        && $participantWrittenAt !== null
+        && $entityLockedAt < $participantWrittenAt;
+}
+
+describe('approval serialises against the agreement gate', function () {
+    it('locks the game row before a confirmed waitlist promotion stamps approved_at', function () {
+        $owner = User::factory()->create();
+        $game = Game::factory()->create([
+            'owner_id' => $owner->id,
+            'max_players' => 4,
+        ]);
+        GameParticipant::create([
+            'game_id' => $game->id,
+            'user_id' => $owner->id,
+            'role' => ParticipantRole::Owner->value,
+            'status' => ParticipantStatus::Approved->value,
+        ]);
+        // A promoted waitlisted player awaiting confirmation.
+        $promoted = GameParticipant::create([
+            'game_id' => $game->id,
+            'user_id' => User::factory()->create()->id,
+            'role' => ParticipantRole::Invited->value,
+            'status' => ParticipantStatus::Pending->value,
+            'confirmation_expires_at' => now()->addDay(),
+        ]);
+
+        expect(locksEntityRowBeforeWritingParticipant(
+            'games',
+            fn () => app(WaitlistService::class)->confirmPromotion($promoted),
+        ))->toBeTrue()
+            ->and($promoted->fresh()->status)->toBe(ParticipantStatus::Approved)
+            ->and($promoted->fresh()->approved_at)->not->toBeNull();
+    });
+
+    it('locks the game row before a manual promotion stamps approved_at', function () {
+        $owner = User::factory()->create();
+        $game = Game::factory()->create([
+            'owner_id' => $owner->id,
+            'max_players' => 4,
+        ]);
+        GameParticipant::create([
+            'game_id' => $game->id,
+            'user_id' => $owner->id,
+            'role' => ParticipantRole::Owner->value,
+            'status' => ParticipantStatus::Approved->value,
+        ]);
+        $waitlisted = GameParticipant::create([
+            'game_id' => $game->id,
+            'user_id' => User::factory()->create()->id,
+            'role' => ParticipantRole::Player->value,
+            'status' => ParticipantStatus::Waitlisted->value,
+            'waitlisted_at' => now(),
+        ]);
+
+        expect(locksEntityRowBeforeWritingParticipant(
+            'games',
+            fn () => app(WaitlistService::class)->manuallyPromote($waitlisted),
+        ))->toBeTrue()
+            ->and($waitlisted->fresh()->status)->toBe(ParticipantStatus::Approved)
+            ->and($waitlisted->fresh()->approved_at)->not->toBeNull();
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
 // promoted_manually is the sole manual-promotion signal
 // ═══════════════════════════════════════════════════════════
 

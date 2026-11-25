@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GamesPage;
@@ -7,6 +8,11 @@ use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\User;
 use App\Models\UserRelationship;
+use App\Notifications\EntityCompleted;
+use App\Services\AttendanceService;
+use App\Services\OwnerParticipantService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertDatabaseHas;
@@ -118,6 +124,53 @@ describe('GamesPage — Cancel Game Action', function () {
             'status' => 'scheduled',
         ]);
     });
+
+    it('cancels once when a second request overlaps the first: no second offence, no second notice', function () {
+        // Livewire queues actions within one component, but the board open in
+        // two tabs is two components: both requests can read "still scheduled"
+        // before either writes. A late cancel with a roster records a host
+        // offence, and the flip was not decided under the game row's lock.
+        $user = gamesPageCreateUser();
+        $game = gamesPageCreateGame([
+            'owner_id' => $user->id,
+            'status' => 'scheduled',
+            'date_time' => now()->addHours(12),
+        ]);
+        app(OwnerParticipantService::class)->ensureOwnerParticipant($game);
+        GameParticipant::factory()->create([
+            'game_id' => $game->id,
+            'user_id' => gamesPageCreateUser()->id,
+            'status' => ParticipantStatus::Approved->value,
+        ]);
+        Notification::fake();
+
+        $component = Livewire\Livewire::actingAs($user)->test(GamesPage::class);
+
+        // The other tab's cancel commits right after this request has read the
+        // game: hooked on that read.
+        $overlapped = false;
+        DB::listen(function ($query) use (&$overlapped, $game): void {
+            if ($overlapped || ! str_starts_with($query->sql, 'select * from "games" where')) {
+                return;
+            }
+
+            $overlapped = true;
+            $otherTab = $game->fresh();
+            $otherTab->status = GameStatus::Canceled->value;
+            $otherTab->save();
+            app(AttendanceService::class)->recordHostCancellationOffence($otherTab);
+        });
+
+        $component->call('cancelGame', $game->id);
+
+        expect($overlapped)->toBeTrue()
+            ->and($game->fresh()->attendanceReports()->count())->toBe(1);
+
+        // The request that lost the race tells nobody and reports why.
+        Notification::assertNothingSent();
+        $component->assertSee(__('games.error_game_not_scheduled'))
+            ->assertDontSee(__('games.flash_game_canceled'));
+    });
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -187,6 +240,47 @@ describe('GamesPage — Complete Game Action', function () {
             'id' => $game->id,
             'status' => 'scheduled',
         ]);
+    });
+
+    it('completes once when a second request overlaps the first: the loser notifies nobody', function () {
+        $owner = gamesPageCreateUser();
+        $game = gamesPageCreateGame(['owner_id' => $owner->id, 'status' => 'scheduled']);
+        $player = gamesPageCreateUser();
+        GameParticipant::factory()->create([
+            'game_id' => $game->id,
+            'user_id' => $player->id,
+            'status' => ParticipantStatus::Approved->value,
+        ]);
+        Notification::fake();
+
+        $component = Livewire\Livewire::actingAs($owner)->test(GamesPage::class);
+
+        // The other tab's completion commits right after this request has read
+        // the game as scheduled: hooked on that read.
+        $overlapped = false;
+        DB::listen(function ($query) use (&$overlapped, $game): void {
+            if ($overlapped || ! str_starts_with($query->sql, 'select * from "games" where')) {
+                return;
+            }
+
+            $overlapped = true;
+            $otherTab = $game->fresh();
+            $otherTab->status = GameStatus::Completed->value;
+            $otherTab->save();
+            app(AttendanceService::class)->handleGameCompletion($otherTab);
+        });
+
+        $component->call('completeGame', $game->id);
+
+        expect($overlapped)->toBeTrue()
+            ->and($game->fresh()->status)->toBe(GameStatus::Completed);
+
+        // The request that lost the race sends no completion notice and
+        // reports why. (The first request's own completion may post an
+        // epilogue bulletin — that is not this request's doing.)
+        Notification::assertNotSentTo($player, EntityCompleted::class);
+        $component->assertSee(__('games.error_game_not_scheduled'))
+            ->assertDontSee(__('games.flash_game_completed'));
     });
 });
 

@@ -10,11 +10,13 @@ use App\Enums\GameStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
+use App\Exceptions\AgreementLockedCapacityDecrease;
 use App\Exceptions\DemotionRequiresConfirmation;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\User;
 use App\Notifications\SeatDemoted;
+use App\Services\Edit\AgreementEditService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -53,14 +55,24 @@ class CapacityService
      * Owns the state machine previously inlined (~146 LOC) in
      * GameDetail::updateCapacity(): the validation rules and messages
      * (zero, 2..30 range, min_players floor, demotion reason cap), the
-     * terminal-state guard, and the three-way branch:
+     * terminal-state guard, the agreement lock, and the three-way branch:
      *  - increase (newMax > current) → {@see increase()};
+     *  - decrease on an agreement-locked game → LOCKED, before any branch is
+     *    entered ({@see Game::isAgreementLocked()}, decision D314): capacity is
+     *    part of what the confirmed participants agreed to (D313 Tier 1). Read
+     *    once here, unlocked, and again by {@see writeDecrease()} on the row it
+     *    locks — an approval can land between the two reads;
      *  - silent decrease (newMax <= current but still at/above the approved
      *    count) → {@see decrease()};
      *  - decrease below the approved count → two-phase confirm: the first
      *    call returns NEEDS_CONFIRMATION carrying a {@see DemotionPreview};
      *    the confirming call ($confirmed + non-empty reason) validates the
      *    reason and runs the LIFO {@see demote()}.
+     *
+     * The lock makes the last two branches an owner-only affair: every game
+     * with an approved non-owner participant is locked, so only a game nobody
+     * but the owner sits on still reaches decrease() — and there a decrease
+     * stays silent (the owner is exempt and is the only approved seat).
      *
      * The calling component keeps ONLY the surface mapping — authorize,
      * addError, session flash (via the returned flash key), confirm-modal
@@ -127,11 +139,33 @@ class CapacityService
 
         $currentMax = (int) $game->max_players;
 
+        // The capacity the game holds now, as the three-way branch compares
+        // it. HasCapacity reads 0 as unlimited, so a game that carries it holds
+        // more than any finite cap: capping it is a decrease, never a raise.
+        $currentCapacity = $currentMax > 0 ? $currentMax : PHP_INT_MAX;
+
+        // AGREEMENT LOCK (D314, D313 Tier 1) — a DECREASE takes back part of
+        // what the confirmed participants agreed to, so it is refused once the
+        // game has ever had a confirmed non-owner participant. Ordered AFTER
+        // the value validation on purpose: a bad max still reports
+        // INVALID_MAX, the more actionable message. And BEFORE the branch
+        // routing, so neither the silent decrease nor the confirm/demote flow
+        // is ever entered on a locked game — nothing is written. An increase
+        // is untouched: it only ever opens seats.
+        //
+        // This is the unlocked read. It keeps a locked game out of every branch
+        // without taking a lock, but it cannot be the only one: an approval can
+        // land right after it. writeDecrease() therefore decides again on the
+        // row it locks, before either write runs, with the same outcome.
+        if ($newMax < $currentCapacity && $game->isAgreementLocked()) {
+            return $this->agreementLocked($game, $currentMax, $newMax);
+        }
+
         // INCREASE path — raise + auto-promote from the waitlist. The
         // locked terminal-state guard inside increase() can still trip when
         // the game completes between update()'s unlocked guard and the
         // locked re-read — surface it as REFUSED, never as a 500.
-        if ($newMax > $currentMax) {
+        if ($newMax > $currentCapacity) {
             try {
                 $change = $this->increase($game, $newMax);
             } catch (\DomainException) {
@@ -158,7 +192,7 @@ class CapacityService
         }
 
         // No change.
-        if ($newMax === $currentMax) {
+        if ($newMax === $currentCapacity) {
             return new CapacityUpdateResult(
                 outcome: CapacityUpdateResult::UNCHANGED,
                 newMax: $newMax,
@@ -184,7 +218,13 @@ class CapacityService
             // flow, not escape as an exception. Same for the terminal-state
             // race (completed / attendance resolved under the lock).
             try {
-                $this->decrease($game, $newMax);
+                $this->writeDecrease($game, $newMax, fn () => $this->decrease($game, $newMax));
+            } catch (AgreementLockedCapacityDecrease) {
+                // An approval landed between the unlocked read above and the
+                // locked one: the decrease is a Tier-1 change now.
+                $game->refresh();
+
+                return $this->agreementLocked($game, (int) $game->max_players, $newMax);
             } catch (DemotionRequiresConfirmation) {
                 return new CapacityUpdateResult(
                     outcome: CapacityUpdateResult::NEEDS_CONFIRMATION,
@@ -221,6 +261,13 @@ class CapacityService
         // sent as a push body, so cap it (parity with
         // attendanceReports.*.reason -> max:500) to keep notification
         // row/payload sizes bounded.
+        //
+        // Reached only by a roster that is above the new maximum WITHOUT being
+        // agreement-locked. Every approved row production writes carries an
+        // approved_at, and such a roster returns LOCKED above, before the
+        // reason is read. What is left is a roster whose approved rows predate
+        // the stamp or were written past the model — so this, like demote()
+        // below, guards that data; it is not a path a host normally walks.
         $reasonValidator = Validator::make(
             ['capacityReason' => $reason],
             ['capacityReason' => ['required', 'string', 'max:500']],
@@ -239,7 +286,13 @@ class CapacityService
         }
 
         try {
-            $demotion = $this->demote($game, $newMax, $reason, $actor);
+            $demotion = $this->writeDecrease($game, $newMax, fn () => $this->demote($game, $newMax, $reason, $actor));
+        } catch (AgreementLockedCapacityDecrease) {
+            // The confirm modal was armed on an unlocked game; the roster grew
+            // and locked it before the host confirmed.
+            $game->refresh();
+
+            return $this->agreementLocked($game, (int) $game->max_players, $newMax);
         } catch (\DomainException) {
             // Game became completed/resolved between preview and confirm.
             return new CapacityUpdateResult(
@@ -274,6 +327,11 @@ class CapacityService
      * type-agnostic {@see WaitlistService::promoteAllOnCancel()} machinery —
      * identical to the post-cancellation fill path.
      *
+     * An increase is a Tier-2 change (D313): editable, participants notified.
+     * It is announced to the approved players after the commit through the
+     * owner path's own fan-out, so a player is told the same thing whether the
+     * host raised the cap here or through the edit mode.
+     *
      * @param  int  $newMax  The new max_players; must be >= 1 (0 means
      *                       "unlimited" elsewhere in the system, which is never
      *                       a valid result of an increase).
@@ -289,7 +347,7 @@ class CapacityService
         // boundary for this invariant.
         $this->assertValidMax($newMax);
 
-        return DB::transaction(function () use ($game, $newMax) {
+        $change = DB::transaction(function () use ($game, $newMax) {
             // Re-fetch the locked row to serialise against concurrent capacity
             // edits and other entity-row lockers.
             /** @var Game $locked */
@@ -329,6 +387,13 @@ class CapacityService
 
             return new CapacityChangeResult($oldMax, $newMax, $promotedCount);
         });
+
+        // After the commit, and with the row as it now stands.
+        $game->refresh();
+
+        app(AgreementEditService::class)->notifyParticipants($game, ['max_players']);
+
+        return $change;
     }
 
     /**
@@ -625,6 +690,67 @@ class CapacityService
         return $game->participants()
             ->where('status', ParticipantStatus::Pending->value)
             ->count();
+    }
+
+    /**
+     * Run one decrease write under a hold of the game row, after deciding the
+     * agreement lock on that row (D314).
+     *
+     * update()'s own lock read is unlocked, and an approval can land between
+     * it and the write. Here the row is locked first — so every approval path,
+     * which takes the same row, has either committed and is seen, or waits for
+     * the write — and the lock is read from the row under it. The hold lasts
+     * through $write: decrease() and demote() are the mechanism and assume a
+     * game the host-facing path has cleared, which is why the decision lives
+     * here and not in them.
+     *
+     * @param  int  $newMax  The max the host asked for: only a decrease relative to the row is a Tier-1 change.
+     * @param  callable():TWriteResult  $write
+     * @return TWriteResult
+     *
+     * @throws AgreementLockedCapacityDecrease When the row under the lock is agreement-locked. update() maps it to LOCKED.
+     * @throws DemotionRequiresConfirmation|\DomainException Whatever $write throws — decrease() and demote() throw these, and update() maps them to its own outcomes.
+     *
+     * @template TWriteResult
+     */
+    private function writeDecrease(Game $game, int $newMax, callable $write): mixed
+    {
+        return DB::transaction(function () use ($game, $newMax, $write): mixed {
+            /** @var Game $row */
+            $row = Game::where('id', $game->id)->lockForUpdate()->firstOrFail();
+
+            $rowCapacity = (int) $row->max_players > 0 ? (int) $row->max_players : PHP_INT_MAX;
+
+            if ($newMax < $rowCapacity && $row->isAgreementLocked()) {
+                throw new AgreementLockedCapacityDecrease;
+            }
+
+            return $write();
+        });
+    }
+
+    /**
+     * The LOCKED outcome of a decrease on an agreement-locked game (D314), with
+     * its structured log line — one shape for the unlocked read in update()
+     * and the locked one in writeDecrease().
+     *
+     * @param  int  $currentMax  The capacity the game holds now.
+     * @param  int  $newMax  The lower max the host asked for.
+     */
+    private function agreementLocked(Game $game, int $currentMax, int $newMax): CapacityUpdateResult
+    {
+        Log::info('capacity.decrease_refused', [
+            'entity_id' => $game->id,
+            'reason' => 'agreement_locked',
+            'old_max' => $currentMax,
+            'new_max' => $newMax,
+        ]);
+
+        return new CapacityUpdateResult(
+            outcome: CapacityUpdateResult::LOCKED,
+            newMax: $newMax,
+            errorKey: 'games.error_agreement_locked',
+        );
     }
 
     /**
