@@ -382,8 +382,9 @@ class WaitlistService
         ];
         // promoted_manually distinguishes a host-intentional capacity
         // override from a normal FIFO/confirmation promotion. It is set
-        // true ONLY here and exempts the player from capacity-demotion
-        // LIFO. A game_participants column (capacity adjustment is
+        // true ONLY here and, since the seat-demotion flow was retired
+        // (D340, M085), read by nothing — vestigial until its removal.
+        // A game_participants column (capacity adjustment is
         // Game-scoped), so guard on the model's fillable set: strict model
         // mode (every non-production environment) turns an unconditional
         // write into a MassAssignmentException on the campaign path, where

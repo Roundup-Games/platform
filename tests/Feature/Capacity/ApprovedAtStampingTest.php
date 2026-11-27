@@ -223,9 +223,11 @@ describe('approved_at stamping', function () {
     it('stamps approved_at when a player joins directly via a share link (GameDetail::joinViaShareLink)', function () {
         // Regression: the not-full branch of joinViaShareLink creates an
         // Approved GameParticipant directly. Without stamping approved_at,
-        // the LIFO demote query (`approved_at IS NULL ASC, approved_at DESC`)
-        // would shield these players from demotion — the opposite of the
-        // "most-recently-approved demoted first" rule.
+        // the agreement lock (D314 — HasAgreementLock reads the earliest
+        // approved_at among non-owner participants) would read a joined game
+        // as unlocked, and the former-roster re-invite order
+        // (ParticipantService, ORDER BY approved_at) would lose this player's
+        // place.
         $owner = User::factory()->create();
         $token = (string) Str::uuid();
         $game = Game::factory()->create([
@@ -264,8 +266,8 @@ describe('approved_at stamping', function () {
     it('stamps approved_at when a player joins via ShareIntentService with room available', function () {
         // Regression: ShareIntentService::createParticipantForEntity() builds
         // a participant with status from determineStatus(), which returns
-        // Approved when the game has room. Same LIFO-ordering concern as the
-        // share-link path above.
+        // Approved when the game has room. Same agreement-lock and ordering
+        // concern as the share-link path above.
         $owner = User::factory()->create();
         $token = (string) Str::uuid();
         $game = Game::factory()->create([
@@ -494,9 +496,9 @@ describe('legacy backfill', function () {
         // Regression for the central invariant: the GameParticipantObserver's
         // saving() hook backstops any future Approved-transition site that
         // forgets approved_at. A bare create() with status Approved and no
-        // approved_at must still land a stamped value, so the LIFO demotion
-        // query (`ORDER BY approved_at IS NULL ASC, approved_at DESC`) can
-        // never silently shield a brand-new approved player from demotion.
+        // approved_at must still land a stamped value, so the agreement lock
+        // (D314 — "has ever had a confirmed non-owner participant", read from
+        // approved_at) can never silently read a joined game as unlocked.
         $owner = User::factory()->create();
         $game = Game::factory()->create([
             'owner_id' => $owner->id,

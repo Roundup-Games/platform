@@ -34,8 +34,8 @@ use Illuminate\Support\Facades\Log;
  * behavior client-dependent (Apple Calendar is known to retain vanished
  * VEVENTs); retaining dropped commitments for a grace cycle would change
  * the renderer's set semantics. Accepted for now — the mail path carries
- * METHOD:CANCEL for host-driven removals (SeatDemoted, cancellations), and
- * user-initiated leaves are visible in-app.
+ * METHOD:CANCEL for cancellations, and user-initiated leaves are visible
+ * in-app.
  *
  * Calendar clients (Google/Apple) poll this raw URL with no locale prefix and
  * no session/cookies, so the route lives outside the {locale} group and locale

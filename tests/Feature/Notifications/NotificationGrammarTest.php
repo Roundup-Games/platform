@@ -259,15 +259,7 @@ describe('game-system-request subject shape', function () {
     })->with(['en', 'de']);
 });
 
-describe('German demotion and reminder voice', function () {
-    it('phrases the seat demotion as a host action, never a self-relinquished seat', function () {
-        $subject = __('notifications.subject_seat_demoted', ['entity' => 'Waterdeep'], 'de');
-        $body = __('notifications.body_seat_demoted', ['entity' => 'Waterdeep', 'reason' => 'Kader verkleinert'], 'de');
-
-        expect($subject)->not->toContain('abgegeben')
-            ->and($body)->not->toContain('abgegeben');
-    });
-
+describe('German reminder voice', function () {
     it('frames the same-day reminder push title around the Runde', function () {
         $title = __('notifications.push_title_session_reminder', [], 'de');
 

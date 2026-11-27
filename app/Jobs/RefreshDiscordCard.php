@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Log;
  * Game itself.
  *
  * Roster churn (a GameParticipant created / status-changed / deleted — a join,
- * a drop, a waitlist promotion, a bench demote) never re-saves the Game, so
+ * a drop, a waitlist promotion, a bench placement) never re-saves the Game, so
  * {@see GameObserver::saved()} (which dispatches {@see PublishGameToDiscord})
  * never fires and the card goes stale. RefreshDiscordCard fills that gap.
  *

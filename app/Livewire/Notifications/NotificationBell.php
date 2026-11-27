@@ -173,7 +173,7 @@ class NotificationBell extends Component
     {
         $fullType = "App\\Notifications\\{$shortType}";
 
-        if (class_exists($fullType)) {
+        if (NotificationQueryService::classExistsQuietly($fullType)) {
             return $fullType;
         }
 

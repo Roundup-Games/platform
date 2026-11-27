@@ -88,7 +88,6 @@ function corpusNotificationDataset(): array
         'GameSystemRequestRejected', 'NewApplication', 'NewFollower',
         'ParticipantJoined', 'ParticipantRemoved', 'PlayerBenched',
         'PromotedFromBench', 'RecapPosted', 'ReviewReported', 'RosterReinviteInvitation',
-        'SeatDemoted',
         'SessionAddedToCampaign', 'SessionReminder', 'TeamInvitation',
         'TeamMemberRemoved', 'WaitlistExpiredRejected', 'WaitlistPlaced',
         'WaitlistPromoted', 'WeeklyDigest',
@@ -328,7 +327,6 @@ it('renders every defined channel with non-empty payloads in both en and de', fu
                 $fx->replaces ??= Game::factory()->create(['owner_id' => $fx->actor->id, 'name' => ['en' => 'Cancelled predecessor']]),
                 ['date_time'],
             ),
-            'SeatDemoted' => new $fqcn($fx->game, 'attendance'),
             'SessionAddedToCampaign' => new $fqcn(
                 $fx->session ??= $this->createGameWithOwner(['campaign_id' => $fx->campaign->id])['game'],
                 $fx->campaign,

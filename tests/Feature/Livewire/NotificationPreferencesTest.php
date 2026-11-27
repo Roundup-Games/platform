@@ -93,6 +93,36 @@ describe('notification preferences section', function () {
         expect($savedKeys)->toBe($allCategoryValues);
     });
 
+    it('ignores a stored key for a category that no longer exists, and drops it on save', function () {
+        // users.notification_settings is a JSON map keyed by category value and
+        // outlives the enum: a retired category can still sit in a stored map.
+        // Rows come from NotificationCategory::cases() and the save rebuilds the
+        // map from values(), so the stale key renders no row and is not kept.
+        $retiredKey = 'retired_notice';
+        expect(NotificationCategory::tryFrom($retiredKey))->toBeNull();
+
+        $stored = NotificationCategory::defaultSettings();
+        $stored[$retiredKey] = ['database' => true, 'mail' => true, 'push' => true, 'discord' => true];
+        $stored['new_follower']['mail'] = true;
+        $this->user->update(['notification_settings' => $stored]);
+
+        $component = Livewire::test(Show::class)
+            ->assertSee('id="category-new_follower"', false)
+            ->assertDontSee('id="category-'.$retiredKey.'"', false);
+
+        expect($component->get('notificationSettings'))->not->toHaveKey($retiredKey)
+            ->and(array_keys($component->get('notificationSettings')))->toBe(NotificationCategory::values());
+
+        $component->call('saveNotificationSettings')
+            ->assertHasNoErrors()
+            ->assertSet('notificationSaved', true);
+
+        $this->user->refresh();
+        expect($this->user->notification_settings)->not->toHaveKey($retiredKey)
+            ->and(array_keys($this->user->notification_settings))->toBe(NotificationCategory::values())
+            ->and($this->user->notification_settings['new_follower']['mail'])->toBeTrue();
+    });
+
     it('shows push subscription count when user has subscriptions', function () {
         PushSubscription::factory()->create(['user_id' => $this->user->id]);
 

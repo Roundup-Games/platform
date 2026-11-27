@@ -489,8 +489,7 @@ class ParticipantLifecycle
 
         // Notify the promoted participant OUTSIDE the transaction so a dispatch
         // failure can never roll back the promotion. Mirrors the post-commit
-        // notification pattern used by WaitlistService::notifyPromotion and
-        // CapacityService::demote.
+        // notification pattern used by WaitlistService::notifyPromotion.
         $user = $userId !== null ? User::find($userId) : null;
 
         // Matching-quality funnel: benched → approved promotion. Routed through

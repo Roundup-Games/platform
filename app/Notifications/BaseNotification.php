@@ -469,7 +469,7 @@ abstract class BaseNotification extends Notification implements ShouldQueue
     /**
      * Attach the iTIP METHOD:CANCEL twin — STATUS:CANCELLED plus a
      * SEQUENCE increment so clients drop the event they hold for this UID
-     * (cancellations, seat revocations).
+     * (cancellations).
      */
     protected function attachIcsCancellation(MailMessage $mail, Game|Campaign|Event $entity, User $recipient, string $url): void
     {

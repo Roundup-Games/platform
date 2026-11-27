@@ -92,8 +92,9 @@ class ProcessDiscordRsvpTest extends TestCase
         $this->runJob($game->id, $clicker->id);
 
         // The row mirrors joinViaShareLink's not-full branch exactly: Approved
-        // status, Player role, approved_at stamped (LIFO demotion ordering),
-        // join_source=discord. Only the join_source differs from a share-link row.
+        // status, Player role, approved_at stamped (the agreement lock reads
+        // it), join_source=discord. Only the join_source differs from a
+        // share-link row.
         $this->assertDatabaseHas('game_participants', [
             'game_id' => $game->id,
             'user_id' => $clicker->id,
@@ -105,7 +106,7 @@ class ProcessDiscordRsvpTest extends TestCase
         $participant = GameParticipant::where('game_id', $game->id)
             ->where('user_id', $clicker->id)
             ->sole();
-        $this->assertNotNull($participant->approved_at, 'approved_at must be stamped so LIFO capacity-demotion ordering is correct.');
+        $this->assertNotNull($participant->approved_at, 'approved_at must be stamped: the agreement lock (D314) reads it.');
     }
 
     #[Test]

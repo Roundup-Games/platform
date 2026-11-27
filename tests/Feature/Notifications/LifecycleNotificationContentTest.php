@@ -12,7 +12,6 @@ use App\Notifications\EntityUpdated;
 use App\Notifications\PlayerBenched;
 use App\Notifications\PromotedFromBench;
 use App\Notifications\RecapPosted;
-use App\Notifications\SeatDemoted;
 use App\Notifications\SessionAddedToCampaign;
 use App\Notifications\WaitlistPlaced;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -355,32 +354,6 @@ describe('SessionAddedToCampaign content', function () {
             ->and($rendered)->toContain(unsubscribePath($user, 'session_added_to_campaign'))
             ->and($mail->actionUrl)->toContain('/notifications/read-marker/')
             ->and(rawurldecode($mail->actionUrl))->toContain('/en/dashboard/games/'.$game->id);
-    });
-});
-
-// ════════════════════════════════════════════════════
-// SeatDemoted — host-action voice in the German mail (M080/S04/T03)
-// ════════════════════════════════════════════════════
-
-describe('SeatDemoted content', function () {
-    it('composes the English mail with the reclaimed-seat subject and unsubscribe line', function () {
-        $user = contentUser();
-        $game = contentGame();
-        $mail = (new SeatDemoted($game, 'roster reduced'))->toMail($user);
-
-        expect($mail->subject)->toBe(__('notifications.subject_seat_demoted', ['entity' => $game->name]))
-            ->and((string) $mail->render())->toContain(unsubscribePath($user, 'seat_demoted'));
-    });
-
-    it('phrases the German mail as a host action, never a self-relinquished seat', function () {
-        app()->setLocale('de');
-        $user = contentUser();
-        $game = contentGame();
-        $mail = (new SeatDemoted($game, 'Kader verkleinert'))->toMail($user);
-
-        expect($mail->subject)->toBe(__('notifications.subject_seat_demoted', ['entity' => $game->name], 'de'))
-            ->and($mail->subject)->not->toContain('abgegeben')
-            ->and((string) $mail->render())->not->toContain('abgegeben');
     });
 });
 

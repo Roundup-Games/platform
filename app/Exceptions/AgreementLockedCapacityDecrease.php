@@ -17,8 +17,8 @@ use RuntimeException;
  *
  * Internal to those two methods: update() catches it and returns the LOCKED
  * outcome, the one the host is shown for any other decrease on a locked game.
- * decrease() and demote() do not throw it; they are the mechanism, and keep
- * their direct contract.
+ * decrease() does not throw it; it is the mechanism, and keeps its direct
+ * contract.
  */
 class AgreementLockedCapacityDecrease extends RuntimeException
 {

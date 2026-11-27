@@ -3,15 +3,11 @@
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
-use App\Exceptions\DemotionRequiresConfirmation;
 use App\Livewire\Games\GameDetail;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
 use App\Models\User;
-use App\Services\CapacityService;
-use App\Services\NotificationService;
-use App\Services\WaitlistService;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\Traits\CreatesGameInstances;
@@ -111,8 +107,7 @@ describe('silent decrease', function () {
             ->test(GameDetail::class, ['id' => $game->id])
             ->call('updateCapacity', 3)
             ->assertHasNoErrors()
-            ->assertSee(__('games.error_agreement_locked'))
-            ->assertSet('confirmingCapacityDecrease', null);
+            ->assertSee(__('games.error_agreement_locked'));
 
         expect($game->fresh()->max_players)->toBe(4)
             ->and(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(2)
@@ -156,89 +151,45 @@ describe('silent decrease', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
-// (c) Decrease below approved WITHOUT reason — never reaches the confirm modal once somebody has joined
+// (c) Decrease below the approved count — refused once somebody has joined (D314, D340)
 // ═══════════════════════════════════════════════════════════
 
-describe('decrease confirmation', function () {
-    it('shows the agreement-lock flash instead of arming the confirm modal on a game somebody has joined', function () {
+describe('decrease below the approved count', function () {
+    it('shows the agreement-lock flash instead of lowering max_players on a game somebody has joined', function () {
         // max=3: owner + 2 approved. Decreasing to 2 would displace 1.
         $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 3);
 
         Livewire::actingAs($this->owner)
             ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2)   // no reason
+            ->call('updateCapacity', 2)
             ->assertHasNoErrors()
-            ->assertSee(__('games.error_agreement_locked'))
-            ->assertDontSee(__('games.title_confirm_capacity_decrease'))
-            ->assertSet('confirmingCapacityDecrease', null)
-            ->assertSet('pendingNewMax', null);
+            ->assertSee(__('games.error_agreement_locked'));
 
         // Roster unchanged.
         expect($game->fresh()->max_players)->toBe(3)
             ->and(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(3)
             ->and(countStatus($game->fresh(), ParticipantStatus::Waitlisted))->toBe(0);
     });
-});
 
-// ═══════════════════════════════════════════════════════════
-// (d) Decrease below approved WITH a reason — refused the same way once somebody has joined
-// ═══════════════════════════════════════════════════════════
-
-describe('decrease with confirmation', function () {
-    it('refuses the preview and the confirming call alike — nobody is demoted or notified', function () {
-        // max=3: owner + 2 approved. Decreasing to 2 used to demote the single
-        // most-recently-approved non-exempt player.
+    it('notifies nobody — there is no seat demotion to announce', function () {
         $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 3);
         Notification::fake();
 
         Livewire::actingAs($this->owner)
             ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2)                              // would arm the modal
-            ->call('updateCapacity', 2, 'Shrinking the table')       // would confirm + demote
+            ->call('updateCapacity', 2)
             ->assertHasNoErrors()
-            ->assertSee(__('games.error_agreement_locked'))
-            ->assertSet('confirmingCapacityDecrease', null);
+            ->assertSee(__('games.error_agreement_locked'));
 
         expect($game->fresh()->max_players)->toBe(3)
             ->and(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(3)
             ->and(countStatus($game->fresh(), ParticipantStatus::Waitlisted))->toBe(0);
-        Notification::assertNothingSent();   // in particular: no SeatDemoted
-    });
-
-    it('refuses a confirmed decrease however many players it would displace', function () {
-        // max=4: owner + 3 approved. Decreasing to 2 used to displace 2.
-        $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 4);
-
-        Livewire::actingAs($this->owner)
-            ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2)
-            ->call('updateCapacity', 2, 'Need a smaller group')
-            ->assertHasNoErrors()
-            ->assertSee(__('games.error_agreement_locked'));
-
-        expect($game->fresh()->max_players)->toBe(4)
-            ->and(countStatus($game->fresh(), ParticipantStatus::Waitlisted))->toBe(0)
-            ->and(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(4);
-    });
-
-    it('leaves the confirm state disarmed after a refused decrease', function () {
-        $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 3);
-
-        Livewire::actingAs($this->owner)
-            ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2)
-            ->call('updateCapacity', 2, 'Reason')
-            ->assertSee(__('games.error_agreement_locked'))
-            ->assertSet('confirmingCapacityDecrease', null)
-            ->assertSet('pendingNewMax', null)
-            ->assertSet('capacityReason', null);
-
-        expect($game->fresh()->max_players)->toBe(3);
+        Notification::assertNothingSent();
     });
 });
 
 // ═══════════════════════════════════════════════════════════
-// (e) Rejects newMax = 0 (the 0=unlimited footgun)
+// (d) Validation: rejects newMax = 0 (the 0=unlimited footgun), below min_players, above the ceiling
 // ═══════════════════════════════════════════════════════════
 
 describe('validation', function () {
@@ -254,7 +205,7 @@ describe('validation', function () {
         expect($game->fresh()->max_players)->toBe(3);
     });
 
-    // (f) Rejects newMax below min_players
+    // Rejects newMax below min_players
     it('rejects newMax below the game min_players', function () {
         $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 4, overrides: [
             'min_players' => 3,
@@ -278,28 +229,10 @@ describe('validation', function () {
 
         expect($game->fresh()->max_players)->toBe(3);
     });
-
-    it('shows the agreement-lock flash, not a reason error, for a decrease on a game somebody has joined', function () {
-        // The reason is never validated: the confirm modal cannot be armed on
-        // a locked game, so the 500-character cap has nothing to check.
-        $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 3);
-
-        Livewire::actingAs($this->owner)
-            ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2)                                      // would arm the modal
-            ->call('updateCapacity', 2, str_repeat('x', 501))                // over-cap reason
-            ->assertHasNoErrors()
-            ->assertDontSee(__('games.error_capacity_reason_too_long'))
-            ->assertSee(__('games.error_agreement_locked'));
-
-        // Nothing displaced: max_players unchanged, no Waitlisted rows.
-        expect($game->fresh()->max_players)->toBe(3)
-            ->and(countStatus($game->fresh(), ParticipantStatus::Waitlisted))->toBe(0);
-    });
 });
 
 // ═══════════════════════════════════════════════════════════
-// (g) Non-host gets 403 from authorize()
+// (e) Non-host gets 403 from authorize()
 // ═══════════════════════════════════════════════════════════
 
 describe('authorization', function () {
@@ -318,7 +251,7 @@ describe('authorization', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
-// (h) Completed / resolved game refuses capacity edits
+// (f) Completed / resolved game refuses capacity edits
 // ═══════════════════════════════════════════════════════════
 
 describe('terminal-state guard', function () {
@@ -349,41 +282,23 @@ describe('terminal-state guard', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
-// Modal cancel — clears pending confirm state
+// (g) No change — the requested max equals the current one
 // ═══════════════════════════════════════════════════════════
 
-describe('cancel', function () {
-    it('cancelCapacityDecrease clears the modal state without demoting', function () {
-        // The confirm flow is only reachable while the agreement is still
-        // unlocked: an approval landing between update()'s lock read and
-        // decrease()'s locked re-read. Owner-only game plus that race, with
-        // decrease() throwing DemotionRequiresConfirmation, so the real
-        // NEEDS_CONFIRMATION path arms the modal under test.
-        $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 1, overrides: [
-            'max_players' => 3,
-        ]);
+describe('no change', function () {
+    it('neither flashes nor errors when the requested max equals the current one', function () {
+        // UNCHANGED is its own outcome, not an applied change: falling through
+        // to the applied arm would flash a message the service never chose.
+        $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 3);
 
-        $this->app->instance(CapacityService::class, tap(
-            Mockery::mock(CapacityService::class, [app(WaitlistService::class), app(NotificationService::class)])->makePartial(),
-            function ($service): void {
-                $service->shouldReceive('decrease')
-                    ->once()
-                    ->andThrow(new DemotionRequiresConfirmation(3, 2));
-            },
-        ));
-
-        $component = Livewire::actingAs($this->owner)
+        Livewire::actingAs($this->owner)
             ->test(GameDetail::class, ['id' => $game->id])
-            ->call('updateCapacity', 2);
+            ->call('updateCapacity', 3)
+            ->assertHasNoErrors()
+            ->assertSessionMissing('success')
+            ->assertSessionMissing('error');
 
-        $component->assertSet('confirmingCapacityDecrease', 'capacity-decrease');
-
-        $component->call('cancelCapacityDecrease')
-            ->assertSet('confirmingCapacityDecrease', null)
-            ->assertSet('pendingNewMax', null);
-
-        // Roster untouched.
-        expect(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(1)
-            ->and($game->fresh()->max_players)->toBe(3);
+        expect($game->fresh()->max_players)->toBe(3)
+            ->and(countStatus($game->fresh(), ParticipantStatus::Approved))->toBe(3);
     });
 });

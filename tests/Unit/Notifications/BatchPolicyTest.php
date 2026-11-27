@@ -42,7 +42,6 @@ describe('NotificationCategory::isBatchable', function () {
         'team_invitation',
         // Seat changes cost the recipient their spot if unseen promptly
         'waitlist_promoted',
-        'seat_demoted',
         // Cancellations change plans
         'game_cancelled',
         'campaign_cancelled',

@@ -9,8 +9,7 @@ use App\Services\CapacityService;
  *
  * Mirrors the style of {@see ParticipantResult}. `promotedCount` is the number
  * of waitlisted players auto-promoted to Pending — only non-zero on the
- * increase path. The silent-decrease path reports 0 here; the LIFO demotion
- * flow (T03) returns a richer DemotionResult instead.
+ * increase path. The silent-decrease path reports 0 here.
  */
 class CapacityChangeResult
 {

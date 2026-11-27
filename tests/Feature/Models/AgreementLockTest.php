@@ -212,7 +212,7 @@ describe('agreement lock', function () use ($agreementLockEntities) {
             ->and($entity->isAgreementLocked())->toBeTrue();
     })->with($agreementLockEntities)->with([
         'removed by the host' => ParticipantStatus::Removed,
-        'benched by a capacity demotion' => ParticipantStatus::Benched,
+        'benched' => ParticipantStatus::Benched,
     ]);
 
     it('reports the EARLIER of two non-owner approvals, whatever order they arrived in', function (string $entityClass) {

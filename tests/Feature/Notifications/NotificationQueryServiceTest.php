@@ -12,7 +12,9 @@ use App\Notifications\EventCoOrganizerAdded;
 use App\Notifications\NewFollower;
 use App\Notifications\ParticipantJoined;
 use App\Services\NotificationQueryService;
+use Composer\Autoload\ClassLoader;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $this->service = new NotificationQueryService;
@@ -255,5 +257,115 @@ describe('display strings', function () {
         $group = $groups->first();
 
         expect($group->displayString)->toBe('Eve joined');
+    });
+});
+
+// ── retired notification classes ──────────────────────────────
+
+describe('rows of a retired notification class', function () {
+    it('skips a stored row whose notification class no longer exists', function () {
+        // notifications.type holds the class name. When a notice is retired its
+        // class disappears while rows already delivered to users remain: such a
+        // row has no verb, actor or category left to render, so neither read
+        // path may surface it (the class-less fallback prints a humanized
+        // namespace) — and it must not hide the live rows around it.
+        $retiredClass = 'App\\Notifications\\RetiredNoticeRow';
+        expect(class_exists($retiredClass))->toBeFalse();
+
+        $follower = User::factory()->create(['name' => 'Alice']);
+        $this->user->notify(new NewFollower($follower));
+        $this->user->notifications()->create([
+            'id' => (string) Str::uuid(),
+            'type' => $retiredClass,
+            'data' => [
+                'type' => 'retired_notice_row',
+                'entity_name' => 'Ghost Game',
+                'entity_id' => (string) Str::uuid(),
+                'action_url' => '/en/games/ghost',
+            ],
+        ]);
+        $this->user->notify(new NewFollower($follower));
+
+        $groups = $this->service->getGroupedForUser($this->user);
+        expect($groups)->toHaveCount(1)
+            ->and($groups->first()->type)->toBe('NewFollower')
+            ->and($groups->first()->count)->toBe(2);
+
+        $items = $this->service->getPaginatedForUser($this->user)->items();
+        expect($items)->toHaveCount(1)
+            ->and($items[0]->type)->toBe('NewFollower');
+    });
+
+    it('skips a stored row of a PSR-4-mappable retired class without surfacing the autoloader include failure', function () {
+        // The web runtime converts the E_WARNING emitted by the failed
+        // Composer include of a missing App\Notifications\* class into an
+        // ErrorException (that combination 500s every page this service
+        // feeds). This happens whenever the autoload map is stale — built
+        // while the class still existed — because a classmap hit attempts
+        // the include unconditionally. A fresh map never gets that far: the
+        // PSR-4 fallback checks the file first, so class_exists() returns
+        // false without a warning, guard or no guard. Seed exactly that
+        // stale entry here — on a fresh map (CI, a new vendor/) the probe
+        // never fires and this case would pass with or without the guard.
+        // No custom error handler is needed: Laravel's own HandleExceptions
+        // handler is the active one inside a feature test, in the test body
+        // and inside a request alike.
+        $retiredClass = 'App\\Notifications\\SeatDemoted';
+        $missingFile = app_path('Notifications/SeatDemoted.php');
+        expect(is_file($missingFile))->toBeFalse();
+
+        $loaders = ClassLoader::getRegisteredLoaders();
+        $loader = $loaders[realpath(base_path('vendor'))] ?? reset($loaders);
+        $loader->addClassMap([$retiredClass => $missingFile]);
+        expect($loader->findFile($retiredClass))->toBe($missingFile);
+
+        try {
+            // Positive control: the seeded map reproduces the failure. If this
+            // stops throwing, Composer no longer attempts the include on a
+            // classmap hit and the guard (and this case) can be retired.
+            expect(fn () => class_exists($retiredClass))->toThrow(ErrorException::class);
+
+            $reader = User::factory()->create(['profile_complete' => true, 'email_verified_at' => now()]);
+            $follower = User::factory()->create(['name' => 'Alice']);
+            $reader->notify(new NewFollower($follower));
+            $reader->notifications()->create([
+                'id' => (string) Str::uuid(),
+                'type' => $retiredClass,
+                'data' => [
+                    'type' => 'seat_demoted',
+                    'entity_name' => 'Ghost Game',
+                    'entity_id' => (string) Str::uuid(),
+                    'action_url' => '/en/games/ghost',
+                ],
+            ]);
+
+            // B9 at HTTP level, under the application's own error handler: the
+            // navbar bell renders on every authenticated page, the page on its
+            // own route. Both 500'd while the stored row existed (M085/S01 UAT).
+            $this->withoutExceptionHandling();
+            $this->actingAs($reader)->get('/en/notifications')
+                ->assertOk()
+                ->assertSee('Alice', false)
+                ->assertDontSee('Ghost Game', false);
+            $this->get('/en/dashboard')->assertOk();
+
+            // The read-side helpers and both read paths, same stale map.
+            expect(NotificationQueryService::classExistsQuietly($retiredClass))->toBeFalse()
+                ->and(NotificationQueryService::shortNameFor($retiredClass))->toBeNull();
+
+            $groups = $this->service->getGroupedForUser($reader);
+            expect($groups)->toHaveCount(1)
+                ->and($groups->first()->type)->toBe('NewFollower');
+
+            $items = $this->service->getPaginatedForUser($reader)->items();
+            expect($items)->toHaveCount(1)
+                ->and($items[0]->type)->toBe('NewFollower');
+        } finally {
+            // Drop the seeded entry so no later test in this worker sees the stale map.
+            $classMap = new ReflectionProperty($loader, 'classMap');
+            $entries = $classMap->getValue($loader);
+            unset($entries[$retiredClass]);
+            $classMap->setValue($loader, $entries);
+        }
     });
 });

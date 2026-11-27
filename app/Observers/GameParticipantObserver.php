@@ -19,17 +19,21 @@ class GameParticipantObserver
 
     /**
      * Stamp approved_at whenever a participant is in the Approved status without
-     * one — the load-bearing invariant for CapacityService's LIFO demotion
-     * ordering (`ORDER BY approved_at IS NULL ASC, approved_at DESC`).
+     * one — the backstop that keeps the game agreement lock (D314) fail-closed
+     * and the former-roster re-invite order sound.
      *
-     * Pre-write hook (fires for both create and update) so the stamp lands in
-     * the same operation. Existing callsites already set approved_at explicitly;
-     * this is the defense-in-depth backstop so a future Approved-transition
-     * site that forgets cannot silently shield brand-new players from demotion
-     * (the exact bug that shipped once before the b5794cd5 review round). Only
-     * stamps when missing — explicit values (OwnerParticipant's now(), the
-     * legacy backfill via raw SQL which bypasses the model entirely) are
-     * respected.
+     * The lock reads the earliest approved_at among non-owner participants
+     * ("has EVER had a confirmed player"), so an Approved row with a NULL
+     * approved_at reads as unlocked; the re-invite of a game's former roster
+     * (ParticipantService::formerRoster()) orders by approved_at. Pre-write
+     * hook (fires for both create and update) so the stamp lands in the same
+     * operation. Existing callsites already set approved_at explicitly; this
+     * is the defense-in-depth backstop so a future Approved-transition site
+     * that forgets cannot leave a joined game silently unlocked (a missing
+     * stamp is the exact bug that shipped once before the b5794cd5 review
+     * round). Only stamps when missing — explicit values (OwnerParticipant's
+     * now(), the legacy backfill via raw SQL which bypasses the model
+     * entirely) are respected.
      */
     public function saving(GameParticipant $participant): void
     {

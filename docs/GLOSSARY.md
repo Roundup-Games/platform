@@ -59,7 +59,7 @@
 | **Draft / Published** | The visibility lifecycle for events. | **Entwurf / Veröffentlicht** | — |
 | **Registration Open / Closed** | Whether an event currently accepts new registrations. | **Anmeldung offen / geschlossen** | DE: "Registrierung". |
 | **Signup Cutoff** | The time after which a game stops accepting signups. | **Anmeldeschluss** | — (The games-say-signup / events-say-registration split is deliberate and documented here; Anmeldeschluss covers both in DE.) |
-| **Seat / spot** | "Seat" in demotion and roster copy ("your seat was reclaimed"); "spot" in availability copy ("a spot opened up"). | **Platz** | EN: mixing seat/spot freely. DE: "Platz" legitimately covers both — no split needed. |
+| **Seat / spot** | "Seat" in roster copy; "spot" in availability copy ("a spot opened up"). | **Platz** | EN: mixing seat/spot freely. DE: "Platz" legitimately covers both — no split needed. |
 | **Attended / No-show / Late Cancel / Excused / Cancelled Early** | Resolved attendance states feeding the reliability score. | **Teilgenommen / Nicht erschienen / Kurzfristig abgesagt / Entschuldigt / Frühzeitig abgesagt** | — (corpus is consistent; pinned here so it stays that way). |
 | **Reliable / Active / Newcomer** | Reliability tiers. | **Zuverlässig / Aktiv / Neuling** | — |
 

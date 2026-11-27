@@ -79,9 +79,9 @@ return [
         // config(['services.discord.publishing_enabled' => true]).
         'publishing_enabled' => env('DISCORD_PUBLISHING_ENABLED', false),
         // S04: debounce window (seconds) for the RefreshDiscordCard card-refresh
-        // job. Roster churn (a join / drop / waitlist promotion / bench demote)
-        // never re-saves the Game, so GameObserver::saved() (which dispatches
-        // PublishGameToDiscord) never fires and the card goes stale.
+        // job. Roster churn (a join / drop / waitlist promotion / bench
+        // placement) never re-saves the Game, so GameObserver::saved() (which
+        // dispatches PublishGameToDiscord) never fires and the card goes stale.
         // RefreshDiscordCard closes that gap: ShouldBeUnique keyed on gameId + a
         // delay equal to this window coalesces rapid roster churn into a single
         // edit-in-place refresh per game (the lock is held while the job is

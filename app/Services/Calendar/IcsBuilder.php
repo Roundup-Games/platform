@@ -77,8 +77,7 @@ class IcsBuilder
 
     /**
      * iTIP METHOD:CANCEL — STATUS:CANCELLED plus a SEQUENCE increment so
-     * clients drop the event they hold for this UID (seat revocations,
-     * cancellations).
+     * clients drop the event they hold for this UID (cancellations).
      */
     public function cancel(Game|Campaign|Event $entity, User $attendee, ?string $descriptionUrl = null): ?IcsAttachment
     {

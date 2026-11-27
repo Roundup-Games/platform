@@ -33,13 +33,11 @@ describe('Notification Translations', function () {
         ['en', 'notifications.subject_game_system_request_rejected', ['name' => 'Gloomhaven']],
         ['en', 'notifications.subject_game_system_request_rejected_reason', ['name' => 'Gloomhaven', 'reason' => 'Duplicate entry']],
         ['en', 'notifications.subject_game_system_request_duplicate', ['name' => 'Gloomhaven']],
-        ['en', 'notifications.subject_seat_demoted', ['entity' => 'Waterdeep Dungeon']],
         ['de', 'notifications.subject_game_updated', ['game' => 'Waterdeep Dungeon', 'summary' => 'Datum, Ort']],
         ['de', 'notifications.subject_campaign_updated', ['campaign' => 'Shadow over Waterdeep', 'summary' => 'Beschreibung']],
         ['de', 'notifications.subject_game_system_request_rejected', ['name' => 'Gloomhaven']],
         ['de', 'notifications.subject_game_system_request_rejected_reason', ['name' => 'Gloomhaven', 'reason' => 'Existiert bereits']],
         ['de', 'notifications.subject_game_system_request_duplicate', ['name' => 'Gloomhaven']],
-        ['de', 'notifications.subject_seat_demoted', ['entity' => 'Waterdeep Dungeon']],
     ]);
 
 });

@@ -26,6 +26,44 @@ use Illuminate\Support\Str;
 class NotificationQueryService
 {
     /**
+     * Probe a notification class name without surfacing autoloader failures.
+     *
+     * class_exists() on a missing PSR-4-mappable name (e.g. a notification
+     * class retired after rows were already delivered) makes Composer's
+     * autoloader attempt the include; under Laravel's web error handler the
+     * resulting E_WARNING is converted to an ErrorException, which would 500
+     * every page rendering the list. A missing class is a retired notice,
+     * not a runtime error, so the probe catches and reports false instead.
+     */
+    public static function classExistsQuietly(string $type): bool
+    {
+        try {
+            return class_exists($type);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Resolve the short class name for a stored notification type, or null
+     * when the class has been retired (see classExistsQuietly()). The probe
+     * and the ReflectionClass read stay in one guarded scope so the failed
+     * include can never escape as an ErrorException.
+     */
+    public static function shortNameFor(string $type): ?string
+    {
+        try {
+            if (! class_exists($type)) {
+                return null;
+            }
+
+            return (new \ReflectionClass($type))->getShortName();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * Map notification class short-names to the data JSON key that holds the
      * actor's display name.  Used for building grouped display strings.
      *
@@ -236,6 +274,8 @@ class NotificationQueryService
      * extended per Burst for BatchedNotification rows (see groupKeyFor()).
      * Within each group, actor names are deduplicated and used to build
      * a display string like "Alice followed you" or "Alice, Bob, and 3 others followed you".
+     * Rows whose notification class no longer exists (a delivered notice that
+     * has since been retired) are skipped: nothing renderable resolves for them.
      *
      * @param  Collection<int, DatabaseNotification>  $notifications  Flat list of DatabaseNotification models
      * @param  int|null  $maxGroups  Cap on returned groups (null = no cap)
@@ -248,7 +288,16 @@ class NotificationQueryService
 
         foreach ($notifications as $notification) {
             $type = $notification->type;
-            $shortType = class_exists($type) ? (new \ReflectionClass($type))->getShortName() : $type;
+
+            // A row whose notification class no longer exists is a delivered
+            // notice that has since been retired. Its verb, actor and category
+            // all resolve from the class, so nothing renderable is left: skip
+            // it instead of degrading to the humanized class name.
+            $shortType = self::shortNameFor($type);
+
+            if ($shortType === null) {
+                continue;
+            }
             $dateKey = ($notification->created_at ?? now())->toDateString();
             $groupKey = self::groupKeyFor($shortType, $notification->data, $dateKey);
 

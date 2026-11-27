@@ -17,7 +17,6 @@ use App\Notifications\EntityInvitation;
 use App\Notifications\EntityUpdated;
 use App\Notifications\EventCancelled;
 use App\Notifications\EventRegistrationConfirmed;
-use App\Notifications\SeatDemoted;
 use App\Notifications\SessionAddedToCampaign;
 use App\Notifications\SessionReminder;
 use App\Notifications\WaitlistPromoted;
@@ -572,30 +571,6 @@ it('revokes a registered event’s calendar entry with METHOD:CANCEL on event ca
         ->toContain('STATUS:CANCELLED')
         // All-day shape preserved on the revoke so clients match the entry.
         ->toContain('DTSTART;VALUE=DATE:'.$start->format('Ymd'));
-});
-
-it('revokes the calendar event when a seat is demoted', function () {
-    $recipient = User::factory()->create();
-    $host = User::factory()->create();
-    $game = Game::factory()->create(['owner_id' => $host->id]);
-
-    app(NotificationService::class)->send(
-        $recipient,
-        new EntityInvitation($game, $host),
-        NotificationCategory::GameInvitation,
-    );
-
-    app(NotificationService::class)->send(
-        $recipient,
-        new SeatDemoted($game, 'roster reduced'),
-        NotificationCategory::SeatDemoted,
-    );
-
-    expect(icsContent(icsAttachment(1)))
-        ->toContain('METHOD:CANCEL')
-        ->toContain('UID:game-'.$game->id.'@roundup.games')
-        ->toContain('SEQUENCE:1')
-        ->toContain('STATUS:CANCELLED');
 });
 
 it('never carries calendar data on session reminders', function () {

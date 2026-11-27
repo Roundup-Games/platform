@@ -20,7 +20,7 @@ use Tests\TestCase;
  * refresh dispatch hook (M057/S04/T02).
  *
  * Roster churn (a GameParticipant created / status-changed / deleted — a join,
- * a drop, a waitlist promotion, a bench demote) never re-saves the Game, so
+ * a drop, a waitlist promotion) never re-saves the Game, so
  * {@see GameObserver::saved()} (which dispatches
  * PublishGameToDiscord on material change) never fires for churn. This hook
  * closes that gap by dispatching the ShouldBeUnique RefreshDiscordCard job.

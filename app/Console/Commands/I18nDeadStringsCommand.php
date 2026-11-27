@@ -137,8 +137,11 @@ class I18nDeadStringsCommand extends Command
             'discovery' => ['cat_', 'mech_'],
             // ContactSupport/BillingSupport ISSUE_TYPES const maps
             'support' => ['field_issue_', 'field_billing_issue_'],
-            // CapacityService: capacity-reason key maps (no literal __() site
-            // exists for any key in these two families).
+            // CapacityService: outcome-selected keys — the flash key by a match()
+            // on the outcome, the error key by the validator's message map —
+            // rendered by GameDetail through __($result->flashKey) and
+            // __($result->errorKey). No literal __() site exists for any key in
+            // these two families.
             'games' => ['flash_capacity_', 'error_capacity_'],
             // Settings/AgentTokens: the activity-label const map.
             'settings' => ['activity_'],

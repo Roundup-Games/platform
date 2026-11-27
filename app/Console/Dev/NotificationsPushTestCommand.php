@@ -33,7 +33,6 @@ use App\Notifications\EntityInvitation;
 use App\Notifications\EventRegistrationConfirmed;
 use App\Notifications\NewFollower;
 use App\Notifications\PlayerBenched;
-use App\Notifications\SeatDemoted;
 use App\Notifications\SessionReminder;
 use App\Notifications\WaitlistPlaced;
 use App\Notifications\WaitlistPromoted;
@@ -294,7 +293,6 @@ class NotificationsPushTestCommand extends Command
             NotificationCategory::NewFollower => new NewFollower($this->fixtureActor()),
             NotificationCategory::GameInvitation => new EntityInvitation($this->fixtureGame(), $this->fixtureActor()),
             NotificationCategory::CampaignInvitation => new EntityInvitation($this->fixtureCampaign(), $this->fixtureActor()),
-            NotificationCategory::SeatDemoted => new SeatDemoted($this->fixtureGame(), 'attendance'),
             NotificationCategory::WaitlistPromoted => new WaitlistPromoted($this->fixtureGame(), Carbon::now()->addDays(2)),
             NotificationCategory::WaitlistPlacement => new WaitlistPlaced($this->fixtureGame()),
             NotificationCategory::BenchUpdates => new PlayerBenched($this->fixtureGame(), 'game'),

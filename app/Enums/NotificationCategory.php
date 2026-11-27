@@ -56,7 +56,6 @@ enum NotificationCategory: string
     // Participation
     case ParticipantJoined = 'participant_joined';
     case ParticipantRemoved = 'participant_removed';
-    case SeatDemoted = 'seat_demoted';
     case TeamMemberRemoved = 'team_member_removed';
     case WaitlistPromoted = 'waitlist_promoted';
     case WaitlistPlacement = 'waitlist_placement';
@@ -121,7 +120,6 @@ enum NotificationCategory: string
             self::ApplicationRejected => __('notifications.category_application_rejected'),
             self::ParticipantJoined => __('notifications.category_participant_joined'),
             self::ParticipantRemoved => __('notifications.category_participant_removed'),
-            self::SeatDemoted => __('notifications.category_seat_demoted'),
             self::TeamMemberRemoved => __('notifications.category_team_member_removed'),
             self::WaitlistPromoted => __('notifications.category_waitlist_promoted'),
             self::WaitlistPlacement => __('notifications.category_waitlist_placement'),
@@ -160,7 +158,7 @@ enum NotificationCategory: string
             self::NewFollower => 'social',
             self::GameInvitation, self::CampaignInvitation, self::TeamInvitation, self::SessionAddedToCampaign => 'invitations',
             self::NewApplication, self::ApplicationApproved, self::ApplicationRejected => 'applications',
-            self::ParticipantJoined, self::ParticipantRemoved, self::SeatDemoted, self::TeamMemberRemoved, self::WaitlistPromoted, self::WaitlistPlacement, self::BenchUpdates, self::AttendanceReported, self::DisputeResolved, self::AttendanceNudge, self::AttendanceResolved => 'participation',
+            self::ParticipantJoined, self::ParticipantRemoved, self::TeamMemberRemoved, self::WaitlistPromoted, self::WaitlistPlacement, self::BenchUpdates, self::AttendanceReported, self::DisputeResolved, self::AttendanceNudge, self::AttendanceResolved => 'participation',
             self::GameCancelled, self::GameCompleted, self::CampaignCancelled, self::CampaignCompleted, self::GameUpdated, self::CampaignUpdated, self::SessionContent, self::CharterPublished, self::CharterAmended,
             self::CharterFullySigned => 'status',
             self::EventRegistration => 'events',
@@ -193,7 +191,7 @@ enum NotificationCategory: string
             ],
             'participation' => [
                 'label' => __('notifications.group_participation'),
-                'categories' => [self::ParticipantJoined, self::ParticipantRemoved, self::SeatDemoted, self::TeamMemberRemoved, self::WaitlistPromoted, self::WaitlistPlacement, self::BenchUpdates, self::AttendanceReported, self::DisputeResolved, self::AttendanceNudge, self::AttendanceResolved],
+                'categories' => [self::ParticipantJoined, self::ParticipantRemoved, self::TeamMemberRemoved, self::WaitlistPromoted, self::WaitlistPlacement, self::BenchUpdates, self::AttendanceReported, self::DisputeResolved, self::AttendanceNudge, self::AttendanceResolved],
             ],
             'status' => [
                 'label' => __('common.content_status'),
@@ -278,7 +276,6 @@ enum NotificationCategory: string
 
             // Participation changes that affect access
             self::ParticipantRemoved,
-            self::SeatDemoted,
             self::TeamMemberRemoved,
             self::WaitlistPromoted => true,
             self::ParticipantJoined,
@@ -438,7 +435,6 @@ enum NotificationCategory: string
 
             // Participation access changes — effective immediately
             self::ParticipantRemoved => 'Access change: the recipient just lost a seat and needs the context to react immediately.',
-            self::SeatDemoted => 'Access change (bench demotion) — the recipient\'s standing changed now; the notice must too.',
             self::TeamMemberRemoved => 'Access change: removal from a team is effective immediately, and so is the notice.',
             self::WaitlistPromoted => 'The most time-sensitive participant event: a seat is gained and must be confirmed before it expires. Hard never-batch guarantee — fires immediately even while an open batch exists.',
             self::WaitlistPlacement => 'Single placement notice — not deadline-critical, but no per-entity burst shape in v1. Widening the batched set is data-gated (D296).',

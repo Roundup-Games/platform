@@ -197,7 +197,7 @@ class NotificationsPage extends Component
     {
         $fullType = "App\\Notifications\\{$shortType}";
 
-        if (class_exists($fullType)) {
+        if (NotificationQueryService::classExistsQuietly($fullType)) {
             return $fullType;
         }
 
@@ -262,9 +262,8 @@ class NotificationsPage extends Component
         // keys) can never share an expansion bucket.
         return $query->orderByDesc('created_at')->get()
             ->groupBy(function (DatabaseNotification $notification): string {
-                $shortType = class_exists($notification->type)
-                    ? (new \ReflectionClass($notification->type))->getShortName()
-                    : $notification->type;
+                $shortType = NotificationQueryService::shortNameFor($notification->type)
+                    ?? $notification->type;
 
                 return NotificationQueryService::groupKeyFor(
                     $shortType,

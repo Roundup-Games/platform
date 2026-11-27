@@ -113,15 +113,6 @@ class GameDetail extends Component
 
     public ?string $confirmingAction = null;
 
-    /** @var string|null Marks the capacity-decrease confirm modal open. */
-    public ?string $confirmingCapacityDecrease = null;
-
-    /** @var int|null The pending new max_players awaiting host confirmation. */
-    public ?int $pendingNewMax = null;
-
-    /** @var string|null Host-supplied reason shown in the SeatDemoted notification. */
-    public ?string $capacityReason = null;
-
     /** @var int|null Host-edited max_players input (wire:model target). */
     public ?int $capacityNewMax = null;
 
@@ -473,114 +464,65 @@ class GameDetail extends Component
      * Host-driven max_players change — pure orchestration over
      * {@see CapacityService::update()}, which owns the validation rules,
      * the terminal-state guard, the agreement lock (a decrease is refused once
-     * anyone has joined, D314), and the three-way branch (increase /
-     * silent decrease / two-phase-confirm demotion).
+     * anyone has joined, D314), the below-approved refusal (D340) and the
+     * increase / silent-decrease branch.
      *
-     * This method keeps ONLY the Livewire surface effects: authorize,
-     * deciding whether this is the confirming call of an armed modal, and
-     * mapping the {@see CapacityUpdateResult} to field errors / flash /
-     * confirm-modal state. The server NEVER authorises off the client-side
-     * preview snapshot — {@see CapacityService::demote()} recomputes the
-     * displaced set under a lockForUpdate transaction (defense against modal
-     * bypass / stale preview).
+     * This method keeps ONLY the Livewire surface effects: authorize, and
+     * mapping the {@see CapacityUpdateResult} to field errors / flash.
      */
-    public function updateCapacity(int $newMax, ?string $reason = null): void
+    public function updateCapacity(int $newMax): void
     {
         $this->authorize('update', $this->game);
 
-        // A confirming call requires BOTH a non-empty (trimmed) reason and
-        // the armed confirm flag — everything else (re-)arms the modal.
-        $confirmed = trim((string) $reason) !== ''
-            && $this->confirmingCapacityDecrease === 'capacity-decrease';
-
-        $result = app(CapacityService::class)
-            ->update($this->game, $newMax, authenticatedUser(), $reason, $confirmed);
+        $result = app(CapacityService::class)->update($this->game, $newMax);
 
         match ($result->outcome) {
-            // First call of a below-approved decrease — arm the confirm modal.
-            CapacityUpdateResult::NEEDS_CONFIRMATION => $this->armCapacityDecrease($newMax),
+            // newMax equals the current max — nothing changed, nothing to say.
+            CapacityUpdateResult::UNCHANGED => null,
 
-            // newMax equals the current max — nothing changed, just disarm.
-            CapacityUpdateResult::UNCHANGED => $this->clearCapacityConfirmState(),
-
-            // Validation failures. A bad reason keeps the modal armed (the
-            // host edits the textarea in place); a bad max disarms it.
-            CapacityUpdateResult::INVALID_MAX => $this->applyCapacityError($result, clearConfirm: true),
-            CapacityUpdateResult::INVALID_REASON => $this->applyCapacityError($result, clearConfirm: false),
+            // Validation failure: a field error against the input.
+            CapacityUpdateResult::INVALID_MAX => $this->applyCapacityError($result),
 
             // Refusals that carry no field: the terminal state (completed /
-            // attendance resolved) and the agreement lock (a decrease on a game
-            // someone has joined — D314). Both flash the service's reason. The
-            // LOCKED arm is spelled out on purpose: a fall-through to the
-            // default arm below would announce an APPLIED change.
+            // attendance resolved) and the refused decrease (a game somebody
+            // has joined — D314 — or a max below the approved count — D340).
+            // Both flash the service's reason. The LOCKED arm is spelled out
+            // on purpose: a fall-through to the default arm below would
+            // announce an APPLIED change.
             CapacityUpdateResult::REFUSED => $this->refuseCapacityChange($result),
             CapacityUpdateResult::LOCKED => $this->refuseCapacityChange($result),
 
-            // Applied changes (increased / decreased / demoted) — refresh
-            // computed props and flash the service-chosen message.
+            // Applied changes (increased / decreased) — refresh computed
+            // props and flash the service-chosen message.
             default => $this->applyCapacityChange($result),
         };
     }
 
     /**
-     * Arm the two-phase capacity-decrease confirm modal for $newMax.
-     */
-    private function armCapacityDecrease(int $newMax): void
-    {
-        $this->pendingNewMax = $newMax;
-        $this->confirmingCapacityDecrease = 'capacity-decrease';
-        $this->confirmingAction = 'capacity-decrease';
-    }
-
-    /**
      * Surface a field-level validation failure from the service result.
      */
-    private function applyCapacityError(CapacityUpdateResult $result, bool $clearConfirm): void
+    private function applyCapacityError(CapacityUpdateResult $result): void
     {
         $this->addError($result->errorField(), __($result->errorKey));
-
-        if ($clearConfirm) {
-            $this->clearCapacityConfirmState();
-        }
     }
 
     /**
-     * Surface a refusal that carries no field — terminal state or agreement
-     * lock (error flash, confirm state cleared).
+     * Surface a refusal that carries no field — terminal state, agreement
+     * lock, or a max below the approved count (error flash).
      */
     private function refuseCapacityChange(CapacityUpdateResult $result): void
     {
         session()->flash('error', __($result->errorKey));
-        $this->clearCapacityConfirmState();
     }
 
     /**
      * Surface an applied capacity change (refresh computed props, success
-     * flash from the service-chosen key, confirm state cleared).
+     * flash from the service-chosen key).
      */
     private function applyCapacityChange(CapacityUpdateResult $result): void
     {
         $this->refreshAfterCapacityChange();
         session()->flash('success', __($result->flashKey, $result->flashParams));
-        $this->clearCapacityConfirmState();
-    }
-
-    /**
-     * Cancel the pending capacity-decrease confirmation and close the modal.
-     */
-    public function cancelCapacityDecrease(): void
-    {
-        $this->clearCapacityConfirmState();
-    }
-
-    private function clearCapacityConfirmState(): void
-    {
-        $this->confirmingCapacityDecrease = null;
-        $this->pendingNewMax = null;
-        $this->capacityReason = null;
-        if ($this->confirmingAction === 'capacity-decrease') {
-            $this->confirmingAction = null;
-        }
     }
 
     private function refreshAfterCapacityChange(): void
@@ -1404,11 +1346,6 @@ class GameDetail extends Component
             'attendanceTimeRemaining' => $this->attendanceTimeRemaining(),
             'sessionJournalGoals' => $sessionWidgets['goals'],
             'sessionOwnSeatedParticipant' => $sessionWidgets['ownParticipant'],
-            'capacityDemotionPreview' => ($this->confirmingCapacityDecrease === 'capacity-decrease'
-                && $this->pendingNewMax !== null)
-                    ? app(CapacityService::class)->previewDemotion($this->game, $this->pendingNewMax)
-                    : null,
-            'pendingNewMax' => $this->pendingNewMax,
         ]);
     }
 }

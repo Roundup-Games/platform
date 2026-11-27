@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\Cache;
 // This observer is the most load-bearing in the app, and it was previously
 // tested ONLY on its Discord branch (RefreshDiscordCard dispatch). These tests
 // guard the non-Discord half:
-//   - saving: stamps approved_at on Approved status (the invariant
-//     CapacityService LIFO demotion depends on — ORDER BY approved_at).
+//   - saving: stamps approved_at on Approved status (the backstop the
+//     agreement lock (D314) depends on — an Approved row with a NULL
+//     approved_at reads as unlocked).
 //   - created: invalidates the participant's dashboard cache + fires
 //     HostAutoFollow (when community.auto_follow_on_join is enabled).
 //

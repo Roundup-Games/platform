@@ -264,7 +264,7 @@ class ParticipantLifecycleCreateOrReactivateTest extends TestCase
         $fresh = $participant->fresh();
         $this->assertSame(ParticipantRole::Player, $fresh->role);
         $this->assertSame(ParticipantStatus::Approved, $fresh->status);
-        $this->assertNotNull($fresh->approved_at, 'approved_at must be stamped on direct joins for LIFO demotion ordering');
+        $this->assertNotNull($fresh->approved_at, 'approved_at must be stamped on direct joins: the agreement lock (D314) reads it');
         $this->assertSame(JoinSource::ShortLink, $fresh->join_source);
         $this->assertSame($shortLink->id, $fresh->short_link_id);
     }

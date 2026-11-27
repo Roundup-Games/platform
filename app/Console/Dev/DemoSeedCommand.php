@@ -1596,8 +1596,8 @@ class DemoSeedCommand extends Command
                     'created_at' => $gmJoinedAt,
                     // approved_at is stamped by GameParticipantObserver::saving()
                     // on real writes; raw DB inserts bypass the observer, so set
-                    // it explicitly here to keep CapacityService's LIFO demotion
-                    // ordering (ORDER BY approved_at DESC) meaningful in demo data.
+                    // it explicitly here: production stamps every Approved row,
+                    // and the agreement lock (D314) reads approved_at.
                     'approved_at' => $gmJoinedAt,
                 ];
 
@@ -2308,7 +2308,7 @@ class DemoSeedCommand extends Command
                             'waitlisted_at' => null,
                             'created_at' => $szParticipantCreatedAt,
                             // Raw DB insert bypasses GameParticipantObserver::saving(),
-                            // so stamp approved_at explicitly for CapacityService LIFO.
+                            // so stamp approved_at explicitly — the agreement lock (D314) reads it.
                             'approved_at' => $szParticipantCreatedAt,
                         ];
 
@@ -2622,7 +2622,9 @@ class DemoSeedCommand extends Command
                         }
 
                         // Players join scheduled sessions over time — spread
-                        // approved_at so LIFO demotion ordering is demonstrable.
+                        // approved_at so the agreement lock's "Locked since"
+                        // time and the former-roster re-invite order are not
+                        // uniform in demo data.
                         $futureParticipantCreatedAt = $campaignCreatedAt->copy()->addDays(random_int(5, 12));
                         $gameParticipantBatch[] = [
                             'id' => (string) Str::uuid7(),
@@ -3243,9 +3245,9 @@ class DemoSeedCommand extends Command
                 // No application for GM — owners create the game, they don't apply to join
 
                 foreach ($selected as $pid) {
-                    // Players join over time — spread approved_at so the LIFO
-                    // demotion ordering (most-recently-approved demoted first)
-                    // is demonstrable on this scheduled session.
+                    // Players join over time — spread approved_at so the former-roster
+                    // re-invite order (first-approved first, ParticipantService::
+                    // formerRoster()) is demonstrable on this scheduled session.
                     $playerJoinedAt = now()->subDays(random_int(1, 14));
                     $participantBatch[] = [
                         'id' => (string) Str::uuid7(),

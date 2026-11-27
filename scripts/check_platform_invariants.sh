@@ -58,7 +58,7 @@
 #                                 sanctioned modules (D161 rule-of-one):
 #                                 ParticipantLifecycle (the join intake),
 #                                 WaitlistService, Roster,
-#                                 OwnerParticipantService, CapacityService,
+#                                 OwnerParticipantService,
 #                                 ParticipantService (host invites),
 #                                 OverflowRouter, HandlesWaitlist,
 #                                 HasParticipantDefaults boot defaults
@@ -257,25 +257,27 @@ fi
 # Discord RSVP, campaign fan-out) routes through ParticipantLifecycle::
 # createOrReactivate() — the join intake owns the signup cutoff, overflow
 # routing, approved_at stamping, and audit columns. A participant create or
-# status write anywhere else reintroduces per-path drift. Sanctioned writers:
+# status write anywhere else reintroduces per-path drift. Sanctioned writers
+# (eight modules):
 #   app/Services/ParticipantLifecycle.php    the join intake: create/reactivate,
 #                                            promote, depart/kick, ban
 #   app/Services/WaitlistService.php         waitlist/bench placement + promotion
 #   app/Services/Roster.php                  host departures (status -> Rejected)
 #   app/Services/OwnerParticipantService.php owner rows (updateOrCreate upgrade)
-#   app/Services/CapacityService.php         LIFO capacity demotion (D108 — a
-#                                            demotion is not a departure)
 #   app/Services/ParticipantService.php      host-initiated invites (Pending
 #                                            rows; cutoff-exempt per D124)
 #   app/Services/OverflowRouter.php          overflow placement for invitees
 #   app/Traits/HandlesWaitlist.php           user waitlist-leave (Rejected)
 #   app/Models/Concerns/HasParticipantDefaults.php  boot defaults (created_at)
+# CapacityService is deliberately absent: since M085 (D340) it writes only
+# games.max_players — the waitlist promotions a capacity increase triggers
+# are WaitlistService's own writes.
 # Model observers stamp approved_at reactively on save (not writers). The
 # dev seeder (app/Console/Dev) mass-inserts synthetic rows with raw batches
 # and is scope-excluded; TeamMember rows share the ParticipantStatus enum but
 # are a different table — the status check only fires on files that also carry
 # game/campaign participant vocabulary.
-participant_sanctioned='^app/(Services/(ParticipantLifecycle|WaitlistService|Roster|OwnerParticipantService|CapacityService|ParticipantService|OverflowRouter)|Traits/HandlesWaitlist|Models/Concerns/HasParticipantDefaults)\.php:'
+participant_sanctioned='^app/(Services/(ParticipantLifecycle|WaitlistService|Roster|OwnerParticipantService|ParticipantService|OverflowRouter)|Traits/HandlesWaitlist|Models/Concerns/HasParticipantDefaults)\.php:'
 creation_hits=$(grep -rnE "(GameParticipant|CampaignParticipant)::(create|forceCreate|updateOrCreate|firstOrCreate|firstOrNew|insert|upsert)|->participants\(\)->(create|attach|save|createMany|firstOrCreate|firstOrNew|updateOrCreate)|participantClass::(create|forceCreate|updateOrCreate|firstOrCreate|firstOrNew)|new (GameParticipant|CampaignParticipant)\(" app/ --include='*.php' 2>/dev/null | grep -v '^app/Console/Dev/' | grep -vE ':[0-9]+:\s*(\*|//)' | grep -vE "$participant_sanctioned" | sort)
 if [ -z "$creation_hits" ]; then
     pass "INV-15 participant rows created only in sanctioned modules (join intake)"
