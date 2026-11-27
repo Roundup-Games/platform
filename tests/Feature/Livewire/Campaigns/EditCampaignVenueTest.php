@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Livewire\Campaigns\CampaignsPage;
 use App\Models\Campaign;
@@ -51,11 +49,9 @@ describe('Campaign location notification uses shared i18n key', function () {
         ]);
 
         $participant = User::factory()->create();
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -77,11 +73,9 @@ describe('Campaign location notification uses shared i18n key', function () {
         $campaign = createOwnedCampaignWithLocation($this->owner, $this->gameSystem);
 
         $participant = User::factory()->create();
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();

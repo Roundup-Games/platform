@@ -223,7 +223,7 @@ class DashboardNewcomerServiceTest extends TestCase
             'password' => bcrypt('password'),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $otherUser->id,
             'status' => ParticipantStatus::Pending->value,
@@ -263,10 +263,9 @@ class DashboardNewcomerServiceTest extends TestCase
             'max_players' => 5,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $result = $this->service->computeProgressTracker($player);
@@ -560,10 +559,9 @@ class DashboardNewcomerServiceTest extends TestCase
                 'email' => "pop-part-{$i}-".Str::random(8).'@test.com',
                 'password' => bcrypt('password'),
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $participant->id,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 
@@ -617,10 +615,9 @@ class DashboardNewcomerServiceTest extends TestCase
                 'email' => "fill-part-{$i}-".Str::random(8).'@test.com',
                 'password' => bcrypt('password'),
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $participant->id,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 

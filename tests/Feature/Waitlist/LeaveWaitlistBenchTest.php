@@ -40,20 +40,17 @@ function createFullGameForLeave(User $owner, GameSystem $system, int $maxPlayers
     ]);
 
     // Owner participant (explicit owner model)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Fill remaining non-owner slots
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -96,20 +93,17 @@ function createFullBenchGameForLeave(User $owner, GameSystem $system, int $maxPl
     ]);
 
     // Owner participant (explicit owner model)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Fill remaining non-owner slots
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -135,20 +129,17 @@ function createFullCampaignForLeave(User $owner, GameSystem $system, int $maxPla
     ]);
 
     // Owner participant (explicit owner model)
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Fill remaining non-owner slots
     for ($i = 1; $i < $maxPlayers; $i++) {
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -247,11 +238,9 @@ describe('leave flow', function () {
             $actingUser = User::factory()->create();
         } else { // 'wrong-status'
             $actingUser = User::factory()->create();
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $entity->id,
                 'user_id' => $actingUser->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 

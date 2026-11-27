@@ -45,7 +45,7 @@ function createEstablishedUser(): User
         'date_time' => now()->subDays(10),
     ]);
 
-    GameParticipant::factory()->create([
+    GameParticipant::factory()->attended()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
         'status' => ParticipantStatus::Approved->value,
@@ -132,7 +132,7 @@ test('host-again bridge appears when no upcoming games and links to clone url', 
         'status' => GameStatus::Completed->value,
         'date_time' => now()->subDays(10),
     ]);
-    GameParticipant::factory()->create([
+    GameParticipant::factory()->attended()->create([
         'game_id' => $participatedGame->id,
         'user_id' => $user->id,
         'status' => ParticipantStatus::Approved->value,
@@ -239,7 +239,7 @@ test('your story shows earned milestone cards when user qualifies', function () 
         'status' => GameStatus::Completed->value,
         'date_time' => now()->subDays(10),
     ]);
-    GameParticipant::factory()->create([
+    GameParticipant::factory()->attended()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
         'status' => ParticipantStatus::Approved->value,

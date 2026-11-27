@@ -3,8 +3,6 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\AttendanceStatus;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\User;
@@ -154,11 +152,9 @@ class ReliabilityScoreServiceTest extends TestCase
         $user = User::factory()->create();
         // Create a participant that references the user but user model is fresh
         $game = Game::factory()->create(['owner_id' => $user->id]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
             'attendance_status' => AttendanceStatus::Attended,
         ]);
 

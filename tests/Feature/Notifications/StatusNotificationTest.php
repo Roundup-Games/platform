@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GamesPage;
 use App\Models\Game;
@@ -34,8 +33,8 @@ describe('Cancel game → GameCancelled', function () {
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $player1->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $player2->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $player1->id]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $player2->id]);
 
         Livewire::actingAs($owner)
             ->test(GamesPage::class)
@@ -68,8 +67,8 @@ describe('Cancel game → GameCancelled', function () {
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $pending->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Pending->value]);
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $rejected->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Rejected->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $pending->id, 'status' => ParticipantStatus::Pending->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $rejected->id, 'status' => ParticipantStatus::Rejected->value]);
 
         Livewire::actingAs($owner)
             ->test(GamesPage::class)
@@ -97,7 +96,7 @@ describe('Complete game → GameCompleted', function () {
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $player->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $player->id]);
 
         Livewire::actingAs($owner)
             ->test(GamesPage::class)
@@ -126,7 +125,7 @@ describe('Complete game → GameCompleted', function () {
             'status' => 'completed',
         ]);
 
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $player->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $player->id]);
 
         Livewire::actingAs($owner)
             ->test(GamesPage::class)

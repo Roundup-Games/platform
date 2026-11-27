@@ -123,6 +123,7 @@ it('enriches PlayerJoined with game_system and participant_role', function () {
         'owner_id' => $user->id,
         'game_system_id' => $gameSystem->id,
     ]);
+    // Hand-rolled on purpose: no status (the table answers 'pending', the recipe would answer Approved)
     $participant = GameParticipant::create([
         'id' => Str::uuid()->toString(),
         'game_id' => $game->id,
@@ -417,6 +418,7 @@ it('tracks user journey: game created → player joined → session scheduled', 
     $service->log(ActivityType::GameCreated, $owner, $game);
 
     // Step 2: Player joins
+    // Hand-rolled on purpose: no status (the table answers 'pending', the recipe would answer Approved)
     $participant = GameParticipant::create([
         'id' => Str::uuid()->toString(),
         'game_id' => $game->id,
@@ -485,6 +487,7 @@ it('enriches user profile via EnrichPostHogProfile job for PlayerJoined', functi
         'owner_id' => $user->id,
         'game_system_id' => $gameSystem->id,
     ]);
+    // Hand-rolled on purpose: no status (the table answers 'pending', the recipe would answer Approved)
     GameParticipant::create([
         'id' => Str::uuid()->toString(),
         'game_id' => $game->id,

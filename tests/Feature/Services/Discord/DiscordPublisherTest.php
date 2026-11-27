@@ -548,18 +548,17 @@ class DiscordPublisherTest extends TestCase
 
         // 3 approved + 2 waitlisted + 1 benched.
         foreach (range(1, 3) as $_) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Waitlisted->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Benched->value,

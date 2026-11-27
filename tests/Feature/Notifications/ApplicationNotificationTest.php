@@ -189,7 +189,7 @@ describe('Approve application → ApplicationApproved', function () {
             'status' => ParticipantStatus::Pending->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,
@@ -229,7 +229,7 @@ describe('Reject application → ApplicationRejected', function () {
             'status' => ParticipantStatus::Pending->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\AttendanceStatus;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\Game;
@@ -49,11 +48,9 @@ function createApprovedParticipantForLateCancel(Game $game, ?User $user = null):
 {
     $user = $user ?? User::factory()->create();
 
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 }
 

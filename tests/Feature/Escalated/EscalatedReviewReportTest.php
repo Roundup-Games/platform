@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Filament\Resources\TicketResource\Pages\ViewTicket;
 use App\Livewire\Reviews\ReportReview;
@@ -354,11 +352,9 @@ function createVenueReviewSetup(): array
     ]);
 
     $reviewer = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $reviewer->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Polymorphic venue review — no GM link (T01 venue() factory state).

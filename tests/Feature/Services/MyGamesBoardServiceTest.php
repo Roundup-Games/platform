@@ -121,11 +121,9 @@ class MyGamesBoardServiceTest extends TestCase
             'date_time' => now()->addDays(3),
             'status' => GameStatus::Scheduled->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $board = $this->service->build($this->user);
@@ -143,7 +141,7 @@ class MyGamesBoardServiceTest extends TestCase
             'date_time' => now()->addDays(3),
             'status' => GameStatus::Scheduled->value,
         ]);
-        $invitation = GameParticipant::create([
+        $invitation = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'role' => ParticipantRole::Invited->value,

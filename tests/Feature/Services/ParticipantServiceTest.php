@@ -102,11 +102,9 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -122,7 +120,7 @@ describe('ParticipantService', function () {
                 'game_system_id' => $this->system->id,
             ]);
             // Pre-create the participant to simulate a concurrent request
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Invited->value,
@@ -190,11 +188,9 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -213,7 +209,7 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Applicant->value,
@@ -238,11 +234,9 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -261,11 +255,9 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -285,11 +277,10 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -309,7 +300,7 @@ describe('ParticipantService', function () {
                 'game_system_id' => $this->system->id,
                 'max_players' => 10,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Invited->value,
@@ -329,7 +320,7 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Invited->value,
@@ -350,15 +341,13 @@ describe('ParticipantService', function () {
                 'max_players' => 1,
             ]);
             // Fill the game
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Invited->value,
@@ -382,7 +371,7 @@ describe('ParticipantService', function () {
                 'owner_id' => $this->owner->id,
                 'game_system_id' => $this->system->id,
             ]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
                 'role' => ParticipantRole::Invited->value,
@@ -428,11 +417,9 @@ describe('ParticipantService', function () {
                 'game_system_id' => $this->system->id,
                 'max_players' => 1,
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -447,11 +434,10 @@ describe('ParticipantService', function () {
             ]);
 
             // Owner participant (created explicitly)
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -460,11 +446,9 @@ describe('ParticipantService', function () {
             expect($this->service->isAtCapacity($game))->toBeFalse();
 
             // Add 1 approved participant → owner + 1 = 2/3
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->friend->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
             expect($this->service->getApprovedParticipantCount($game))->toBe(2);
@@ -472,11 +456,9 @@ describe('ParticipantService', function () {
 
             // Add 1 more → owner + 2 = 3/3 → full
             $stranger = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $stranger->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
             expect($this->service->getApprovedParticipantCount($game))->toBe(3);

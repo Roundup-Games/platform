@@ -147,11 +147,10 @@ class GameBulletinObserverFanoutTest extends TestCase
         $host = User::factory()->create();
         $game = Game::factory()->create(['owner_id' => $host->id]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         return [$host, $game];
@@ -161,10 +160,9 @@ class GameBulletinObserverFanoutTest extends TestCase
     {
         $user = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => $status->value,
         ]);
 

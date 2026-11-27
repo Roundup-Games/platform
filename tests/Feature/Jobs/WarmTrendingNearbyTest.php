@@ -94,39 +94,31 @@ class WarmTrendingNearbyTest extends TestCase
         $player1 = User::factory()->create();
         $player2 = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $gameMore->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $gameMore->id,
             'user_id' => $player1->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $gameMore->id,
             'user_id' => $player2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $gameFewer->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $gameFewer->id,
             'user_id' => $player1->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Log::shouldReceive('info')->atLeast(2);
@@ -386,24 +378,20 @@ class WarmTrendingNearbyTest extends TestCase
         $approvedPlayer = User::factory()->create();
         $pendingPlayer = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $approvedPlayer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $pendingPlayer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 

@@ -36,19 +36,16 @@ function createPublicGameWithCounts(User $owner, GameSystem $system, int $maxPla
         'campaign_id' => null,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -73,19 +70,16 @@ function createPublicCampaignWithCounts(User $owner, GameSystem $system, int $ma
         'bench_mode' => $benchMode,
     ]);
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $maxPlayers; $i++) {
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -146,17 +140,14 @@ describe('GameCard overflow indicators', function () {
             'max_players' => 2,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $game->participants()->create([

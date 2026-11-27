@@ -30,11 +30,10 @@ function createGameWithOwner(GameSystem $system, int $maxPlayers, array $extra =
         'max_players' => $maxPlayers,
     ], $extra));
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
         'join_source' => JoinSource::Application,
     ]);
 
@@ -57,11 +56,9 @@ describe('Capacity and Counting Correctness', function () {
 
             // Add 1 approved player → owner + 1 = 2/2 = full
             $player = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $player->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -85,17 +82,15 @@ describe('Capacity and Counting Correctness', function () {
 
             // 1 approved player
             $approvedPlayer = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $approvedPlayer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // 1 pending invite
             $pendingPlayer = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $pendingPlayer->id,
                 'role' => ParticipantRole::Invited->value,
@@ -113,20 +108,17 @@ describe('Capacity and Counting Correctness', function () {
 
             // Add 3 approved players
             for ($i = 0; $i < 3; $i++) {
-                GameParticipant::create([
+                GameParticipant::factory()->create([
                     'game_id' => $game->id,
                     'user_id' => User::factory()->create()->id,
-                    'role' => ParticipantRole::Player->value,
-                    'status' => ParticipantStatus::Approved->value,
                     'join_source' => JoinSource::Application,
                 ]);
             }
 
             // 1 waitlisted — should not count
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Waitlisted->value,
                 'join_source' => JoinSource::Application,
             ]);
@@ -144,11 +136,9 @@ describe('Capacity and Counting Correctness', function () {
 
             // Add 5 approved players → owner + 5 = 6/6
             for ($i = 0; $i < 5; $i++) {
-                GameParticipant::create([
+                GameParticipant::factory()->create([
                     'game_id' => $game->id,
                     'user_id' => User::factory()->create()->id,
-                    'role' => ParticipantRole::Player->value,
-                    'status' => ParticipantStatus::Approved->value,
                     'join_source' => JoinSource::Application,
                 ]);
             }
@@ -158,7 +148,7 @@ describe('Capacity and Counting Correctness', function () {
 
             // Next player accepts invitation → goes to waitlist
             $extraPlayer = User::factory()->create();
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $extraPlayer->id,
                 'role' => ParticipantRole::Invited->value,
@@ -178,11 +168,9 @@ describe('Capacity and Counting Correctness', function () {
             $game = createGameWithOwner($this->system, 3);
 
             // 1 more approved player → owner + 1 = 2/3
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -191,7 +179,7 @@ describe('Capacity and Counting Correctness', function () {
 
             // Acceptance fills last spot
             $lastPlayer = User::factory()->create();
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $lastPlayer->id,
                 'role' => ParticipantRole::Invited->value,
@@ -219,21 +207,18 @@ describe('Capacity and Counting Correctness', function () {
             ]);
 
             // Owner participant
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $game->owner_id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // 1 approved player → owner + 1 = 2/2
             $player = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $player->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -263,21 +248,18 @@ describe('Capacity and Counting Correctness', function () {
             ]);
 
             // Owner participant
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $game->owner_id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // 1 approved → full (owner + 1 = 2/2)
             $player = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $player->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -321,21 +303,18 @@ describe('Capacity and Counting Correctness', function () {
             ]);
 
             // Owner participant
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // Add 2 more approved
             for ($i = 0; $i < 2; $i++) {
-                GameParticipant::create([
+                GameParticipant::factory()->create([
                     'game_id' => $game->id,
                     'user_id' => User::factory()->create()->id,
-                    'role' => ParticipantRole::Player->value,
-                    'status' => ParticipantStatus::Approved->value,
                     'join_source' => JoinSource::Application,
                 ]);
             }
@@ -356,21 +335,18 @@ describe('Capacity and Counting Correctness', function () {
                 'max_players' => 5,
             ]);
 
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // Add 2 members
             for ($i = 0; $i < 2; $i++) {
-                CampaignParticipant::create([
+                CampaignParticipant::factory()->create([
                     'campaign_id' => $campaign->id,
                     'user_id' => User::factory()->create()->id,
-                    'role' => ParticipantRole::Player->value,
-                    'status' => ParticipantStatus::Approved->value,
                     'join_source' => JoinSource::Application,
                 ]);
             }
@@ -387,21 +363,18 @@ describe('Capacity and Counting Correctness', function () {
                 'max_players' => 3,
             ]);
 
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // Add 2 more approved → owner + 2 = 3/3
             for ($i = 0; $i < 2; $i++) {
-                CampaignParticipant::create([
+                CampaignParticipant::factory()->create([
                     'campaign_id' => $campaign->id,
                     'user_id' => User::factory()->create()->id,
-                    'role' => ParticipantRole::Player->value,
-                    'status' => ParticipantStatus::Approved->value,
                     'join_source' => JoinSource::Application,
                 ]);
             }
@@ -419,20 +392,17 @@ describe('Capacity and Counting Correctness', function () {
                 'visibility' => 'public',
             ]);
 
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $owner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // 1 additional member → 2/4 approved
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -457,22 +427,18 @@ describe('Capacity and Counting Correctness', function () {
             expect($this->service->getApprovedParticipantCount($game))->toBe(1);
 
             // Add 1 player
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             expect($this->service->getApprovedParticipantCount($game))->toBe(2);
 
             // Add 1 more
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -488,17 +454,16 @@ describe('Capacity and Counting Correctness', function () {
             ]);
 
             // Owner is the only approved → 1/1 = full
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $game->owner_id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
             // Invite someone
             $invited = User::factory()->create();
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $invited->id,
                 'role' => ParticipantRole::Invited->value,
@@ -537,10 +502,9 @@ describe('Capacity and Counting Correctness', function () {
             // full (which an unlimited game never is), but a Benched row can exist from
             // a prior state. The promote path must honour "unlimited" and allow it.
             $benchedUser = User::factory()->create();
-            $benched = GameParticipant::create([
+            $benched = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $benchedUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Benched->value,
                 'benched_at' => now(),
             ]);
@@ -554,7 +518,7 @@ describe('Capacity and Counting Correctness', function () {
             $game = createGameWithOwner($this->system, 0);
 
             $invited = User::factory()->create();
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $invited->id,
                 'role' => ParticipantRole::Invited->value,

@@ -111,11 +111,13 @@ function adminLockConfirmParticipant(Game|Campaign $entity, User $participant): 
     ];
 
     if ($entity instanceof Game) {
+        // Hand-rolled on purpose: no user_id and no status as literals — both arrive through ...$attributes, which the recipe cannot see
         GameParticipant::create(['game_id' => $entity->id, ...$attributes]);
 
         return;
     }
 
+    // Hand-rolled on purpose: no user_id and no status as literals — both arrive through ...$attributes, which the recipe cannot see
     CampaignParticipant::create(['campaign_id' => $entity->id, ...$attributes]);
 }
 

@@ -43,19 +43,16 @@ function createGameForCancellation(User $owner, GameSystem $system, int $maxPlay
     ]);
 
     // Owner as approved participant
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -71,17 +68,15 @@ describe('game cancellation', function () {
         // Add waitlisted users
         $waitUser1 = User::factory()->create();
         $waitUser2 = User::factory()->create();
-        $wp1 = GameParticipant::create([
+        $wp1 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitUser1->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
-        $wp2 = GameParticipant::create([
+        $wp2 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitUser2->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now()->addSecond(),
         ]);
@@ -100,16 +95,14 @@ describe('game cancellation', function () {
 
         $benchUser1 = User::factory()->create();
         $benchUser2 = User::factory()->create();
-        $bp1 = GameParticipant::create([
+        $bp1 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $benchUser1->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
-        $bp2 = GameParticipant::create([
+        $bp2 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $benchUser2->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 
@@ -128,10 +121,9 @@ describe('game cancellation', function () {
 
         // Add a waitlisted participant too (mixed statuses)
         $waitUser = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -165,17 +157,15 @@ describe('roster cancellation cascade', function () {
     it('rejects waitlisted and benched participants in one call', function () {
         $game = createGameForCancellation($this->owner, $this->gameSystem);
 
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
-        $benched = GameParticipant::create([
+        $benched = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 
@@ -188,17 +178,15 @@ describe('roster cancellation cascade', function () {
     it('fires the cascade when a host cancels via the Livewire flow', function () {
         $game = createGameForCancellation($this->owner, $this->gameSystem);
 
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
-        $benched = GameParticipant::create([
+        $benched = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 
@@ -239,17 +227,14 @@ describe('host cancellation offence', function () {
             'campaign_id' => null,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         app(AttendanceService::class)->recordHostCancellationOffence($game);

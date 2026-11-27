@@ -107,10 +107,9 @@ class DiscordJoinGameDetailTest extends TestCase
     public function can_join_via_discord_is_false_for_an_existing_participant()
     {
         [$viewer, $game] = $this->viewerAndJoinableGame();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $component = Livewire::actingAs($viewer)->test(GameDetail::class, ['id' => $game->id]);
@@ -123,10 +122,9 @@ class DiscordJoinGameDetailTest extends TestCase
     {
         [$viewer, $game] = $this->viewerAndJoinableGame();
         $game->update(['max_players' => 1]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'status' => ParticipantStatus::Approved->value,
             'approved_at' => now()->subDay(),
         ]);
 
@@ -234,10 +232,9 @@ class DiscordJoinGameDetailTest extends TestCase
         // skip (here: an existing participant) must still clear it — nothing
         // else reads it after this point, but a stale intent is dead weight.
         [$viewer, $game] = $this->viewerAndJoinableGame();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->actingAs($viewer)

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -268,11 +267,9 @@ describe('iCal feed — successful rendering', function () {
             'date_time' => now()->addDays(10),
             'name' => ['en' => 'Player Session'],
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $link = ShortLink::factory()->create([
             'linkable_type' => (new User)->getMorphClass(),
@@ -293,10 +290,9 @@ describe('iCal feed — successful rendering', function () {
             'date_time' => now()->addDays(10),
             'name' => ['en' => 'Pending Only Session'],
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $pending->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
         $link = ShortLink::factory()->create([
@@ -513,11 +509,9 @@ describe('iCal feed — PUBLISH upgrade (D287/S07/T02)', function () {
         $gm = User::factory()->create();
         $member = User::factory()->create();
         $campaign = Campaign::factory()->create(['owner_id' => $gm->id]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $member->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         // Session hosted by the GM; the member has NO game_participants row
         // — campaign membership alone must land it on their calendar.
@@ -552,10 +546,9 @@ describe('iCal feed — PUBLISH upgrade (D287/S07/T02)', function () {
             'date_time' => now()->addDays(10),
             'name' => ['en' => 'Waitlisted Only Session'],
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $waitlisted->id,
             'user_id' => $overflow->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
         ]);
         $benched = Game::factory()->create([
@@ -563,10 +556,9 @@ describe('iCal feed — PUBLISH upgrade (D287/S07/T02)', function () {
             'date_time' => now()->addDays(11),
             'name' => ['en' => 'Benched Only Session'],
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $benched->id,
             'user_id' => $overflow->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
         $link = ShortLink::factory()->create([

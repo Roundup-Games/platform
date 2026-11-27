@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -25,19 +24,15 @@ function createFullCampaign(int $maxPlayers = 3, array $overrides = []): array
     ]);
 
     // Fill campaign with approved participants (including owner)
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $owner->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $maxPlayers; $i++) {
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -231,10 +226,9 @@ describe('handleEntityCancellation (campaign path)', function () {
 
         $benchUser = User::factory()->create();
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $benchUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 

@@ -24,7 +24,7 @@ test('registration matches pending game invite by email', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
     // Create an email invite for a user that doesn't exist yet
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'new@example.com',
@@ -53,7 +53,7 @@ test('registration matches pending game invite by email', function () {
 test('registration matches pending campaign invite by email', function () {
     ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => null,
         'invitee_email' => 'new@example.com',
@@ -82,7 +82,7 @@ test('registration matching is case insensitive', function () {
 
     // In the real flow, inviteByEmail lowercases the email before storing.
     // Simulate that by storing lowercase.
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'test@example.com',
@@ -110,7 +110,7 @@ test('registration does not match non-pending invites', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
     // Create a rejected invite
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'rejected@example.com',
@@ -140,7 +140,7 @@ test('registration matches multiple invites across entities', function () {
     ['owner' => $owner3, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
     // Create pending invites in 2 games + 1 campaign
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game1->id,
         'user_id' => null,
         'invitee_email' => 'multi@example.com',
@@ -149,7 +149,7 @@ test('registration matches multiple invites across entities', function () {
         'join_source' => JoinSource::EmailInvite->value,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game2->id,
         'user_id' => null,
         'invitee_email' => 'multi@example.com',
@@ -158,7 +158,7 @@ test('registration matches multiple invites across entities', function () {
         'join_source' => JoinSource::EmailInvite->value,
     ]);
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => null,
         'invitee_email' => 'multi@example.com',
@@ -192,7 +192,7 @@ test('registration logs matched invites', function () {
     Log::spy();
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'logged@example.com',
@@ -269,7 +269,7 @@ it('counts only successfully claimed invitations, not conflicting saves', functi
     // A pending invite that will hit a unique-constraint conflict on save must
     // NOT inflate the returned invite_match_count (the funnel metric).
     $game = Game::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'conflict@example.com',

@@ -2,7 +2,6 @@
 
 use App\Enums\JoinSource;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\ManageParticipants as GameManageParticipants;
 use App\Models\GameApplication;
 use App\Models\GameParticipant;
@@ -33,11 +32,9 @@ test('owner is excluded from approved participants list', function () {
 
 test('approved non-owner players appear in participants list', function () {
     $player = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $component = Livewire\Livewire::actingAs($this->owner)
@@ -52,18 +49,14 @@ test('owner does not appear even when multiple approved players exist', function
     $player1 = User::factory()->create(['profile_complete' => true]);
     $player2 = User::factory()->create(['profile_complete' => true]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $player1->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $player2->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $component = Livewire\Livewire::actingAs($this->owner)
@@ -86,11 +79,9 @@ test('owner name does not appear in approved participants section', function () 
         'name' => 'UniquePlayerName',
         'profile_complete' => true,
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     Livewire\Livewire::actingAs($this->owner)
@@ -112,11 +103,9 @@ test('host sees application message for an auto-approved applicant', function ()
         'profile_complete' => true,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $applicant->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'join_source' => JoinSource::Application->value,
     ]);
 
@@ -140,11 +129,9 @@ test('host does not see a message slot for a non-application participant', funct
         'profile_complete' => true,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'join_source' => JoinSource::ShareLink->value,
     ]);
 

@@ -3,7 +3,6 @@
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\AttendanceReport;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -34,21 +33,18 @@ function createResolvedGameWithNoShow(int $participantCount = 3): array
         'attendance_resolution_method' => 'timeout',
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
         'attendance_status' => AttendanceStatus::Attended->value,
         'attendance_reported_at' => now(),
     ]);
 
     $noShowUser = User::factory()->create();
-    $noShowParticipant = GameParticipant::create([
+    $noShowParticipant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $noShowUser->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'attendance_status' => AttendanceStatus::NoShow->value,
         'attendance_reported_at' => now(),
     ]);
@@ -153,11 +149,9 @@ describe('disputeAttendanceStatus', function () {
 
         // Create an attended participant
         $attendedUser = User::factory()->create();
-        $attendedParticipant = GameParticipant::create([
+        $attendedParticipant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $attendedUser->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'attendance_status' => AttendanceStatus::Attended->value,
             'attendance_reported_at' => now(),
         ]);

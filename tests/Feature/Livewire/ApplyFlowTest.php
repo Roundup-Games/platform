@@ -93,11 +93,9 @@ describe('Game Detail apply CTA', function () {
             'date_time' => now()->addDays(5),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($viewer)
@@ -227,11 +225,9 @@ describe('ApplyToCampaign', function () {
             'visibility' => 'public',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($viewer)
@@ -270,17 +266,14 @@ describe('ApplyToGame capacity guard', function () {
         ]);
 
         // Fill the game: add owner participant + one filler = max_players(2)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => createUser()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($viewer)
@@ -346,11 +339,10 @@ describe('ApplyToGame capacity guard', function () {
         ]);
 
         // Fill with owner (explicit owner participant occupies a seat)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($viewer)
@@ -466,10 +458,9 @@ describe('Rejoin after self-departure (apply path)', function () {
 
         // The viewer joined and later self-departed: the Rejected row stays
         // for audit and carries stale departure stamps.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Rejected->value,
             'removed_at' => now()->subDays(2),
             'removed_by' => $viewer->id,
@@ -500,10 +491,9 @@ describe('Rejoin after self-departure (apply path)', function () {
             'visibility' => 'public',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Removed->value,
             'removed_at' => now()->subDays(2),
             'removed_by' => $owner->id,

@@ -46,8 +46,8 @@ describe('AutoInvite — Session Creation', function () {
         $player1 = User::factory()->create();
         $player2 = User::factory()->create();
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player1->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player2->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player1->id]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player2->id]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -70,7 +70,7 @@ describe('AutoInvite — Session Creation', function () {
     test('auto-invite skips campaign owner (owner gets owner participant, not invited)', function () {
         ['owner' => $owner, 'campaign' => $campaign] = autoInviteCreateCampaign();
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $owner->id, 'role' => ParticipantRole::Owner->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $owner->id, 'role' => ParticipantRole::Owner->value]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -95,9 +95,9 @@ describe('AutoInvite — Session Creation', function () {
         $pendingPlayer = User::factory()->create();
         $rejectedPlayer = User::factory()->create();
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $approvedPlayer->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $pendingPlayer->id, 'role' => ParticipantRole::Invited->value, 'status' => ParticipantStatus::Pending->value]);
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $rejectedPlayer->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Rejected->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $approvedPlayer->id]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $pendingPlayer->id, 'role' => ParticipantRole::Invited->value, 'status' => ParticipantStatus::Pending->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $rejectedPlayer->id, 'status' => ParticipantStatus::Rejected->value]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -141,7 +141,7 @@ describe('AutoInvite — Accept', function () {
         ['owner' => $owner, 'campaign' => $campaign] = autoInviteCreateCampaign();
         $player = User::factory()->create(['profile_complete' => true]);
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player->id]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -167,8 +167,8 @@ describe('AutoInvite — Accept', function () {
         $player1 = User::factory()->create(['profile_complete' => true]);
         $player2 = User::factory()->create(['profile_complete' => true]);
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player1->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player2->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player1->id]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player2->id]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -204,7 +204,7 @@ describe('AutoInvite — Accept', function () {
         $player = User::factory()->create(['profile_complete' => true]);
         $otherUser = User::factory()->create(['profile_complete' => true]);
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player->id]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])
@@ -236,7 +236,7 @@ describe('AutoInvite — Decline', function () {
         ['owner' => $owner, 'campaign' => $campaign] = autoInviteCreateCampaign();
         $player = User::factory()->create(['profile_complete' => true]);
 
-        CampaignParticipant::create(['campaign_id' => $campaign->id, 'user_id' => $player->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        CampaignParticipant::factory()->create(['campaign_id' => $campaign->id, 'user_id' => $player->id]);
 
         Livewire::actingAs($owner)
             ->test(AddSessionToCampaign::class, ['id' => $campaign->id])

@@ -89,10 +89,9 @@ class ProcessDiscordLeaveTest extends TestCase
     {
         [$owner, $game, $leaver, $participant] = $this->gameWithApprovedParticipant();
         $nextUser = User::factory()->create();
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $nextUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -282,11 +281,9 @@ class ProcessDiscordLeaveTest extends TestCase
         [$owner, $game] = $this->gameWithOwnerOnly();
 
         $leaver = User::factory()->create();
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $leaver->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         return [$owner, $game, $leaver, $participant];
@@ -303,11 +300,10 @@ class ProcessDiscordLeaveTest extends TestCase
             'status' => GameStatus::Scheduled->value,
             'visibility' => 'public',
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         return [$owner, $game];

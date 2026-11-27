@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Jobs\PublishGameBulletinToDiscord;
 use App\Livewire\Campaigns\CampaignPreviouslyOn;
 use App\Models\Campaign;
@@ -76,11 +74,9 @@ function panelApprovedPlayer(Game $game): User
 {
     $user = User::factory()->create(['profile_complete' => true]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $user;

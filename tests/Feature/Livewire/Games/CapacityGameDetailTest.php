@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\Game;
@@ -28,10 +27,9 @@ beforeEach(function () {
  */
 function addWaitlistedPlayerForCapacity(Game $game): GameParticipant
 {
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);

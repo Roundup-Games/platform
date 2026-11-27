@@ -2,7 +2,6 @@
 
 use App\Enums\ActivityType;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\ActivityLog;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -78,8 +77,8 @@ describe('logForParticipants()', function () {
         $user1 = User::factory()->create();
         $user2 = User::factory()->create();
 
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $user1->id, 'role' => ParticipantRole::Owner->value, 'status' => ParticipantStatus::Approved->value]);
-        GameParticipant::create(['game_id' => $game->id, 'user_id' => $user2->id, 'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $user1->id, 'role' => ParticipantRole::Owner->value]);
+        GameParticipant::factory()->create(['game_id' => $game->id, 'user_id' => $user2->id]);
 
         // Clear observer-generated logs so we only measure logForParticipants output
         ActivityLog::query()->delete();

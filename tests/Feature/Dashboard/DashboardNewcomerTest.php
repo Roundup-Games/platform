@@ -340,7 +340,7 @@ describe('Progress tracker steps', function () {
             'visibility' => 'public',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'status' => ParticipantStatus::Pending->value,

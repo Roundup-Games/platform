@@ -4,7 +4,6 @@ use App\Enums\AttendanceResolutionMethod;
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\AttendanceReport;
 use App\Models\Game;
@@ -36,21 +35,18 @@ function createCompletedGameWithAttendanceWindow(int $totalParticipants = 3): ar
     ]);
 
     // Host participant
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $players = [];
     for ($i = 1; $i < $totalParticipants; $i++) {
         $user = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $players[] = $user;
     }
@@ -148,28 +144,23 @@ describe('State 1: Form (window open, not submitted)', function () {
             'attendance_window_closes_at' => now()->addHours(72),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'attendance_status' => AttendanceStatus::LateCancel->value,
         ]);
 
         $otherPlayer = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $otherPlayer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // When the viewer (otherPlayer) loads the form, the late-cancel player
@@ -513,11 +504,10 @@ describe('Cross-state edge cases', function () {
             'status' => GameStatus::Scheduled->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($host)

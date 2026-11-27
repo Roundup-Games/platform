@@ -23,7 +23,6 @@ class GameParticipantFactory extends Factory
             'user_id' => User::factory(),
             'role' => 'player',
             'status' => ParticipantStatus::Approved,
-            'attendance_status' => AttendanceStatus::Attended,
         ];
     }
 
@@ -39,6 +38,21 @@ class GameParticipantFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'status' => ParticipantStatus::Waitlisted,
             'waitlisted_at' => now(),
+        ]);
+    }
+
+    /**
+     * A participant recorded as attended.
+     *
+     * Deliberately not the default: the table leaves attendance_status NULL
+     * until a host resolves the game, and AttendanceResolutionService and
+     * DashboardEstablishedService both read NULL as "not resolved yet". Say
+     * ->attended() wherever the case means a row that attended.
+     */
+    public function attended(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'attendance_status' => AttendanceStatus::Attended,
         ]);
     }
 }

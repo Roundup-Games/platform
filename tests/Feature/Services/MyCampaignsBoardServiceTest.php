@@ -88,11 +88,9 @@ class MyCampaignsBoardServiceTest extends TestCase
             'owner_id' => $host->id,
             'status' => CampaignStatus::Active->value,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $board = $this->service->build($this->user);
@@ -108,7 +106,7 @@ class MyCampaignsBoardServiceTest extends TestCase
             'owner_id' => $host->id,
             'status' => CampaignStatus::Active->value,
         ]);
-        $invitation = CampaignParticipant::create([
+        $invitation = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->user->id,
             'role' => ParticipantRole::Invited->value,
@@ -127,7 +125,7 @@ class MyCampaignsBoardServiceTest extends TestCase
             'owner_id' => $host->id,
             'status' => CampaignStatus::Active->value,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->user->id,
             'role' => ParticipantRole::Invited->value,

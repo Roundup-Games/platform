@@ -231,11 +231,10 @@ describe('Scenario 4: Full game → user waitlisted via share link', function ()
         ]);
 
         // Fill the game with the owner
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create([
@@ -278,11 +277,10 @@ describe('Scenario 5: Full campaign → user benched via share link', function (
         ]);
 
         // Fill the campaign
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create([
@@ -445,11 +443,9 @@ describe('Scenario 8: Already participant', function () {
         ]);
 
         // User is already an approved participant
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $response = $this->actingAs($user)
@@ -479,11 +475,9 @@ describe('Scenario 8: Already participant', function () {
             'email_verified_at' => now(),
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $response = $this->actingAs($user)
@@ -658,11 +652,10 @@ describe('Full game from campaign session → benches', function () {
         ]);
 
         // Fill the game
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create([

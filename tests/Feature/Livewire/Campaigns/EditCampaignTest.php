@@ -1,8 +1,6 @@
 <?php
 
 use App\Enums\ActivityType;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\Visibility;
 use App\Livewire\Campaigns\CampaignsPage;
 use App\Models\ActivityLog;
@@ -85,11 +83,9 @@ describe('Save Campaign Edit', function () {
     it('sends notifications to approved participants', function () {
         $campaign = createOwnedCampaign($this->owner, $this->gameSystem);
         $participant = User::factory()->create();
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -111,11 +107,9 @@ describe('Save Campaign Edit', function () {
 describe('agreement lock', function () {
     it('refuses a session-duration edit on an agreement-locked campaign and renders the lock reason in the edit modal', function () {
         $campaign = createOwnedCampaign($this->owner, $this->gameSystem);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         expect($campaign->isAgreementLocked())->toBeTrue();
 
@@ -151,11 +145,9 @@ describe('agreement lock', function () {
     it('renders the duration read-only with the lock reason while the campaign is agreement-locked', function () {
         app()->setLocale('en');
         $campaign = createOwnedCampaign($this->owner, $this->gameSystem);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $lockDate = $participant->fresh()->approved_at;
 
@@ -177,11 +169,9 @@ describe('agreement lock', function () {
     it('keeps the private option available on a locked campaign that is not public', function () {
         app()->setLocale('en');
         $campaign = createOwnedCampaign($this->owner, $this->gameSystem, ['visibility' => 'protected']);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $html = Livewire::actingAs($this->owner)->test(CampaignsPage::class)
@@ -210,11 +200,9 @@ describe('agreement lock', function () {
 
     it('refuses a public → private visibility switch on an agreement-locked campaign', function () {
         $campaign = createOwnedCampaign($this->owner, $this->gameSystem, ['visibility' => 'public']);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->owner)->test(CampaignsPage::class)
@@ -232,11 +220,9 @@ describe('agreement lock', function () {
     it('allows a private → public visibility switch on an agreement-locked campaign', function () {
         $owner = User::factory()->create(['can_create_public_entries' => true]);
         $campaign = createOwnedCampaign($owner, $this->gameSystem, ['visibility' => 'private']);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($owner)->test(CampaignsPage::class)

@@ -4,7 +4,6 @@ use App\Enums\CharacterStateChangeType;
 use App\Enums\GoalStatus;
 use App\Enums\JournalEntryKind;
 use App\Enums\JournalEntryVisibility;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\Campaign;
 use App\Models\CampaignGoal;
@@ -110,10 +109,9 @@ test('non-owner approved participant cannot write a journal recap', function () 
     $game = composerCreateCompletedCampaignSession($this->owner, $this->gameSystem);
     $player = User::factory()->create();
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $player->id,
-        'status' => ParticipantStatus::Approved,
     ]);
 
     Livewire::actingAs($player)
@@ -285,10 +283,9 @@ test('an approved player cannot use the session-end journal widgets', function (
         'role' => 'player',
         'status' => 'approved',
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $session->id,
         'user_id' => $player->id,
-        'status' => ParticipantStatus::Approved,
     ]);
 
     $component = Livewire::actingAs($player)

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\JoinSource;
-use App\Enums\ParticipantStatus;
 use App\Filament\Pages\Reports\SignupAttributionReport;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -201,11 +200,9 @@ function seedRealisticAttributionDataset(): void
     foreach ($gameSpread as [$source, $count]) {
         for ($i = 0; $i < $count; $i++) {
             $game = Game::factory()->create(['owner_id' => $nextUserId()]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $nextUserId(),
-                'role' => 'player',
-                'status' => ParticipantStatus::Approved,
                 'join_source' => $source,
             ]);
         }
@@ -220,11 +217,9 @@ function seedRealisticAttributionDataset(): void
     foreach ($campaignSpread as [$source, $count]) {
         for ($i = 0; $i < $count; $i++) {
             $campaign = Campaign::factory()->create(['owner_id' => $nextUserId()]);
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $nextUserId(),
-                'role' => 'player',
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => $source,
             ]);
         }

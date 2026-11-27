@@ -58,7 +58,7 @@ test('can submit email invite from manage page', function () {
 
 test('email invitee shows in pending invites with email', function () {
     // Create an email invite with null user_id
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => null,
         'invitee_email' => 'pending-user@example.com',
@@ -123,7 +123,7 @@ test('matched email invitee shows as normal pending invite', function () {
     ]);
 
     // Create email invite that has been matched (user_id populated)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $matchedUser->id,
         'invitee_email' => 'matched@example.com',

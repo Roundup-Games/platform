@@ -63,10 +63,10 @@ describe('Action Center invalidation triggers', function () {
         // The host game is created BEFORE either key is warmed: creating a
         // game invalidates its owner's key (GameObserver::saved →
         // invalidateActionCenterForGameEvent), so an inline factory inside the
-        // GameParticipant::create() argument would null $ownerKey before the
-        // participant observer fires and make the final owner assertion
-        // vacuous (mutation-verified: dropping the observer's owner-leg kept
-        // the inline-creation shape green).
+        // GameParticipant::factory()->create() argument would null $ownerKey
+        // before the participant observer fires and make the final owner
+        // assertion vacuous (mutation-verified: dropping the observer's
+        // owner-leg kept the inline-creation shape green).
         $otherOwner = User::factory()->create();
         $ownerKey = "dashboard:action_center:{$otherOwner->id}";
         $otherGame = Game::factory()->create([
@@ -81,7 +81,7 @@ describe('Action Center invalidation triggers', function () {
         // invalidation never fired (M077 review fix — old test warmed both).
         $warm();
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $otherGame->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Pending->value,
@@ -150,7 +150,7 @@ describe('Action Center data computation', function () {
             'game_system_id' => $this->gameSystem->id,
             'status' => 'scheduled',
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,

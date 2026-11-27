@@ -1,8 +1,6 @@
 <?php
 
 use App\Enums\JoinSource;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Campaigns\CampaignDetail;
 use App\Livewire\Games\GameDetail;
 use App\Livewire\Games\ManageParticipants;
@@ -175,11 +173,9 @@ describe('Join source badge display in manage-participants', function () {
             'game_system_id' => $this->gameSystem->id,
         ]);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'join_source' => JoinSource::ShareLink->value,
         ]);
 
@@ -194,11 +190,9 @@ describe('Join source badge display in manage-participants', function () {
             'game_system_id' => $this->gameSystem->id,
         ]);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'join_source' => JoinSource::FriendInvite->value,
         ]);
 
@@ -213,11 +207,9 @@ describe('Join source badge display in manage-participants', function () {
             'game_system_id' => $this->gameSystem->id,
         ]);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'join_source' => JoinSource::Application->value,
         ]);
 
@@ -232,11 +224,9 @@ describe('Join source badge display in manage-participants', function () {
             'game_system_id' => $this->gameSystem->id,
         ]);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'join_source' => null,
         ]);
 

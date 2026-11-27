@@ -43,7 +43,7 @@ describe('CampaignsPage — Invitation Actions', function () {
         $owner = campaignsPageCreateUser();
         $campaign = campaignsPageCreateCampaign(['owner_id' => $owner->id]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -67,7 +67,7 @@ describe('CampaignsPage — Invitation Actions', function () {
         $owner = campaignsPageCreateUser();
         $campaign = campaignsPageCreateCampaign(['owner_id' => $owner->id]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $other->id,
             'role' => ParticipantRole::Invited->value,
@@ -91,7 +91,7 @@ describe('CampaignsPage — Invitation Actions', function () {
         $owner = campaignsPageCreateUser();
         $campaign = campaignsPageCreateCampaign(['owner_id' => $owner->id]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,

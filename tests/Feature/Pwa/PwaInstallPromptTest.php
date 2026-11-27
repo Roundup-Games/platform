@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -60,11 +59,9 @@ describe('Visibility gating', function () {
             'date_time' => now()->subDay(),
             'created_at' => now()->subDay(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Flush any session cache from previous requests
@@ -158,11 +155,10 @@ describe('Trypass events via HTTP', function () {
     it('user who just received a game invitation sees prompt via trypass', function () {
         $host = User::factory()->create(['profile_complete' => true]);
         $game = Game::factory()->create(['owner_id' => $host->id]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'user_id' => $this->user->id,
             'game_id' => $game->id,
             'status' => ParticipantStatus::Pending->value,
-            'role' => ParticipantRole::Player->value,
         ]);
 
         session()->flush();

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\JoinSource;
-use App\Enums\ParticipantStatus;
 use App\Filament\Pages\Reports\SignupAttributionReport;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -239,26 +238,20 @@ describe('Aggregation and reconciliation', function () {
         $userC = User::factory()->create();
 
         // Same join_source (friend_invite) on BOTH tables → must add to 2.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => Game::factory()->create()->id,
             'user_id' => $userA->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved,
             'join_source' => JoinSource::FriendInvite,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => Campaign::factory()->create()->id,
             'user_id' => $userB->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved->value,
             'join_source' => JoinSource::FriendInvite,
         ]);
         // A different join_source on the game table.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => Game::factory()->create()->id,
             'user_id' => $userC->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved,
             'join_source' => JoinSource::ShareLink,
         ]);
 

@@ -34,6 +34,7 @@ it('stamps approved_at when a participant is created with Approved status and no
     ]);
 
     // Create WITHOUT setting approved_at — the observer must stamp it.
+    // Hand-rolled on purpose: this case is the missing approved_at — a bare ::create() the observer backstop must stamp
     $participant = GameParticipant::create([
         'game_id' => $game->id,
         'user_id' => $host->id,
@@ -52,10 +53,9 @@ it('does not stamp approved_at for a non-Approved participant', function () {
         'game_system_id' => $system->id,
     ]);
 
-    $participant = GameParticipant::create([
+    $participant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
     ]);
 
@@ -72,11 +72,9 @@ it('respects an explicitly-set approved_at and does not overwrite it', function 
 
     $explicit = now()->subDays(7);
 
-    $participant = GameParticipant::create([
+    $participant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'approved_at' => $explicit,
     ]);
 
@@ -97,11 +95,9 @@ it('auto-follows the game host when a participant joins and auto_follow_on_join 
         'game_system_id' => $system->id,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // HostAutoFollow creates a follow relationship from player → host.
@@ -123,11 +119,9 @@ it('does not auto-follow when auto_follow_on_join is disabled', function () {
         'game_system_id' => $system->id,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     expect(
@@ -156,10 +150,9 @@ it('invalidates the joining user dashboard cache when a participant is created',
         ->once();
     $cache->shouldReceive('invalidateActionCenterForParticipantChange')->atLeast()->once();
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 });

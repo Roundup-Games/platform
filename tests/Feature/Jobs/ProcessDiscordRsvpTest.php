@@ -161,11 +161,9 @@ class ProcessDiscordRsvpTest extends TestCase
         [$owner, $game, $clicker] = $this->joinableGame();
         // Seed an existing approved participant for the clicker (double-click /
         // re-dispatch race).
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $clicker->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'approved_at' => now(),
         ]);
 
@@ -192,11 +190,9 @@ class ProcessDiscordRsvpTest extends TestCase
     {
         [$owner, $game, $clicker] = $this->joinableGame();
 
-        $removed = GameParticipant::create([
+        $removed = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $clicker->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'approved_at' => now(),
         ]);
         app(ParticipantLifecycle::class)->removeParticipant($removed, $game, $owner);
@@ -295,11 +291,9 @@ class ProcessDiscordRsvpTest extends TestCase
         // friendly confirmation instead of a refusal — the gate protects the
         // WRITE, not the idempotent read.
         [$owner, $game, $clicker] = $this->joinableGame();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $clicker->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $game->update(['visibility' => 'protected']);
 
@@ -420,11 +414,9 @@ class ProcessDiscordRsvpTest extends TestCase
     public function card_refresh_is_skipped_when_nothing_changed(): void
     {
         [$owner, $game, $clicker] = $this->joinableGameWithPostedCard();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $clicker->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'approved_at' => now(),
         ]);
 
@@ -612,11 +604,10 @@ class ProcessDiscordRsvpTest extends TestCase
             'visibility' => 'public',
         ]);
         // Owner counts as one approved participant.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $clicker = User::factory()->create();
 
@@ -631,11 +622,9 @@ class ProcessDiscordRsvpTest extends TestCase
         $maxPlayers = 2; // owner + 1 approved fills it; clicker overflows.
         [$owner, $game, $clicker] = $this->joinableGame($maxPlayers);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'approved_at' => now(),
         ]);
 

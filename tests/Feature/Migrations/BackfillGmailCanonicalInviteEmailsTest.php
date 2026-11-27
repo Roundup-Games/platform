@@ -26,7 +26,7 @@ uses(CreatesGameInstances::class);
 it('backfills non-canonical gmail invite emails', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
-    $p = GameParticipant::create([
+    $p = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'alice.smith+roundup@gmail.com',
         'role' => ParticipantRole::Invited->value,
@@ -45,14 +45,14 @@ it('merges dot-variant duplicates and keeps the matched one', function () {
     $matched = User::factory()->create(['email' => 'alicesmith@gmail.com']);
 
     // Older matched row (dotted) + newer unmatched row (dotless).
-    $kept = GameParticipant::create([
+    $kept = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $matched->id,
         'invitee_email' => 'alice.smith@gmail.com',
         'role' => ParticipantRole::Invited->value,
         'status' => ParticipantStatus::Pending->value,
         'join_source' => JoinSource::EmailInvite->value,
     ]);
-    $dup = GameParticipant::create([
+    $dup = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'alicesmith@gmail.com',
         'role' => ParticipantRole::Invited->value,
@@ -70,13 +70,13 @@ it('merges dot-variant duplicates and keeps the matched one', function () {
 it('leaves non-gmail and suppressed invites untouched', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
-    $yahoo = GameParticipant::create([
+    $yahoo = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'dave.work@yahoo.com',
         'role' => ParticipantRole::Invited->value, 'status' => ParticipantStatus::Pending->value,
         'join_source' => JoinSource::EmailInvite->value,
     ]);
-    $suppressed = GameParticipant::create([
+    $suppressed = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'suppressed-'.hash('sha256', 'x'),
         'role' => ParticipantRole::Invited->value, 'status' => ParticipantStatus::Pending->value,

@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Livewire\Games\GamesPage;
 use App\Models\Game;
@@ -57,11 +55,9 @@ describe('Location change notification dedup', function () {
         ]);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -85,11 +81,9 @@ describe('Location change notification dedup', function () {
         $game = createGameWithLocation($this->owner, $this->gameSystem, $location);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -118,11 +112,9 @@ describe('Location change notification dedup', function () {
         ]);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -143,11 +135,9 @@ describe('Location change notification dedup', function () {
         $game = createGameWithVenue($this->owner, $this->gameSystem);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();

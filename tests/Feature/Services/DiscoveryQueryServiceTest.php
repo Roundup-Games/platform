@@ -5,7 +5,6 @@ namespace Tests\Feature\Services;
 use App\Dto\DiscoveryFilters;
 use App\Dto\ProximityResult;
 use App\Enums\GameType;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\Game;
@@ -521,11 +520,9 @@ describe('getRecommendations()', function () {
         ]);
 
         $participated = Game::factory()->create(['game_system_id' => $system->id]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $participated->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $applied = Game::factory()->create(['game_system_id' => $system->id]);
@@ -586,13 +583,12 @@ it('counts only approved participants in the recommendations rail participants_c
     ]);
     $seated = User::factory()->create();
     $waitlisted = User::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $seated->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $waitlisted->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Waitlisted->value,
+        'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
 

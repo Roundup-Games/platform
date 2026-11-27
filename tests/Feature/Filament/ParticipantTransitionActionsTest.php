@@ -47,7 +47,7 @@ function guard(object $instance, string $method, mixed ...$args): bool
 
 function participant(Game $game, ParticipantStatus $status, ParticipantRole $role): GameParticipant
 {
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
         'role' => $role->value,

@@ -33,11 +33,10 @@ function capacityTestCreateGame(int $maxPlayers): array
     ]);
 
     // Owner participant (explicit owner model)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return ['owner' => $owner, 'game' => $game];
@@ -51,11 +50,9 @@ function capacityTestFillTo(Game $game, int $targetApproved, string $ownerId): v
 
     while ($currentApproved < $targetApproved) {
         $filler = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $filler->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $currentApproved++;
     }
@@ -71,15 +68,13 @@ describe('AcceptInvitation — Capacity Enforcement', function () {
 
         // Fill to max_players - 1 (owner + 1 filler = 2 of 3)
         $filler = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $filler->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $invited = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invited->id,
             'role' => ParticipantRole::Invited->value,
@@ -103,15 +98,13 @@ describe('AcceptInvitation — Capacity Enforcement', function () {
 
         // Fill to capacity: owner (implicit) + 1 filler = 2 of 2
         $filler = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $filler->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $invited = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invited->id,
             'role' => ParticipantRole::Invited->value,
@@ -140,14 +133,14 @@ describe('AcceptInvitation — Capacity Enforcement', function () {
         $invited1 = User::factory()->create(['profile_complete' => true]);
         $invited2 = User::factory()->create(['profile_complete' => true]);
 
-        $participant1 = GameParticipant::create([
+        $participant1 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invited1->id,
             'role' => ParticipantRole::Invited->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
-        $participant2 = GameParticipant::create([
+        $participant2 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invited2->id,
             'role' => ParticipantRole::Invited->value,
@@ -182,7 +175,7 @@ describe('AcceptInvitation — Capacity Enforcement', function () {
         // Create 10 invites, all should succeed (well under the high limit)
         for ($i = 0; $i < 10; $i++) {
             $invited = User::factory()->create(['profile_complete' => true]);
-            $participant = GameParticipant::create([
+            $participant = GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $invited->id,
                 'role' => ParticipantRole::Invited->value,

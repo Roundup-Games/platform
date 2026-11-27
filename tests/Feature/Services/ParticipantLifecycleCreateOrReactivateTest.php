@@ -511,11 +511,10 @@ class ParticipantLifecycleCreateOrReactivateTest extends TestCase
             'status' => GameStatus::Scheduled->value,
             'visibility' => 'public',
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         return [$owner, $game];
@@ -528,11 +527,10 @@ class ParticipantLifecycleCreateOrReactivateTest extends TestCase
             'owner_id' => $owner->id,
             'max_players' => 4,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         return [$owner, $campaign];

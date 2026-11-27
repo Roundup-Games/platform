@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -23,11 +21,9 @@ describe('SendSessionReminders command', function () {
 
         // Add a participant with no push subscriptions — should be counted but no push sent
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->artisan('pwa:send-session-reminders')
@@ -54,11 +50,9 @@ describe('SendSessionReminders command', function () {
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         PushSubscription::factory()->create([
@@ -90,11 +84,9 @@ describe('SendSessionReminders command', function () {
                 'participant_joined' => ['database' => true, 'mail' => false, 'push' => false],
             ],
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         PushSubscription::factory()->create([
             'user_id' => $participant->id,
@@ -131,19 +123,15 @@ describe('SendSessionReminders command', function () {
         ]);
 
         $participant1 = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game1->id,
             'user_id' => $participant1->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $participant2 = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game2->id,
             'user_id' => $participant2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->artisan('pwa:send-session-reminders')
@@ -197,11 +185,9 @@ describe('SendSessionReminders 24-hour window', function () {
         ]);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->artisan('pwa:send-session-reminders')
@@ -273,19 +259,15 @@ describe('SendSessionReminders 24-hour window', function () {
         ]);
 
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game1h->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $participant2 = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game24h->id,
             'user_id' => $participant2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->artisan('pwa:send-session-reminders')

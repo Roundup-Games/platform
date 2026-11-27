@@ -3,7 +3,6 @@
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Jobs\AttendanceNudgeJob;
 use App\Jobs\AutoCompleteGames;
 use App\Jobs\RecordShortLinkHit;
@@ -55,18 +54,15 @@ it('resolves attendance for a single game via the ResolveAttendance job', functi
     // Two participants with conflicting attendance reports → the job's
     // resolution engine must produce a resolved status.
     $player = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
         'attendance_status' => AttendanceStatus::Attended->value,
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'attendance_status' => AttendanceStatus::Attended->value,
     ]);
 
@@ -144,17 +140,14 @@ it('nudges approved participants who have not filed an attendance report', funct
     ]);
 
     $unreportedPlayer = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $unreportedPlayer->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     AttendanceNudgeJob::dispatchSync();

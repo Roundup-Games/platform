@@ -1,8 +1,6 @@
 <?php
 
 use App\Dto\CharterContent;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\GM\GmWorkspace;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -294,11 +292,9 @@ describe('GmWorkspace Participant Stats', function () {
 
         $players = User::factory()->count(3)->create();
         foreach ($players as $player) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $player->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 
@@ -317,25 +313,19 @@ describe('GmWorkspace Participant Stats', function () {
         $game2 = Game::factory()->create(['owner_id' => $gm->id]);
 
         $repeatPlayer = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game1->id,
             'user_id' => $repeatPlayer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game2->id,
             'user_id' => $repeatPlayer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $oneTimePlayer = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game1->id,
             'user_id' => $oneTimePlayer->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->actingAs($gm)

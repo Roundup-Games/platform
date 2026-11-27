@@ -20,7 +20,7 @@ it('links an already-registered user to a canonicalized pending invite', functio
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
     // Pre-fix storage: dotted form.
-    $invite = GameParticipant::create([
+    $invite = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'alice.smith@gmail.com',
         'role' => ParticipantRole::Invited->value,
@@ -42,7 +42,7 @@ it('links an already-registered user to a canonicalized pending invite', functio
 it('links a user registered under a dotted gmail variant to a dotless invite', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
-    $invite = GameParticipant::create([
+    $invite = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'alicesmith@gmail.com', // already canonical
         'role' => ParticipantRole::Invited->value,
@@ -62,7 +62,7 @@ it('links a user registered under a dotted gmail variant to a dotless invite', f
 it('leaves invites with no registered user unlinked', function () {
     ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
-    $invite = GameParticipant::create([
+    $invite = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'nobody@gmail.com',
         'role' => ParticipantRole::Invited->value,
@@ -83,7 +83,7 @@ it('skips already-linked and non-pending invites', function () {
     $someone = User::factory()->create(['email' => 'linked@gmail.com']);
 
     // Already linked — must not be touched (re-linking could trip the unique index).
-    $linked = GameParticipant::create([
+    $linked = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $someone->id,
         'invitee_email' => 'linked@gmail.com',
         'role' => ParticipantRole::Invited->value,
@@ -91,7 +91,7 @@ it('skips already-linked and non-pending invites', function () {
         'join_source' => JoinSource::EmailInvite->value,
     ]);
     // Non-pending — out of scope.
-    $rejected = GameParticipant::create([
+    $rejected = GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => null,
         'invitee_email' => 'rejected@gmail.com',
         'role' => ParticipantRole::Invited->value,

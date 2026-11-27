@@ -2,7 +2,6 @@
 
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\CreateGame;
 use App\Livewire\Games\GamesPage;
 use App\Models\Game;
@@ -136,11 +135,10 @@ function livewireLocaleTestScheduledGame(User $host): Game
         'date_time' => now()->addHours(12),
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $game->fresh();

@@ -38,10 +38,9 @@ beforeEach(function () {
  */
 function addWaitlistedPlayer(Game $game): GameParticipant
 {
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -323,11 +322,9 @@ it('delegates slot-filling to WaitlistService::promoteAllOnCancel (no reimplemen
  */
 function addApprovedPlayer(Game $game, string $approvedAt, ?string $waitlistedAt = null, bool $promotedManually = false): GameParticipant
 {
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
         'approved_at' => $approvedAt,
         'waitlisted_at' => $waitlistedAt,
         'promoted_manually' => $promotedManually,
@@ -354,8 +351,8 @@ describe('zero-reliability-penalty proof', function () {
 
         $p1 = addApprovedPlayer($game, '2026-01-01 10:00:00');
         $p2 = addApprovedPlayer($game, '2026-02-01 10:00:00');
-        // The factory's waitlisted() state leaves its default attendance_status
-        // (Attended) in place; a real waitlisted row carries none.
+        // A real waitlisted row carries no attendance_status — stated here so
+        // the zero-attendance precondition holds whatever the recipe defaults.
         $waitlistedRow = [
             'game_id' => $game->id,
             'attendance_status' => null,
@@ -742,7 +739,7 @@ describe('update', function () {
         $game = $this->createFullGame($this->owner, $this->gameSystem, maxPlayers: 1, overrides: [
             'max_players' => 3,
         ]);
-        $invited = GameParticipant::create([
+        $invited = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'role' => ParticipantRole::Invited->value,

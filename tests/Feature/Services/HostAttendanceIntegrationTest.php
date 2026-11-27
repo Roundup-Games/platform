@@ -346,10 +346,9 @@ class HostAttendanceIntegrationTest extends TestCase
         $this->createPlayerParticipant($game, $player);
 
         // Waitlist a player
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitlistedPlayer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted,
             'waitlisted_at' => now(),
         ]);
@@ -395,10 +394,9 @@ class HostAttendanceIntegrationTest extends TestCase
         $this->createPlayerParticipant($game, $player);
 
         // Create a benched player
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $benchedPlayer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched,
             'benched_at' => now(),
         ]);
@@ -472,11 +470,10 @@ class HostAttendanceIntegrationTest extends TestCase
         User $host,
         ?AttendanceStatus $attendanceStatus = null
     ): GameParticipant {
-        return GameParticipant::create([
+        return GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved,
             'attendance_status' => $attendanceStatus,
         ]);
     }
@@ -486,11 +483,9 @@ class HostAttendanceIntegrationTest extends TestCase
         User $player,
         ?AttendanceStatus $attendanceStatus = null
     ): GameParticipant {
-        return GameParticipant::create([
+        return GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
             'attendance_status' => $attendanceStatus,
         ]);
     }

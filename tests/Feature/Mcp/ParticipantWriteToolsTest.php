@@ -66,17 +66,16 @@ function participantWriteGame(array $overrides = []): Game
 
 function participantWriteOwnerRow(Game $game, User $owner): GameParticipant
 {
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 }
 
 function participantWriteRow(Game $game, User $user, ParticipantStatus $status, ParticipantRole $role = ParticipantRole::Player, array $extra = []): GameParticipant
 {
-    return GameParticipant::create(array_merge([
+    return GameParticipant::factory()->create(array_merge([
         'game_id' => $game->id,
         'user_id' => $user->id,
         'role' => $role->value,

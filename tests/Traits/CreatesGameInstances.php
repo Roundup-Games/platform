@@ -184,7 +184,7 @@ trait CreatesGameInstances
                 ? 'campaign_id'
                 : 'game_id';
 
-            $participantClass::create([
+            $participantClass::factory()->create([
                 $foreignKey => $entity->id,
                 'user_id' => User::factory()->create()->id,
                 'role' => ParticipantRole::Player->value,

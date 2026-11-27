@@ -41,11 +41,10 @@ describe('web apply path (HandlesApplicationSubmission)', function () {
             'campaign_id' => null,
             'signup_cutoff_at' => now()->subHour(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $applicant = User::factory()->create();
 
@@ -69,11 +68,10 @@ describe('web apply path (HandlesApplicationSubmission)', function () {
             'campaign_id' => null,
             'signup_cutoff_at' => now()->addDays(5),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $applicant = User::factory()->create();
 
@@ -96,11 +94,10 @@ describe('web apply path (HandlesApplicationSubmission)', function () {
             'campaign_id' => null,
             'signup_cutoff_at' => null,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $applicant = User::factory()->create();
 
@@ -127,11 +124,10 @@ describe('share-link join path (GameDetail::joinViaShareLink)', function () {
             'date_time' => now()->addDays(10),
             'signup_cutoff_at' => now()->subHour(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $joiner = User::factory()->create();
 
@@ -156,11 +152,10 @@ describe('share-link join path (GameDetail::joinViaShareLink)', function () {
             'date_time' => now()->addDays(10),
             'signup_cutoff_at' => now()->subHour(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $joiner = User::factory()->create();
 
@@ -186,11 +181,10 @@ describe('share-link join path (GameDetail::joinViaShareLink)', function () {
             'date_time' => now()->addDays(10),
             'signup_cutoff_at' => now()->addDays(5),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $joiner = User::factory()->create();
 
@@ -294,17 +288,15 @@ describe('waitlist auto-promotion (NOT gated by the cutoff)', function () {
             'campaign_id' => null,
             'signup_cutoff_at' => now()->subHour(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         // Waitlisted player (created BEFORE the cutoff, so legitimately on the roster).
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now()->subDay(),
         ]);
@@ -341,11 +333,10 @@ function discordJoinableGame(): array
         'visibility' => 'public',
         'signup_cutoff_at' => null,
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
     $clicker = User::factory()->create();
 

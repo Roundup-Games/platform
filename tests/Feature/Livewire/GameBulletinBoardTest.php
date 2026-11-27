@@ -34,22 +34,19 @@ beforeEach(function () {
     ]);
 
     // Explicit owner participant (matches production state after M048)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $this->owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 });
 
 function createApprovedParticipant(Game $game): User
 {
     $user = User::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $user;
@@ -395,10 +392,9 @@ describe('completed one-shot epilogue board', function () {
 
     it('waitlisted participant cannot create on a completed one-shot', function () {
         $waitlisted = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $this->game->id,
             'user_id' => $waitlisted->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
         ]);
 
@@ -479,10 +475,9 @@ describe('notifications', function () {
         Notification::fake();
 
         $waitlisted = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $this->game->id,
             'user_id' => $waitlisted->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
         ]);
 

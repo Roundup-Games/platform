@@ -3,7 +3,6 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -103,10 +102,9 @@ class DashboardScheduleServiceTest extends TestCase
             'status' => GameStatus::Scheduled->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $result = $this->service->getUpcomingGames($this->user);
@@ -290,10 +288,9 @@ class DashboardScheduleServiceTest extends TestCase
             'status' => GameStatus::Completed->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // No hosted completed games — bridge should be null

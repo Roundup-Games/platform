@@ -1,8 +1,6 @@
 <?php
 
 use App\Dto\CharterContent;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -154,11 +152,9 @@ describe('hidden audiences', function () {
 
         $gameOnly = User::factory()->create(['profile_complete' => true]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $gameOnly->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($gameOnly)

@@ -2,7 +2,6 @@
 
 use App\Enums\ActivityType;
 use App\Enums\DebriefingToolType;
-use App\Enums\ParticipantStatus;
 use App\Models\ActivityLog;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -20,10 +19,9 @@ function createCompletedGameWithDebriefing(User $host, User $participant, GameSy
         'safety_rules' => [$toolType],
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $participant->id,
-        'status' => ParticipantStatus::Approved,
     ]);
 
     return $game;
@@ -166,10 +164,9 @@ describe('Debriefing Flow', function () {
             'safety_rules' => ['debriefing'],
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->participant->id,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect(fn () => $this->service->submitDebriefing($game, $this->participant, [
@@ -246,10 +243,9 @@ describe('Debriefing Flow', function () {
         $game = createCompletedGameWithDebriefing($this->host, $this->participant, $this->gameSystem, 'debriefing');
 
         $participant2 = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant2->id,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         $this->service->submitDebriefing($game, $this->participant, [

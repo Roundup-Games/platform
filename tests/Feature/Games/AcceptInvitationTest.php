@@ -31,7 +31,7 @@ describe('Game AcceptInvitation', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner();
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -57,7 +57,7 @@ describe('Game AcceptInvitation', function () {
         $invitedUser = User::factory()->create(['profile_complete' => true]);
         $otherUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -81,11 +81,9 @@ describe('Game AcceptInvitation', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner();
         $user = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($user)
@@ -106,22 +104,19 @@ describe('Game AcceptInvitation', function () {
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
         // Fill up the game: owner + 1 approved player = 2 (max)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $filler = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $filler->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -144,14 +139,13 @@ describe('Game AcceptInvitation', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner(['max_players' => 5]);
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -175,7 +169,7 @@ describe('Game AcceptInvitation', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner();
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -206,7 +200,7 @@ describe('Game DeclineInvitation', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner();
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -230,7 +224,7 @@ describe('Game DeclineInvitation', function () {
         $invitedUser = User::factory()->create(['profile_complete' => true]);
         $otherUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -259,7 +253,7 @@ describe('Game Invitation Banner', function () {
         ['owner' => $owner, 'game' => $game] = acceptTestCreateGameWithOwner();
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,

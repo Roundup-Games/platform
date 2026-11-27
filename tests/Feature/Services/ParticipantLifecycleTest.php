@@ -25,11 +25,9 @@ beforeEach(function () {
     $this->owner = $setup['owner'];
     $this->game = $setup['game'];
     $this->player = User::factory()->create(['profile_complete' => true]);
-    $this->participant = GameParticipant::create([
+    $this->participant = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $this->player->id,
-        'role' => 'player',
-        'status' => ParticipantStatus::Approved->value,
     ]);
 });
 
@@ -112,11 +110,9 @@ it('does not score attendance for campaign departures (campaign_participants has
     $owner = $setup['owner'];
     $campaign = $setup['campaign'];
     $player = User::factory()->create(['profile_complete' => true]);
-    $participant = CampaignParticipant::create([
+    $participant = CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $player->id,
-        'role' => 'player',
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     app(ParticipantLifecycle::class)->depart($participant->fresh(), $player);
@@ -139,10 +135,9 @@ it('does not score attendance for campaign departures (campaign_participants has
 it('cascades on depart: promotes the next waitlisted player and warns below-min exactly once', function () {
     $this->game->update(['min_players' => 3]);
     $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-    $waitlisted = GameParticipant::create([
+    $waitlisted = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $waitlistedUser->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -171,10 +166,9 @@ it('cascades on depart: promotes the next waitlisted player and warns below-min 
 
 it('cascades on removeParticipant: the next waitlisted player is promoted', function () {
     $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-    $waitlisted = GameParticipant::create([
+    $waitlisted = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $waitlistedUser->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -196,7 +190,7 @@ it('does not cascade on application rejection — the waitlist is untouched', fu
     // player. A Pending(Applicant) row occupies no seat — rejecting it frees
     // nothing, so the cascade must not fire.
     $applicant = User::factory()->create(['profile_complete' => true]);
-    $applicantRow = GameParticipant::create([
+    $applicantRow = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $applicant->id,
         'role' => ParticipantRole::Applicant->value,
@@ -209,10 +203,9 @@ it('does not cascade on application rejection — the waitlist is untouched', fu
         'message' => null,
     ]);
     $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-    $waitlisted = GameParticipant::create([
+    $waitlisted = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $waitlistedUser->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -233,17 +226,16 @@ it('does not cascade on invitation decline — the waitlist is untouched', funct
     // Same seatless rule as rejectApplication: a Pending(Invited) row
     // occupies no seat, so declining frees nothing despite the open slot.
     $invitee = User::factory()->create(['profile_complete' => true]);
-    $invited = GameParticipant::create([
+    $invited = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $invitee->id,
         'role' => ParticipantRole::Invited->value,
         'status' => ParticipantStatus::Pending->value,
     ]);
     $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-    $waitlisted = GameParticipant::create([
+    $waitlisted = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $waitlistedUser->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -293,7 +285,7 @@ it('routes an approval to the waitlist when the game filled up meanwhile', funct
     $this->game->update(['max_players' => 2]);
 
     $applicant = User::factory()->create(['profile_complete' => true]);
-    $applicantRow = GameParticipant::create([
+    $applicantRow = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $applicant->id,
         'role' => ParticipantRole::Applicant->value,
@@ -323,7 +315,7 @@ it('routes an approval to the waitlist when the game filled up meanwhile', funct
 
 it('seats an approval when the game has room', function () {
     $applicant = User::factory()->create(['profile_complete' => true]);
-    $applicantRow = GameParticipant::create([
+    $applicantRow = GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $applicant->id,
         'role' => ParticipantRole::Applicant->value,

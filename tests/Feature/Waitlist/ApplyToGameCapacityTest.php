@@ -35,19 +35,16 @@ function capacityCreateFullPublicGame(User $owner, GameSystem $system, int $maxP
     ]);
 
     // Fill with approved participants including owner
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -91,11 +88,10 @@ describe('ApplyToGame capacity guard', function () {
             'campaign_id' => null,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $applicant = User::factory()->create();

@@ -93,10 +93,9 @@ describe('canJoinViaShareLink', function () {
         $game = gateJoinableGame();
         $viewer = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => $status->value,
         ]);
 
@@ -115,10 +114,9 @@ describe('canJoinViaShareLink', function () {
         $game = gateJoinableGame();
         $viewer = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Rejected->value,
         ]);
 
@@ -144,11 +142,10 @@ describe('canJoinViaShareLink', function () {
         // the gate passes: the join write routes to waitlist/bench instead.
         $game = gateJoinableGame(['max_players' => 1]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $game->owner_id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $viewer = User::factory()->create();
@@ -189,10 +186,9 @@ describe('canJoinViaDiscord', function () {
         $game = gateJoinableGame();
         $viewer = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => $status->value,
         ]);
 
@@ -352,10 +348,9 @@ describe('campaigns', function () {
         $campaign = gateJoinableCampaign();
         $viewer = User::factory()->create();
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Removed->value,
         ]);
 
@@ -366,10 +361,9 @@ describe('campaigns', function () {
         $campaign = gateJoinableCampaign();
         $viewer = User::factory()->create();
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $viewer->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Rejected->value,
         ]);
 

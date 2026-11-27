@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -26,19 +25,15 @@ function createFullGameForSweep(): array
         'date_time' => now()->addDays(10),
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $approved = User::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $approved->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return ['owner' => $owner, 'game' => $game, 'approved' => $approved];
@@ -54,19 +49,15 @@ function createFullCampaignForSweep(int $maxPlayers = 2): array
         'bench_mode' => false,
     ]);
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $owner->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $approved = User::factory()->create();
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $approved->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return ['owner' => $owner, 'campaign' => $campaign, 'approved' => $approved];

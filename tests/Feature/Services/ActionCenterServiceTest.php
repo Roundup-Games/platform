@@ -133,7 +133,7 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Waitlisted->value,
@@ -162,7 +162,7 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,
@@ -178,7 +178,7 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Pending->value,
@@ -199,10 +199,9 @@ class ActionCenterServiceTest extends TestCase
             'updated_at' => now()->subHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -228,10 +227,9 @@ class ActionCenterServiceTest extends TestCase
             'safety_rules' => ['debriefing'],
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -270,10 +268,9 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Game::factory()->create([
@@ -294,10 +291,9 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         GameBulletin::create([
@@ -319,7 +315,7 @@ class ActionCenterServiceTest extends TestCase
         ]);
 
         // Already expired
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Waitlisted->value,
@@ -340,7 +336,7 @@ class ActionCenterServiceTest extends TestCase
         ]);
 
         // Expiring in 5 hours — outside the 2-hour window
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Waitlisted->value,
@@ -381,10 +377,9 @@ class ActionCenterServiceTest extends TestCase
 
         // Add 2 approved participants — meets min_players=2
         for ($i = 0; $i < 2; $i++) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 
@@ -405,7 +400,7 @@ class ActionCenterServiceTest extends TestCase
 
         // 3 pending applicants
         for ($i = 0; $i < 3; $i++) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
                 'status' => ParticipantStatus::Pending->value,
@@ -434,7 +429,7 @@ class ActionCenterServiceTest extends TestCase
         // Test the fallback path by using role='player' which is not 'invited' —
         // the query matches role='invited' OR role IS NULL; since DB doesn't allow NULL,
         // only role='invited' matches in practice.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Pending->value,
@@ -462,10 +457,9 @@ class ActionCenterServiceTest extends TestCase
             'updated_at' => now()->subHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // User already filed an attendance report
@@ -494,10 +488,9 @@ class ActionCenterServiceTest extends TestCase
             'updated_at' => now()->subHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $items = $this->service->getItems($this->user);
@@ -518,10 +511,9 @@ class ActionCenterServiceTest extends TestCase
             'updated_at' => now()->subDays(5),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $items = $this->service->getItems($this->user);
@@ -593,10 +585,9 @@ class ActionCenterServiceTest extends TestCase
             'safety_rules' => ['debriefing'],
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Submit a debriefing
@@ -683,10 +674,9 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Old session
@@ -733,7 +723,7 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
             'status' => 'scheduled',
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,
@@ -772,7 +762,7 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
             'created_at' => now()->subDays(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game1->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,
@@ -784,7 +774,7 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
             'created_at' => now()->subHour(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game2->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,
@@ -812,7 +802,7 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
             'status' => 'scheduled',
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'status' => ParticipantStatus::Pending->value,
@@ -866,10 +856,9 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         GameBulletin::create([
@@ -893,10 +882,9 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $bulletin = GameBulletin::create([
@@ -945,7 +933,7 @@ class ActionCenterServiceTest extends TestCase
         ]);
 
         // User is pending, not approved
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Pending->value,
@@ -972,10 +960,9 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $bulletin = GameBulletin::create([
@@ -1014,10 +1001,9 @@ class ActionCenterServiceTest extends TestCase
             'status' => 'scheduled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $bulletin = GameBulletin::create([
@@ -1164,11 +1150,10 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
             'status' => GameStatus::Scheduled->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -1192,11 +1177,10 @@ class ActionCenterServiceTest extends TestCase
             'game_system_id' => $this->gameSystem->id,
             'status' => GameStatus::Scheduled->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 

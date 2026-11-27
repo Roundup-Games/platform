@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
 use App\Models\Game;
@@ -26,11 +24,9 @@ function setupGameWithReview(): array
         'visibility' => 'public',
     ]);
     $reviewer = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $reviewer->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
     $review = Review::factory()->create([
         'reviewable_type' => (new Game)->getMorphClass(),
@@ -60,11 +56,9 @@ function setupCampaignWithReview(): array
         'date_time' => now()->subDay(),
     ]);
     $reviewer = User::factory()->create(['profile_complete' => true]);
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $reviewer->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
     $review = Review::factory()->create([
         'reviewable_type' => (new Campaign)->getMorphClass(),
@@ -101,11 +95,9 @@ describe('Game Detail — Review Display', function () {
         $data = setupGameWithReview();
         // The reviewer already reviewed, so create a second eligible player
         $player2 = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $data['game']->id,
             'user_id' => $player2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $response = $this->actingAs($player2)
@@ -215,11 +207,9 @@ describe('Game Detail — Review Display', function () {
             'date_time' => now()->subDay(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         Review::factory()->create([
             'reviewable_type' => (new Campaign)->getMorphClass(),

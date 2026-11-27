@@ -38,19 +38,16 @@ function createFullGame($owner, $system, bool $benchMode = false, int $maxPlayer
 
 function fillToCapacity(Game $game): void
 {
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $game->owner_id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($i = 1; $i < $game->max_players; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 }
@@ -89,7 +86,7 @@ it('moves an accepted invitee to Waitlisted on a full non-bench game', function 
     fillToCapacity($game);
 
     $invitee = User::factory()->create();
-    $participant = GameParticipant::create([
+    $participant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $invitee->id,
         'role' => ParticipantRole::Invited->value,
@@ -115,7 +112,7 @@ it('moves an accepted invitee to Benched on a full bench-mode game', function ()
     fillToCapacity($game);
 
     $invitee = User::factory()->create();
-    $participant = GameParticipant::create([
+    $participant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $invitee->id,
         'role' => ParticipantRole::Invited->value,

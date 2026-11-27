@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -60,11 +59,9 @@ describe('Self-Review Prevention', function () {
 
         // Even if the GM is somehow added as a player participant,
         // ownership blocks self-review (commit b2cfd35c)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $gm->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $service = app(ReviewEligibilityService::class);
@@ -96,10 +93,9 @@ describe('Non-Participant Blocked', function () {
             'date_time' => now()->subDay(),
         ]);
         $user = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Rejected->value,
         ]);
 
@@ -116,10 +112,9 @@ describe('Non-Participant Blocked', function () {
             'date_time' => now()->subDay(),
         ]);
         $user = User::factory()->create(['profile_complete' => true]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Rejected->value,
         ]);
 
@@ -140,11 +135,9 @@ describe('Pre-Date Blocked', function () {
             'date_time' => now()->addWeek(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $service = app(ReviewEligibilityService::class);
@@ -160,11 +153,9 @@ describe('Pre-Date Blocked', function () {
             'date_time' => now()->addMonth(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $service = app(ReviewEligibilityService::class);
@@ -181,11 +172,9 @@ describe('Pre-Date Blocked', function () {
             'date_time' => now()->addMinutes(5),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $service = app(ReviewEligibilityService::class);
@@ -206,11 +195,9 @@ describe('Duplicate Review Prevention', function () {
             'date_time' => now()->subDay(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Review::factory()->create([
@@ -240,11 +227,9 @@ describe('Duplicate Review Prevention', function () {
             'date_time' => now()->subDay(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $service = app(ReviewEligibilityService::class);
@@ -270,11 +255,9 @@ describe('Duplicate Review Prevention', function () {
             'date_time' => now()->subDay(),
         ]);
         $player = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $campaign = Campaign::factory()->create(['owner_id' => $gm->id]);
@@ -283,11 +266,9 @@ describe('Duplicate Review Prevention', function () {
             'campaign_id' => $campaign->id,
             'date_time' => now()->subDay(),
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Review::factory()->create([

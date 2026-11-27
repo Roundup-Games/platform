@@ -322,6 +322,7 @@ describe('observer backstop', function () {
         // leave a joined campaign silently unlocked.
         ['campaign' => $campaign] = campaignApprovedAtCampaignWithOwner();
 
+        // Hand-rolled on purpose: this case is the missing approved_at — a bare ::create() the observer backstop must stamp
         $participant = CampaignParticipant::create([
             'campaign_id' => $campaign->id,
             'user_id' => User::factory()->create()->id,

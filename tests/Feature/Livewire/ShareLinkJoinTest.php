@@ -177,11 +177,9 @@ describe('canJoinViaShareLink', function () {
             'visibility' => 'public',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $component = Livewire::actingAs($this->player)
@@ -352,7 +350,7 @@ describe('joinViaShareLink — shared (game + campaign)', function () {
 
         // Host-removed row: removal is a moderation action with an audit
         // trail (removed_by/removed_at) that the user must not undo alone.
-        $removed = $model::create([
+        $removed = $model::factory()->create([
             $foreignKey => $entity->id,
             'user_id' => $this->player->id,
             'role' => ParticipantRole::Player->value,
@@ -386,10 +384,9 @@ describe('joinViaShareLink — shared (game + campaign)', function () {
             'visibility' => 'public',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->player->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Removed->value,
             'removed_by' => $this->owner->id,
             'removed_at' => now(),
@@ -425,11 +422,10 @@ describe('GameDetail joinViaShareLink', function () {
         ]);
 
         // Owner already occupies the only slot under explicit-owner model
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->player)
@@ -465,11 +461,10 @@ describe('GameDetail joinViaShareLink', function () {
         ]);
 
         // Owner already occupies the only slot under explicit-owner model
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->player)
@@ -525,11 +520,10 @@ describe('CampaignDetail joinViaShareLink', function () {
         ]);
 
         // Owner already occupies the only slot under explicit-owner model
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->player)
@@ -556,11 +550,9 @@ describe('CampaignDetail joinViaShareLink', function () {
             'visibility' => 'protected',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $this->player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->player)

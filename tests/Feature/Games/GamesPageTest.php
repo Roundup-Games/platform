@@ -294,11 +294,9 @@ describe('GamesPage — Games I\'m In Display', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'name' => ['en' => 'Joined Game']]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         actingAs($user)
@@ -336,7 +334,7 @@ describe('GamesPage — Open Invitations Display', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'name' => ['en' => 'Invite Game']]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -353,7 +351,7 @@ describe('GamesPage — Open Invitations Display', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'name' => ['en' => 'Invite Me Game']]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -370,7 +368,7 @@ describe('GamesPage — Open Invitations Display', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -394,7 +392,7 @@ describe('GamesPage — Accept Invitation Action', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'max_players' => 4]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -422,7 +420,7 @@ describe('GamesPage — Accept Invitation Action', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $other->id,
             'role' => ParticipantRole::Invited->value,
@@ -449,20 +447,17 @@ describe('GamesPage — Accept Invitation Action', function () {
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'max_players' => 2]);
 
         // Fill the game: owner participant + one filler = max_players(2)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => gamesPageCreateUser()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -487,7 +482,7 @@ describe('GamesPage — Accept Invitation Action', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'max_players' => 999]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -511,20 +506,16 @@ describe('GamesPage — Accept Invitation Action', function () {
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'max_players' => 4]);
 
         // Add 2 approved players (owner is implicit, so total = 3, room for 1 more)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => gamesPageCreateUser()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => gamesPageCreateUser()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -553,7 +544,7 @@ describe('GamesPage — Decline Invitation Action', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Invited->value,
@@ -579,7 +570,7 @@ describe('GamesPage — Decline Invitation Action', function () {
         $owner = gamesPageCreateUser();
         $game = gamesPageCreateGame(['owner_id' => $owner->id]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $other->id,
             'role' => ParticipantRole::Invited->value,
@@ -627,11 +618,9 @@ describe('GamesPage — Community Activity Feed', function () {
         $owner = gamesPageCreateUser();
         UserRelationship::follow($user, $friend);
         $game = gamesPageCreateGame(['owner_id' => $owner->id, 'name' => ['en' => 'Game Friend Joined']]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $friend->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         actingAs($user)
@@ -668,11 +657,9 @@ describe('GamesPage — Community Activity Feed', function () {
         UserRelationship::follow($user, $friend);
         // Viewer owns this game — should not appear as "friend joined"
         $game = gamesPageCreateGame(['owner_id' => $user->id, 'name' => ['en' => 'My Own Game For Feed']]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $friend->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Inspect the activity feed directly (instead of grepping the rendered

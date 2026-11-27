@@ -2,7 +2,6 @@
 
 use App\Enums\ActivityType;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Jobs\DeletePostHogUserData;
 use App\Models\AttendanceReport;
 use App\Models\Campaign;
@@ -149,12 +148,11 @@ describe('UserAnonymizationService integration', function () {
             'game_system_id' => GameSystem::factory()->create()->id,
         ]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'campaign_id' => $campaign->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $campaignId = $campaign->id;
@@ -347,11 +345,10 @@ describe('UserAnonymizationService integration', function () {
             'owner_id' => $owner->id,
             'game_system_id' => $system->id,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $gameId = $game->id;
@@ -446,11 +443,10 @@ describe('UserAnonymizationService integration', function () {
             'owner_id' => $userId,
             'game_system_id' => $system->id,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $userId,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Tier 2: campaign with participation
@@ -458,12 +454,11 @@ describe('UserAnonymizationService integration', function () {
             'owner_id' => $userId,
             'game_system_id' => $system->id,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'campaign_id' => $campaign->id,
             'user_id' => $userId,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Tier 2: team membership

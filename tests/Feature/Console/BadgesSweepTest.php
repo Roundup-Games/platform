@@ -101,7 +101,7 @@ function badgesSweepAttendMonths(User $user, int $count): void
             'updated_at' => $now,
         ]);
 
-        $participants[] = factoryInsertRow(GameParticipant::factory()->make([
+        $participants[] = factoryInsertRow(GameParticipant::factory()->attended()->make([
             'game_id' => $gameId,
             'user_id' => $user->id,
         ]), [

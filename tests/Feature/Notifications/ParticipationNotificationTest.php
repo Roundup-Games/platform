@@ -43,7 +43,7 @@ describe('Accept game invitation → ParticipantJoined', function () {
             'status' => 'scheduled',
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitee->id,
             'role' => ParticipantRole::Invited->value,
@@ -86,7 +86,7 @@ describe('Accept game invitation → ParticipantJoined', function () {
         $invitee->notifyNow(new EntityInvitation($game, $owner));
         expect($invitee->unreadNotifications()->where('type', EntityInvitation::class)->count())->toBe(1);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitee->id,
             'role' => ParticipantRole::Invited->value,
@@ -114,7 +114,7 @@ describe('Accept game invitation → ParticipantJoined', function () {
             'status' => 'scheduled',
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitee->id,
             'role' => ParticipantRole::Invited->value,
@@ -147,7 +147,7 @@ describe('Accept campaign invitation → ParticipantJoined', function () {
             'status' => 'active',
         ]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $invitee->id,
             'role' => ParticipantRole::Invited->value,
@@ -185,11 +185,9 @@ describe('Remove participant → ParticipantRemoved', function () {
             'game_system_id' => GameSystem::factory()->create()->id,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($owner)
@@ -214,11 +212,10 @@ describe('Remove participant → ParticipantRemoved', function () {
             'game_system_id' => GameSystem::factory()->create()->id,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($owner)

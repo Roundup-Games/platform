@@ -66,11 +66,10 @@ describe('ProcessShareIntent — game share link', function () {
             'max_players' => 1,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create([
@@ -131,10 +130,9 @@ it('reactivates a departed participant instead of short-circuiting', function ()
         'profile_complete' => true,
         'email_verified_at' => now(),
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Rejected->value,
         'removed_at' => now()->subDays(3),
         'removed_by' => $user->id,
@@ -168,10 +166,9 @@ it('still short-circuits a host-removed participant', function () {
         'profile_complete' => true,
         'email_verified_at' => now(),
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Removed->value,
         'removed_at' => now()->subDays(3),
         'removed_by' => $owner->id,
@@ -233,11 +230,10 @@ describe('ProcessShareIntent — campaign share link', function () {
             'bench_mode' => true,
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create([
@@ -294,11 +290,9 @@ describe('ProcessShareIntent — edge cases', function () {
             'email_verified_at' => now(),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $response = $this->actingAs($user)

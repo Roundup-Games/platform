@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Livewire\Reviews\VenueReviews;
 use App\Models\Game;
@@ -45,11 +43,9 @@ function createAttendedVenue(): array
     ]);
 
     $attendee = User::factory()->create(['profile_complete' => true]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $attendee->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return compact('venue', 'attendee', 'owner', 'game');
@@ -284,11 +280,9 @@ describe('VenueReviews — eligibility gate', function () {
 
         $user = User::factory()->create(['profile_complete' => true]);
         $game = Game::where('location_id', $venue->id)->first();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->actingAs($user);

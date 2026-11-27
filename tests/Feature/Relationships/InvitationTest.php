@@ -143,7 +143,7 @@ describe('Invitation — Duplicate Prevention', function () {
         inviteTestMakeFriend($owner, $friend);
 
         // Pre-existing participant with 'pending' status
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $friend->id,
             'role' => ParticipantRole::Invited->value,

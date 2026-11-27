@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Models\Campaign;
@@ -47,11 +46,9 @@ describe('Trypass events', function () {
 
     it('passes for user with upcoming game as approved participant within 7 days', function () {
         $game = Game::factory()->create(['date_time' => now()->addDays(5)]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $result = $this->service->isEligible($this->user);
@@ -104,11 +101,9 @@ describe('Trypass events', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $result = $this->service->isEligible($this->user);
@@ -125,10 +120,9 @@ describe('Trypass events', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -176,10 +170,9 @@ describe('Trypass events', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -198,10 +191,9 @@ describe('Trypass events', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -252,11 +244,9 @@ describe('Score gate combinations', function () {
             'date_time' => now()->subDay(),
             'created_at' => now()->subDay(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
             'created_at' => now()->subDay(),
         ]);
 
@@ -315,10 +305,9 @@ describe('Session caching', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -345,10 +334,9 @@ describe('Session caching', function () {
             'date_time' => now()->addDays(30),
             'created_at' => now()->subMinutes(2),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -364,10 +352,9 @@ describe('Session caching', function () {
 describe('Edge cases', function () {
     it('does not trypass for pending participant on upcoming game', function () {
         $game = Game::factory()->create(['date_time' => now()->addDays(3)]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -385,11 +372,9 @@ describe('Edge cases', function () {
         ]);
 
         // Participant was just approved (created_at = now, auto-set by model)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'user_id' => $this->user->id,
             'game_id' => $oldGame->id,
-            'status' => ParticipantStatus::Approved->value,
-            'role' => ParticipantRole::Player->value,
         ]);
 
         $result = $this->service->isEligible($this->user);

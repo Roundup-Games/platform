@@ -80,25 +80,20 @@ class GameLifecycleIntegrationTest extends TestCase
         ]);
 
         // Owner participant (explicit owner model)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // ── Step 1: Fill the game (S02 — waitlist) ──
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player1->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Game is now full (owner + 2 players = 3 = max_players)
@@ -238,17 +233,15 @@ class GameLifecycleIntegrationTest extends TestCase
             'attendance_window_closes_at' => now()->addDays(2),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $host->id,
-            'role' => ParticipantRole::Owner->value, 'status' => ParticipantStatus::Approved->value,
+            'role' => ParticipantRole::Owner->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $reporter->id,
-            'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Reporter marks host as no-show
@@ -296,13 +289,12 @@ class GameLifecycleIntegrationTest extends TestCase
             'status' => 'canceled',
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $host->id,
-            'role' => ParticipantRole::Owner->value, 'status' => ParticipantStatus::Approved->value,
+            'role' => ParticipantRole::Owner->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->attendanceService->recordHostCancellationOffence($game);
@@ -330,13 +322,12 @@ class GameLifecycleIntegrationTest extends TestCase
             'date_time' => now()->addDays(1),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $host->id,
-            'role' => ParticipantRole::Owner->value, 'status' => ParticipantStatus::Approved->value,
+            'role' => ParticipantRole::Owner->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id, 'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Waitlist a player

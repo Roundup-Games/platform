@@ -3,7 +3,6 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Models\Campaign;
@@ -78,7 +77,7 @@ class DashboardSmartPromptServiceTest extends TestCase
             'status' => GameStatus::Scheduled,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'status' => ParticipantStatus::Pending,
@@ -106,7 +105,7 @@ class DashboardSmartPromptServiceTest extends TestCase
                 'date_time' => now()->addDays(3),
                 'status' => GameStatus::Scheduled,
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $user->id,
                 'status' => ParticipantStatus::Pending,
@@ -131,11 +130,10 @@ class DashboardSmartPromptServiceTest extends TestCase
             'status' => 'active',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
             'status' => ParticipantStatus::Pending,
-            'role' => ParticipantRole::Player->value,
         ]);
 
         $result = $this->service->getPrompt($user);
@@ -193,10 +191,9 @@ class DashboardSmartPromptServiceTest extends TestCase
             'status' => GameStatus::Scheduled,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         $result = $this->service->getPrompt($user);
@@ -261,10 +258,9 @@ class DashboardSmartPromptServiceTest extends TestCase
             'date_time' => now()->subDays(1),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         $result = $this->service->getPrompt($user);
@@ -522,7 +518,7 @@ class DashboardSmartPromptServiceTest extends TestCase
             'status' => GameStatus::Scheduled,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $inviteGame->id,
             'user_id' => $user->id,
             'status' => ParticipantStatus::Pending,

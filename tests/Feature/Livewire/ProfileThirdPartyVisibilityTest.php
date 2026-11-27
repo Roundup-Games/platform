@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Profile\AuthenticatedProfile;
 use App\Livewire\Profile\PublicProfile;
 use App\Models\Campaign;
@@ -123,11 +121,9 @@ function setupParticipatedGame(string $visibility): array
         'date_time' => now()->addDays(5),
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $profileUser->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return [$viewer, $profileUser, $otherOwner, $game];
@@ -154,11 +150,9 @@ function setupParticipatedCampaign(string $visibility): array
         'status' => 'active',
     ]);
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $profileUser->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return [$viewer, $profileUser, $otherOwner, $campaign];

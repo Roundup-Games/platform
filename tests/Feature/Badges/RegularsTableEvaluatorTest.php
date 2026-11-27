@@ -94,7 +94,7 @@ function regularsAttendMonthsList(User $user, array $months): GameParticipant
         ]);
 
         $participantId = (string) Str::uuid7();
-        $latest = GameParticipant::factory()->make([
+        $latest = GameParticipant::factory()->attended()->make([
             'game_id' => $gameId,
             'user_id' => $user->id,
         ]);

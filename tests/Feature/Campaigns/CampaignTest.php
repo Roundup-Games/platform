@@ -2,8 +2,6 @@
 
 use App\Enums\CampaignStatus;
 use App\Enums\GameType;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\Visibility;
 use App\Livewire\Campaigns\AddSessionToCampaign;
 use App\Livewire\Campaigns\CreateCampaign;
@@ -206,11 +204,9 @@ describe('Campaign Detail Route', function () {
         $campaign = campaignTestCreateCampaign(['visibility' => 'private']);
         $player = User::factory()->create(['profile_complete' => true]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         actingAs($player)

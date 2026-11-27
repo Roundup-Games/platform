@@ -3,7 +3,6 @@
 namespace Tests\Feature\Services\Discord;
 
 use App\Enums\GameStatus;
-use App\Enums\ParticipantStatus;
 use App\Jobs\RefreshDiscordCard;
 use App\Livewire\Games\GamesPage;
 use App\Models\DiscordCardMessage;
@@ -89,10 +88,9 @@ class CardUpdatePipelineTest extends TestCase
         // An existing approved attendee — the person a MATERIAL change would
         // ping. Roster churn must leave their inbox silent.
         $attendee = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $attendee->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Arm the real pipeline for the action under test.
@@ -104,10 +102,9 @@ class CardUpdatePipelineTest extends TestCase
         // Roster churn: a NEW participant joins. GameParticipantObserver::created
         // dispatches the debounced RefreshDiscordCard; under the sync queue the
         // job runs inline → DiscordPublisher::publish edit-in-place PATCH.
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // 1) The card was refreshed via an edit-in-place PATCH on the existing
@@ -132,10 +129,9 @@ class CardUpdatePipelineTest extends TestCase
         [$game, $guild, $owner] = $this->gameWithPostedCard();
 
         $attendee = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $attendee->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->enablePublishing();
@@ -181,10 +177,9 @@ class CardUpdatePipelineTest extends TestCase
         [$game, $guild, $owner] = $this->gameWithPostedCard();
 
         $attendee = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $attendee->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->enablePublishing();

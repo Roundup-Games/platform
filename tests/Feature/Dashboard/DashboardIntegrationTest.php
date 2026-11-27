@@ -46,7 +46,7 @@ function makeEstablishedParticipant(): User
         'date_time' => now()->subDays(10),
     ]);
 
-    GameParticipant::factory()->create([
+    GameParticipant::factory()->attended()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
         'status' => ParticipantStatus::Approved->value,

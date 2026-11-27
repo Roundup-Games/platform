@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Models\Campaign;
@@ -116,11 +115,9 @@ describe('ReviewPolicy', function () {
                 'date_time' => now()->subDay(),
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->reviewer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             // eligible approved participant of completed game at venue can review
@@ -168,26 +165,22 @@ describe('ReviewEligibilityService', function () {
                 'date_time' => now()->subDay(),
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->reviewer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             $pendingUser = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $pendingUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Pending->value,
             ]);
 
             $rejectedUser = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $rejectedUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Rejected->value,
             ]);
 
@@ -210,11 +203,9 @@ describe('ReviewEligibilityService', function () {
                 'date_time' => now()->addDay(),
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $futureGame->id,
                 'user_id' => $this->reviewer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->service->canReviewSession($this->reviewer, $futureGame))->toBeFalse();
@@ -246,18 +237,15 @@ describe('ReviewEligibilityService', function () {
                 'date_time' => now()->subDay(),
             ]);
 
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $this->reviewer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             $pendingUser = User::factory()->create();
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $campaign->id,
                 'user_id' => $pendingUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Pending->value,
             ]);
 
@@ -273,11 +261,9 @@ describe('ReviewEligibilityService', function () {
                 'date_time' => now()->addDay(),
             ]);
 
-            CampaignParticipant::create([
+            CampaignParticipant::factory()->create([
                 'campaign_id' => $futureCampaign->id,
                 'user_id' => $this->reviewer->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->service->canReviewCampaign($this->reviewer, $futureCampaign))->toBeFalse();

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
 use App\Models\Game;
@@ -37,11 +36,9 @@ describe('auto-follow on game join', function () {
         $player = User::factory()->create();
         $game = Game::factory()->create(['owner_id' => $host->id]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($player->fresh()->isFollowing($host))->toBeTrue();
@@ -52,11 +49,9 @@ describe('auto-follow on game join', function () {
         $player = User::factory()->create();
         $game = Game::factory()->create(['owner_id' => $host->id]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         Notification::assertNotSentTo($host, NewFollower::class);
@@ -66,11 +61,10 @@ describe('auto-follow on game join', function () {
         $host = User::factory()->create();
         $game = Game::factory()->create(['owner_id' => $host->id]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($host->fresh()->isFollowing($host))->toBeFalse();
@@ -83,11 +77,9 @@ describe('auto-follow on game join', function () {
 
         UserRelationship::follow($player, $host);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect(UserRelationship::where('user_id', $player->id)
@@ -104,11 +96,9 @@ describe('auto-follow on game join', function () {
 
         UserRelationship::block($player, $host);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($player->fresh()->isFollowing($host))->toBeFalse();
@@ -121,11 +111,9 @@ describe('auto-follow on game join', function () {
 
         UserRelationship::block($host, $player);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($player->fresh()->isFollowing($host))->toBeFalse();
@@ -138,11 +126,9 @@ describe('auto-follow on campaign join', function () {
         $player = User::factory()->create();
         $campaign = Campaign::factory()->create(['owner_id' => $host->id]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($player->fresh()->isFollowing($host))->toBeTrue();
@@ -153,11 +139,9 @@ describe('auto-follow on campaign join', function () {
         $player = User::factory()->create();
         $campaign = Campaign::factory()->create(['owner_id' => $host->id]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         Notification::assertNotSentTo($host, NewFollower::class);
@@ -167,11 +151,10 @@ describe('auto-follow on campaign join', function () {
         $host = User::factory()->create();
         $campaign = Campaign::factory()->create(['owner_id' => $host->id]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $host->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         expect($host->fresh()->isFollowing($host))->toBeFalse();

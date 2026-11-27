@@ -67,6 +67,14 @@
 #                                 are CarbonInterface (or epoch int for wire
 #                                 formats) — never pre-rendered strings or
 #                                 string unions (D292/D295)
+#   INV-18 participant fixtures   -> under tests/ a hand-rolled participant
+#                                 ::create() (a literal class, the shared
+#                                 trait's $participantClass, or any bare
+#                                 $variable::create() in a file that names
+#                                 a participant class as a value) carries
+#                                 'Hand-rolled on purpose:' on one of the
+#                                 three lines above — participant rows
+#                                 come from the factories (D341/D342)
 #
 # Scope: app/, resources/, routes/, tests/ as noted per check. Patterns use
 # fixed strings where possible (grep -F) to stay bash-safe.
@@ -77,7 +85,9 @@
 # allowlist is the policy; review enforces what grep cannot see.
 #
 # Run:    composer invariants
-# Bypass: not in the pre-commit hook; invoke explicitly or via CI.
+# Gates:  scripts/git/pre-commit.sh (whenever PHP is staged), the CI
+#         "Platform Invariants" job and composer ci-mirror. No bypass short
+#         of skipping the commit hook; invoke explicitly or via CI.
 
 set -uo pipefail
 
@@ -384,6 +394,61 @@ if [ -z "$temporal_string_hits" ] && [ -z "$temporal_union_hits" ]; then
     pass "INV-17 temporal boundary properties are CarbonInterface (or epoch int), never strings"
 else
     fail "INV-17 temporal data typed as string at a serialization boundary: $(echo "$temporal_string_hits $temporal_union_hits" | tr '\n' ' '). Type it CarbonInterface (resolve locale/timezone per recipient at render time — format_date) or epoch int for wire formats; a string union is transitional and needs a time-boxed waiver in this script."
+fi
+
+# --- INV-18: participant fixtures come from the recipes ----------------------
+# M085 (D341/D342): a participant row in a test is built by
+# GameParticipant::factory() / CampaignParticipant::factory() — one recipe for
+# the default row (player, Approved, attendance left NULL), named states for
+# everything else. A hand-rolled ::create() restates the recipe by hand and
+# drifts from it, so the few that remain must say why, on one of the three
+# lines above the call:  // Hand-rolled on purpose: <key it omits, why>
+# Two tripwires, one marker rule:
+#   (a) the two literal classes plus $participantClass — the alias the shared
+#       trait (tests/Traits/CreatesGameInstances.php) builds game AND campaign
+#       rows through; without it the pattern is blind to that file;
+#   (b) any other bare $variable::create( in a file that names a participant
+#       class as a VALUE ((GameParticipant|CampaignParticipant)::class) — the
+#       dataset shape of ShareLinkJoinTest ($model by dataset), which no
+#       literal-class pattern can see. Files that only call the class
+#       statically never carry the ::class token, so (b) is quiet for them:
+#       Cashier's $subscriptionModel/$customerModel creates and every other
+#       model stay outside it.
+# `::factory()->create(` does not match: the pattern needs ::create( directly
+# after the class expression. Comment lines are skipped — after the
+# indentation a //, * or # — because prose quotes the call
+# (tests/Feature/Dashboard/ActionCenterIntegrationTest.php). Quote-agnostic
+# like the INV-15 status check: no pattern depends on ' vs ". Not policed, by
+# the slice's rule (C): $entity->participants()->create([ (the relation
+# supplies the entity key), ::create($variable), firstOrCreate/updateOrCreate
+# and DB::table(...)->insert() rows. A class reached through a helper, a
+# string FQCN or getRelated() is likewise outside what grep can see.
+inv18_literal_re='(GameParticipant|CampaignParticipant|\$participantClass)::create\('
+inv18_dynamic_re='\$[A-Za-z_][A-Za-z0-9_]*::create\('
+inv18_comment_re=':[0-9]+:[[:space:]]*(//|\*|#)'
+inv18_hits=$(grep -rnE "$inv18_literal_re" tests/ --include='*.php' 2>/dev/null | grep -vE "$inv18_comment_re")
+for inv18_file in $(grep -rlE '(GameParticipant|CampaignParticipant)::class' tests/ --include='*.php' 2>/dev/null | sort); do
+    inv18_hits="$inv18_hits
+$(grep -nE "$inv18_dynamic_re" "$inv18_file" | sed "s|^|$inv18_file:|" | grep -vE "$inv18_comment_re")"
+done
+inv18_keys=$(echo "$inv18_hits" | grep -E '^[^:]+:[0-9]+:' | cut -d: -f1,2 | sort -u)
+inv18_total=$(echo "$inv18_keys" | grep -c '.')
+inv18_unmarked=''
+for inv18_hit in $inv18_keys; do
+    inv18_file=${inv18_hit%%:*}
+    inv18_line=${inv18_hit##*:}
+    inv18_window_start=$((inv18_line - 3))
+    [ "$inv18_window_start" -lt 1 ] && inv18_window_start=1
+    inv18_window_end=$((inv18_line - 1))
+    if [ "$inv18_window_end" -ge "$inv18_window_start" ] && sed -n "${inv18_window_start},${inv18_window_end}p" "$inv18_file" | grep -qF 'Hand-rolled on purpose:'; then
+        continue
+    fi
+    inv18_unmarked="$inv18_unmarked $inv18_hit"
+done
+if [ -z "$inv18_unmarked" ]; then
+    pass "INV-18 participant fixtures come from the recipes ($inv18_total hand-rolled create(s), each stating why)"
+else
+    fail "INV-18 hand-rolled participant create with no 'Hand-rolled on purpose:' reason on the three lines above:$inv18_unmarked. Build the row with GameParticipant::factory()/CampaignParticipant::factory() (a named state for anything but the recipe row), or mark the call '// Hand-rolled on purpose: <key it omits, why>'."
 fi
 
 # --- Summary ----------------------------------------------------------------

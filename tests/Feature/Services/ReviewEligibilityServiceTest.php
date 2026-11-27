@@ -56,11 +56,9 @@ class ReviewEligibilityServiceTest extends TestCase
             'campaign_id' => $campaign->id,
             'date_time' => now()->subDay(),
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved,
         ]);
 
         $this->assertTrue($this->service->canReviewVenue($user, $venue));

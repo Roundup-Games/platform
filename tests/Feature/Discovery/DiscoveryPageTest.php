@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantStatus;
 use App\Livewire\Discovery\DiscoveryPage;
 use App\Models\Campaign;
 use App\Models\Game;
@@ -608,10 +607,9 @@ describe('DiscoveryPage', function () {
         ]);
 
         // Add user as participant
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         actingAs($participant);

@@ -50,7 +50,7 @@ describe('Dashboard — community feed uses semantic list structure', function (
             'status' => 'completed',
             'date_time' => now()->subDays(5),
         ]);
-        GameParticipant::factory()->create([
+        GameParticipant::factory()->attended()->create([
             'game_id' => $attendedGame->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Approved->value,
@@ -92,7 +92,7 @@ describe('Dashboard — community feed uses semantic list structure', function (
             'status' => 'completed',
             'date_time' => now()->subDays(5),
         ]);
-        GameParticipant::factory()->create([
+        GameParticipant::factory()->attended()->create([
             'game_id' => $attendedGame->id,
             'user_id' => $this->user->id,
             'status' => ParticipantStatus::Approved->value,

@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Campaigns\CampaignDetail;
 use App\Livewire\Campaigns\PublicCampaignDetail;
 use App\Livewire\Games\GameDetail;
@@ -34,11 +33,10 @@ function createGameWithOwner(GameSystem $system, User $owner): Game
         'status' => 'scheduled',
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $game;
@@ -53,11 +51,10 @@ function createCampaignWithOwner(GameSystem $system, User $owner): Campaign
         'status' => 'active',
     ]);
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $campaign;

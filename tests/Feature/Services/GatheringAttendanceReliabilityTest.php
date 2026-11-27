@@ -3,7 +3,6 @@
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
 use App\Enums\GameType;
-use App\Enums\ParticipantStatus;
 use App\Models\AttendanceReport;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -45,21 +44,18 @@ function createCompletedGatheringWithPlayers(int $totalParticipants = 4): array
         'attendance_window_closes_at' => now()->addHours(72),
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => 'owner',
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $players = [];
     for ($i = 1; $i < $totalParticipants; $i++) {
         $user = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $players[] = $user;
     }

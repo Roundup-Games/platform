@@ -80,11 +80,10 @@ function gmWriteHostGame(array $gameOverrides = []): array
         'name' => ['en' => 'Tonight\'s Table'],
     ], $gameOverrides));
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return [$host, $game];
@@ -111,7 +110,7 @@ function gmWriteApprovedPlayer(Game $game, array $overrides = []): User
 {
     $player = User::factory()->create();
 
-    GameParticipant::create(array_merge([
+    GameParticipant::factory()->create(array_merge([
         'game_id' => $game->id,
         'user_id' => $player->id,
         'role' => ParticipantRole::Player->value,
@@ -157,11 +156,10 @@ function gmWriteCompletedSession(): array
         'name' => ['en' => 'Session 12 — The Vault'],
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $player = gmWriteApprovedPlayer($game);
@@ -177,11 +175,9 @@ function gmWriteCampaignPlayer(Campaign $campaign): User
 {
     $player = User::factory()->create();
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $player;

@@ -3,8 +3,6 @@
 namespace Tests\Feature\Locations;
 
 use App\Enums\DisclosureLevel;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Enums\VenueType;
 use App\Models\Campaign;
@@ -85,21 +83,17 @@ class LocationDisclosureServiceTest extends TestCase
 
     private function approvedParticipant(User $user, Game $game): void
     {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player,
-            'status' => ParticipantStatus::Approved,
         ]);
     }
 
     private function approvedCampaignParticipant(User $user, Campaign $campaign): void
     {
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player,
-            'status' => ParticipantStatus::Approved,
         ]);
     }
 

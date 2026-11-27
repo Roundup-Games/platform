@@ -46,11 +46,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->policy->create($this->participant, $game))->toBeTrue();
@@ -71,11 +69,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'scheduled',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->policy->create($this->participant, $game))->toBeFalse();
@@ -87,10 +83,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Pending->value,
             ]);
 
@@ -103,11 +98,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'canceled',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->policy->create($this->participant, $game))->toBeFalse();
@@ -129,11 +122,10 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->gameOwner->id,
                 'role' => ParticipantRole::Owner->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             expect($this->policy->create($this->gameOwner, $game))->toBeTrue();
@@ -147,11 +139,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             $debriefing = SessionDebriefing::create([
@@ -171,11 +161,9 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             $debriefing = SessionDebriefing::create([
@@ -195,18 +183,15 @@ describe('SessionDebriefingPolicy', function () {
                 'status' => 'completed',
             ]);
 
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->participant->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
             ]);
 
             $pendingUser = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $pendingUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Pending->value,
             ]);
 

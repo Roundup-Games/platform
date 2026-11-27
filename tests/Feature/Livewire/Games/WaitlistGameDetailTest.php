@@ -27,10 +27,9 @@ beforeEach(function () {
 function addWaitlistedUser(Game $game): array
 {
     $user = User::factory()->create();
-    $participant = GameParticipant::create([
+    $participant = GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
@@ -459,11 +458,10 @@ describe('UI state rendering', function () {
             'campaign_id' => $campaign->id,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $this->owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $user = User::factory()->create();

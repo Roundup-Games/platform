@@ -5,7 +5,6 @@ namespace Tests\Feature\Services;
 use App\Enums\CampaignStatus;
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Enums\Visibility;
 use App\Models\Campaign;
@@ -138,11 +137,9 @@ class DashboardOpportunitiesTest extends TestCase
 
         // Game the user participates in
         $participatingGame = $this->createGameWithLocation(['owner_id' => $otherUser->id]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $participatingGame->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Game the user does NOT participate in
@@ -165,17 +162,13 @@ class DashboardOpportunitiesTest extends TestCase
             'owner_id' => $owner->id,
             'max_players' => 2,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $fullGame->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $fullGame->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Open game with spots
@@ -271,11 +264,9 @@ class DashboardOpportunitiesTest extends TestCase
             'status' => CampaignStatus::Active,
             'visibility' => Visibility::Public,
         ]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $joinedCampaign->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Campaign user does NOT participate in
@@ -633,11 +624,10 @@ class DashboardOpportunitiesTest extends TestCase
         ]);
 
         // Add owner participant (explicit owner model)
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $result = $this->service->computeOpportunities($user, $this->geohash4);

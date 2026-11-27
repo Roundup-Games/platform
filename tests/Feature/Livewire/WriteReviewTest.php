@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Reviews\WriteReview;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
@@ -35,11 +33,9 @@ function createEligibleGameSession(): array
     ]);
 
     $player = createReviewUser();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return compact('gm', 'gmProfile', 'game', 'player');
@@ -62,11 +58,9 @@ function createEligibleCampaign(): array
     ]);
 
     $player = createReviewUser();
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return compact('gm', 'gmProfile', 'campaign', 'player');
@@ -114,11 +108,9 @@ describe('WriteReview — Game Session', function () {
         ]);
 
         $player = createReviewUser();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->actingAs($player);

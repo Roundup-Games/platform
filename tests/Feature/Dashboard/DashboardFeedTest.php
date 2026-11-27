@@ -171,11 +171,9 @@ describe('Community Feed — friends activity', function () {
             'status' => 'scheduled',
             'date_time' => now()->addDay(),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $friend2->id,
-            'status' => ParticipantStatus::Approved,
-            'role' => ParticipantRole::Player->value,
         ]);
 
         $component = Livewire::test(Dashboard::class);

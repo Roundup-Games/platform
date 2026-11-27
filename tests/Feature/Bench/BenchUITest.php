@@ -145,11 +145,10 @@ test('host does not see bench section on standalone game', function () {
         'max_players' => 3,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $this->owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     Livewire::actingAs($this->owner)

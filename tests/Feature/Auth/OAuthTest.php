@@ -86,7 +86,7 @@ it('marks email as verified for OAuth registered users', function () {
 
 it('matches pending email invitations on OAuth registration', function () {
     $game = Game::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => null,
         'invitee_email' => 'invitee@google.com',

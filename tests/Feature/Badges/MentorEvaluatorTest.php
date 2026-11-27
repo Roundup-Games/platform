@@ -146,7 +146,7 @@ function mentorFirstTimers(GMProfile $profile, int $count, int $rating = 5, stri
             'updated_at' => $now,
         ]);
 
-        $participants[] = factoryInsertRow(GameParticipant::factory()->make([
+        $participants[] = factoryInsertRow(GameParticipant::factory()->attended()->make([
             'game_id' => $gameId,
             'user_id' => $reviewerId,
         ]), [

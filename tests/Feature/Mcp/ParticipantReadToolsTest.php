@@ -5,7 +5,6 @@ namespace Tests\Feature\Mcp;
 use App\Enums\CampaignStatus;
 use App\Enums\GameStatus;
 use App\Enums\McpAbility;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\Visibility;
 use App\Mcp\Tools\GamesDetailTool;
@@ -113,11 +112,9 @@ test('games search includes protected games the user participates in and hides t
 
     // Protected + approved participant of the acting user → visible (web parity).
     $joined = participantReadUpcomingGame(['visibility' => Visibility::Protected->value, 'name' => ['en' => 'Friends Table I Joined']]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $joined->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Protected + stranger-owned (no friendship, no participation) → hidden.
@@ -249,11 +246,9 @@ test('games detail returns date venue seats safety tools and systems', function 
         'signup_cutoff_at' => now()->addDays(2),
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $stranger = User::factory()->create();
@@ -370,11 +365,9 @@ test('games detail shows a private game to its participant', function () {
     $user = User::factory()->create();
 
     $private = participantReadUpcomingGame(['visibility' => Visibility::Private->value]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $private->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     [, $bearer] = $this->mcpConsumer($user);
@@ -398,20 +391,17 @@ test('my sessions lists upcoming hosted and joined games and active campaigns', 
     $hosted = participantReadUpcomingGame(['owner_id' => $user->id, 'name' => ['en' => 'My Hosted Table']]);
 
     $joined = participantReadUpcomingGame(['name' => ['en' => 'Joined Table']]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $joined->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Excluded shapes: past, canceled, and a pending (not approved) application.
     participantReadUpcomingGame(['owner_id' => $user->id, 'date_time' => now()->subDays(1), 'name' => ['en' => 'Past Own Game']]);
     $pending = participantReadUpcomingGame(['name' => ['en' => 'Pending Table']]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $pending->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Pending->value,
     ]);
 
@@ -423,11 +413,9 @@ test('my sessions lists upcoming hosted and joined games and active campaigns', 
     ]);
 
     $played = Campaign::factory()->create(['name' => ['en' => 'Joined Campaign']]);
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $played->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // An ended campaign never lists as a session.

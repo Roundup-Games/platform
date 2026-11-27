@@ -57,19 +57,16 @@ function recreateGameTestScheduledGame(User $host, array $overrides = []): Game
         ...$overrides,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     for ($index = 0; $index < 2; $index++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -156,10 +153,9 @@ describe('GamesPage — Recreate with changes', function () {
             ->get()
             ->map(fn (GameParticipant $participant): ?User => $participant->user);
 
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
         ]);
 
@@ -274,11 +270,9 @@ describe('My Games board — Recreate with changes', function () {
         $player = gameTestCreateUserWithPermission();
         $game = recreateGameTestScheduledGame($host);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         actingAs($player)

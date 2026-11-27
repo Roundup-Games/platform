@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Livewire\Games\CreateGame;
 use App\Livewire\Games\GameDetail;
@@ -52,11 +50,9 @@ describe('GamePolicy — Ownership Actions', function () {
         $game = gameTestCreateGame();
         $player = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         expect(Gate::forUser($player)->allows('update', $game))->toBeFalse();

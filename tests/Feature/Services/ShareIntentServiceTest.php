@@ -143,11 +143,9 @@ describe('ShareIntentService', function () {
                 'share_token' => $token,
                 'status' => GameStatus::Scheduled,
             ]);
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => $this->user->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 
@@ -274,11 +272,9 @@ describe('ShareIntentService', function () {
                 'max_players' => 1,
             ]);
             // Fill to capacity
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'role' => ParticipantRole::Player->value,
-                'status' => ParticipantStatus::Approved->value,
                 'join_source' => JoinSource::Application,
             ]);
 

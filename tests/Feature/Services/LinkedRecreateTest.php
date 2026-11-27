@@ -3,7 +3,6 @@
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\CreateGame;
 use App\Livewire\Games\GamesPage;
 use App\Models\AttendanceReport;
@@ -46,7 +45,7 @@ function recreateHost(): User
 {
     $host = gameTestCreateUserWithPermission();
 
-    GameParticipant::factory()->count(4)->create(['user_id' => $host->id]);
+    GameParticipant::factory()->attended()->count(4)->create(['user_id' => $host->id]);
 
     return $host->fresh();
 }
@@ -71,20 +70,17 @@ function cancelledWithRecordedOffence(User $host, array $overrides = []): array
         ...$overrides,
     ]);
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // A roster is what turns a late cancel into an offence.
     for ($i = 0; $i < 2; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -429,7 +425,7 @@ describe('resolveLinkedRecreate', function () {
 
     it('resolves with a bounded number of queries no matter how long the host history is', function () {
         $host = recreateHost();
-        GameParticipant::factory()->count(40)->create(['user_id' => $host->id]);
+        GameParticipant::factory()->attended()->count(40)->create(['user_id' => $host->id]);
         ['game' => $old] = cancelledWithRecordedOffence($host);
 
         // A published replacement whose offence has not been resolved yet.

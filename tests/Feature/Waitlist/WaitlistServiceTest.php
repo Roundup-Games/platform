@@ -27,20 +27,17 @@ function createFullStandaloneGame(int $maxPlayers = 3, array $overrides = []): a
     ]);
 
     // Owner participant (explicit owner model)
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Fill remaining non-owner slots (owner + non-owners = maxPlayers)
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -72,11 +69,9 @@ describe('addToWaitlist', function () {
             'campaign_id' => $campaign->id,
             'max_players' => 1,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $user = User::factory()->create();
 
@@ -348,11 +343,9 @@ describe('removeFromWaitlist', function () {
     it('throws when participant is not waitlisted', function () {
         ['game' => $game] = createFullStandaloneGame();
         $user = User::factory()->create();
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->service->removeFromWaitlist($participant);
@@ -506,10 +499,9 @@ describe('handleEntityCancellation (game path)', function () {
 
         $benchUser = User::factory()->create();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $benchUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 

@@ -38,20 +38,17 @@ function approvedAtFullGame(int $maxPlayers = 3, array $overrides = []): array
     ]);
 
     // Owner participant — routes through OwnerParticipantService::ensureForEntity.
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     // Fill remaining non-owner slots with approved players.
     for ($i = 1; $i < $maxPlayers; $i++) {
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
     }
 
@@ -92,15 +89,14 @@ describe('approved_at stamping', function () {
             'owner_id' => $owner->id,
             'max_players' => 5,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -168,10 +164,9 @@ describe('approved_at stamping', function () {
         $approver = User::factory()->create();
 
         // Pending participant (applicant role) + a pending application record.
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
         $game->applications()->create([
@@ -196,18 +191,16 @@ describe('approved_at stamping', function () {
             'owner_id' => $owner->id,
             'max_players' => 5,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $user = User::factory()->create();
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
         ]);
 
@@ -239,11 +232,10 @@ describe('approved_at stamping', function () {
             'campaign_id' => null,
             'date_time' => now()->addDays(10),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $joiner = User::factory()->create();
 
@@ -279,11 +271,10 @@ describe('approved_at stamping', function () {
             'campaign_id' => null,
             'date_time' => now()->addDays(10),
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $joiner = User::factory()->create();
 
@@ -381,14 +372,13 @@ describe('approval serialises against the agreement gate', function () {
             'owner_id' => $owner->id,
             'max_players' => 4,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         // A promoted waitlisted player awaiting confirmation.
-        $promoted = GameParticipant::create([
+        $promoted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
             'role' => ParticipantRole::Invited->value,
@@ -410,16 +400,14 @@ describe('approval serialises against the agreement gate', function () {
             'owner_id' => $owner->id,
             'max_players' => 4,
         ]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        $waitlisted = GameParticipant::create([
+        $waitlisted = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -505,6 +493,7 @@ describe('legacy backfill', function () {
             'max_players' => 4,
         ]);
 
+        // Hand-rolled on purpose: this case is the missing approved_at — a bare ::create() the observer backstop must stamp
         $participant = GameParticipant::create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
@@ -526,10 +515,9 @@ describe('legacy backfill', function () {
             'max_players' => 4,
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
         expect($participant->approved_at)->toBeNull();

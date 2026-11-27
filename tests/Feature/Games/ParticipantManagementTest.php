@@ -120,11 +120,9 @@ describe('Game Invite Participant', function () {
         $friend = User::factory()->create(['profile_complete' => true]);
         $this->makeMutualFriends($owner, $friend);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $friend->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -172,7 +170,7 @@ describe('Game Approve/Reject Application', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $applicant = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,
@@ -209,7 +207,7 @@ describe('Game Approve/Reject Application', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $applicant = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,
@@ -242,11 +240,9 @@ describe('Game Approve/Reject Application', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $user = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $component = Livewire\Livewire::actingAs($owner)
@@ -267,11 +263,9 @@ describe('Game Remove Participant', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $player = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -315,7 +309,7 @@ describe('Game Cancel Invite', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $invitedUser = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $invitedUser->id,
             'role' => ParticipantRole::Invited->value,
@@ -337,11 +331,9 @@ describe('Game Cancel Invite', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
         $player = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Canceling a non-invited participant cannot succeed. Livewire >= 4.4's
@@ -476,7 +468,7 @@ describe('Game ApplyToGame', function () {
             'status' => ParticipantStatus::Pending->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Applicant->value,
@@ -493,11 +485,9 @@ describe('Game ApplyToGame', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner(['visibility' => 'public']);
         $user = User::factory()->create(['profile_complete' => true]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($user)
@@ -551,7 +541,7 @@ describe('Game Participant Status Transitions', function () {
             'message' => 'Pick me!',
         ]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
             'role' => ParticipantRole::Applicant->value,

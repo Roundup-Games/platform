@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Models\AttendanceReport;
 use App\Models\Game;
@@ -18,11 +17,9 @@ beforeEach(function () {
     $this->participant = User::factory()->create();
     $this->nonParticipant = User::factory()->create();
 
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $this->game->id,
         'user_id' => $this->participant->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $this->admin = User::factory()->create();
@@ -52,10 +49,9 @@ describe('AttendanceReportPolicy', function () {
 
         test('pending participant cannot create an attendance report', function () {
             $pendingUser = User::factory()->create();
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $this->game->id,
                 'user_id' => $pendingUser->id,
-                'role' => ParticipantRole::Player->value,
                 'status' => ParticipantStatus::Pending->value,
             ]);
 

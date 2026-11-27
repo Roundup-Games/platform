@@ -65,7 +65,7 @@ function gmReadHostGame(array $gameOverrides = [], array $participantOverrides =
     // The explicit-owner-participant row every real game carries — the
     // roster must exclude it from the player list (web parity) while
     // seat counts keep counting it.
-    GameParticipant::create(array_merge([
+    GameParticipant::factory()->create(array_merge([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => ParticipantRole::Owner->value,
@@ -82,7 +82,7 @@ function gmReadApprovedPlayer(Game $game, array $overrides = []): User
 {
     $player = User::factory()->create();
 
-    GameParticipant::create(array_merge([
+    GameParticipant::factory()->create(array_merge([
         'game_id' => $game->id,
         'user_id' => $player->id,
         'role' => ParticipantRole::Player->value,
@@ -136,11 +136,9 @@ function gmReadCampaignPlayer(Campaign $campaign): User
 {
     $player = User::factory()->create();
 
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id,
         'user_id' => $player->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     return $player;
@@ -173,22 +171,21 @@ test('host roster returns the game roster with statuses, roles, and reliability 
     $reliable = User::factory()->create([
         'reliability_score' => ['tier' => 'reliable', 'score' => 92.5, 'game_count' => 10],
     ]);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $reliable->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Approved->value,
     ]);
     $newcomer = gmReadApprovedPlayer($game);
 
     $waitlisted = User::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $waitlisted->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Waitlisted->value,
+        'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
     $benched = User::factory()->create();
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id, 'user_id' => $benched->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Benched->value,
+        'status' => ParticipantStatus::Benched->value,
         'benched_at' => now(),
     ]);
 
@@ -238,9 +235,9 @@ test('host roster returns the campaign roster', function () {
     $player = gmReadCampaignPlayer($campaign);
 
     $waitlisted = User::factory()->create();
-    CampaignParticipant::create([
+    CampaignParticipant::factory()->create([
         'campaign_id' => $campaign->id, 'user_id' => $waitlisted->id,
-        'role' => ParticipantRole::Player->value, 'status' => ParticipantStatus::Waitlisted->value,
+        'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);
 
@@ -662,10 +659,9 @@ test('host attendance summary denies non-hosts and answers not found', function 
 test('the host read surface performs zero domain writes', function () {
     [$host, $game] = gmReadHostGame();
     gmReadApprovedPlayer($game);
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => User::factory()->create()->id,
-        'role' => ParticipantRole::Player->value,
         'status' => ParticipantStatus::Waitlisted->value,
         'waitlisted_at' => now(),
     ]);

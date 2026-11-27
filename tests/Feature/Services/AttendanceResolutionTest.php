@@ -3,7 +3,6 @@
 use App\Enums\AttendanceResolutionMethod;
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
-use App\Enums\ParticipantStatus;
 use App\Models\AttendanceReport;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -46,21 +45,18 @@ function createCompletedGameWithPlayers(int $totalParticipants = 5): array
     ]);
 
     // Host participant
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $host->id,
         'role' => 'owner',
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $players = [];
     for ($i = 1; $i < $totalParticipants; $i++) {
         $user = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $players[] = $user;
     }
@@ -462,18 +458,15 @@ describe('small tables', function () {
             'attendance_window_closes_at' => now()->addHours(72),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $host->id,
             'role' => 'owner',
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => 'player',
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Player reports host as no_show. Host is the only non-self reporter for the player (1/1 = 100% threshold met)
@@ -857,10 +850,9 @@ describe('corroboration during resolution', function () {
             ]);
 
             foreach ([$otherHost, $host, User::factory()->create(['profile_complete' => true])] as $u) {
-                GameParticipant::create([
+                GameParticipant::factory()->create([
                     'game_id' => $game->id, 'user_id' => $u->id,
                     'role' => $u->is($otherHost) ? 'owner' : 'player',
-                    'status' => ParticipantStatus::Approved->value,
                 ]);
             }
 
@@ -895,10 +887,9 @@ describe('corroboration during resolution', function () {
             'attendance_window_closes_at' => now()->addHours(72),
         ]);
         foreach ([$probeHost, $host] as $u) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $probeGame->id, 'user_id' => $u->id,
                 'role' => $u->is($probeHost) ? 'owner' : 'player',
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
 

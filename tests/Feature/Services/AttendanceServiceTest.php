@@ -3,7 +3,6 @@
 use App\Enums\AttendanceResolutionMethod;
 use App\Enums\AttendanceStatus;
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Livewire\Games\GameDetail;
 use App\Models\AttendanceReport;
 use App\Models\Game;
@@ -33,22 +32,19 @@ function createCompletedGameWithParticipants(int $participantCount = 3, array $g
     ]);
 
     // Owner as participant
-    GameParticipant::create([
+    GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $owner->id,
         'role' => ParticipantRole::Owner->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 
     $participants = collect([$owner]);
 
     for ($i = 1; $i < $participantCount; $i++) {
         $user = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $participants->push($user);
     }
@@ -555,19 +551,16 @@ describe('recordHostCancellationOffence', function () {
             'date_time' => now()->addHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Add another approved participant to meet roster threshold
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->service->recordHostCancellationOffence($game);
@@ -593,11 +586,10 @@ describe('recordHostCancellationOffence', function () {
             'date_time' => now()->addHours(48),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->service->recordHostCancellationOffence($game);
@@ -617,11 +609,10 @@ describe('recordHostCancellationOffence', function () {
             'date_time' => now()->subHours(2),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->service->recordHostCancellationOffence($game);
@@ -641,18 +632,15 @@ describe('recordHostCancellationOffence', function () {
             'date_time' => now()->addHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $this->service->recordHostCancellationOffence($game);
@@ -677,17 +665,14 @@ describe('cancelled_early status', function () {
             'date_time' => now()->addHours(48),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         // Simulate cancellation via Livewire component (cancelOwnParticipation)
@@ -710,17 +695,14 @@ describe('cancelled_early status', function () {
             'date_time' => now()->addHours(12),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $owner->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $component = Livewire::actingAs($player)

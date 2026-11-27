@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Livewire\Profile\PublicProfile;
 use App\Models\BadgeDefinition;
@@ -334,11 +333,9 @@ describe('Game session visibility on profile', function () {
             'date_time' => now()->addDays(5),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $profileUser->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $viewer = createProfileUser();
@@ -373,11 +370,10 @@ describe('Game session visibility on profile', function () {
             'date_time' => now()->addDays(5),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $profileUser->id,
             'role' => ParticipantRole::Owner->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $viewer = createProfileUser();

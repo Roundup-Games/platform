@@ -209,11 +209,9 @@ describe('Session Added to Campaign → SessionAddedToCampaign', function () {
             'status' => 'active',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($owner)
@@ -283,7 +281,7 @@ describe('Session Added to Campaign → SessionAddedToCampaign', function () {
             'status' => 'active',
         ]);
 
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $pendingUser->id,
             'role' => ParticipantRole::Invited->value,

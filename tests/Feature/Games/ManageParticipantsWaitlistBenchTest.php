@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Campaigns\ManageParticipants as CampaignManageParticipants;
 use App\Livewire\Games\ManageParticipants as GameManageParticipants;
@@ -20,10 +19,9 @@ describe('Game ManageParticipants waitlist display', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
         $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitlistedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -40,18 +38,16 @@ describe('Game ManageParticipants waitlist display', function () {
         $user1 = User::factory()->create(['profile_complete' => true]);
         $user2 = User::factory()->create(['profile_complete' => true]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user1->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now()->subMinutes(10),
         ]);
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $user2->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now()->subMinutes(5),
         ]);
@@ -84,10 +80,9 @@ describe('Game ManageParticipants promote from waitlist', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
         $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitlistedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -106,11 +101,9 @@ describe('Game ManageParticipants promote from waitlist', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
         $player = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -135,10 +128,9 @@ describe('Game ManageParticipants remove from waitlist', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
         $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitlistedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -158,11 +150,9 @@ describe('Game ManageParticipants remove from waitlist', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner();
 
         $player = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -187,10 +177,9 @@ describe('Campaign ManageParticipants bench display', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
         $benchedUser = User::factory()->create(['profile_complete' => true]);
-        CampaignParticipant::create([
+        CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $benchedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
             'benched_at' => now(),
         ]);
@@ -219,10 +208,9 @@ describe('Campaign ManageParticipants promote from bench', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
         $benchedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $benchedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
             'benched_at' => now(),
         ]);
@@ -241,11 +229,9 @@ describe('Campaign ManageParticipants promote from bench', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
         $player = User::factory()->create(['profile_complete' => true]);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -270,10 +256,9 @@ describe('Campaign ManageParticipants remove from bench', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
         $benchedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $benchedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
             'benched_at' => now(),
         ]);
@@ -293,11 +278,9 @@ describe('Campaign ManageParticipants remove from bench', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner();
 
         $player = User::factory()->create(['profile_complete' => true]);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire\Livewire::actingAs($owner)
@@ -341,10 +324,9 @@ describe('Authorization checks for waitlist/bench actions', function () {
         $stranger = User::factory()->create(['profile_complete' => true]);
 
         $waitlistedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitlistedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
@@ -366,10 +348,9 @@ describe('Authorization checks for waitlist/bench actions', function () {
         $stranger = User::factory()->create(['profile_complete' => true]);
 
         $benchedUser = User::factory()->create(['profile_complete' => true]);
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $benchedUser->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Benched->value,
             'benched_at' => now(),
         ]);
@@ -400,33 +381,27 @@ describe('Game ManageParticipants departure cascade', function () {
 
         $player1 = User::factory()->create(['profile_complete' => true]);
         $player2 = User::factory()->create(['profile_complete' => true]);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player1->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
-        $removedRow = GameParticipant::create([
+        $removedRow = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $player2->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $waitUser1 = User::factory()->create(['profile_complete' => true]);
         $waitUser2 = User::factory()->create(['profile_complete' => true]);
-        $waitRow1 = GameParticipant::create([
+        $waitRow1 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitUser1->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);
         $this->travelTo(now()->addSecond());
-        $waitRow2 = GameParticipant::create([
+        $waitRow2 = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $waitUser2->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Waitlisted->value,
             'waitlisted_at' => now(),
         ]);

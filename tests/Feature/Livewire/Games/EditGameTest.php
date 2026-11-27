@@ -1,8 +1,6 @@
 <?php
 
 use App\Enums\ActivityType;
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\Visibility;
 use App\Livewire\Games\GamesPage;
 use App\Models\ActivityLog;
@@ -86,11 +84,9 @@ describe('Save Game Edit', function () {
     it('sends notifications to approved participants', function () {
         $game = createOwnedGame($this->owner, $this->gameSystem);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -125,11 +121,9 @@ describe('Save Game Edit', function () {
     it('does not send notification when nothing changed', function () {
         $game = createOwnedGame($this->owner, $this->gameSystem);
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Notification::fake();
@@ -184,11 +178,9 @@ describe('Save Game Edit', function () {
 describe('agreement lock', function () {
     it('refuses an expected-duration edit on an agreement-locked game and renders the lock reason in the edit modal', function () {
         $game = createOwnedGame($this->owner, $this->gameSystem);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         expect($game->isAgreementLocked())->toBeTrue();
 
@@ -224,11 +216,9 @@ describe('agreement lock', function () {
     it('renders the duration read-only with the lock reason while the game is agreement-locked', function () {
         app()->setLocale('en');
         $game = createOwnedGame($this->owner, $this->gameSystem);
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $lockDate = $participant->fresh()->approved_at;
 
@@ -250,11 +240,9 @@ describe('agreement lock', function () {
     it('keeps the private option available on a locked game that is not public', function () {
         app()->setLocale('en');
         $game = createOwnedGame($this->owner, $this->gameSystem, ['visibility' => 'protected']);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $html = Livewire::actingAs($this->owner)->test(GamesPage::class)
@@ -283,11 +271,9 @@ describe('agreement lock', function () {
 
     it('refuses a public → private visibility switch on an agreement-locked game', function () {
         $game = createOwnedGame($this->owner, $this->gameSystem, ['visibility' => 'public']);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($this->owner)->test(GamesPage::class)
@@ -305,11 +291,9 @@ describe('agreement lock', function () {
     it('allows a private → public visibility switch on an agreement-locked game', function () {
         $owner = User::factory()->create(['can_create_public_entries' => true]);
         $game = createOwnedGame($owner, $this->gameSystem, ['visibility' => 'private']);
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => User::factory()->create()->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         Livewire::actingAs($owner)->test(GamesPage::class)

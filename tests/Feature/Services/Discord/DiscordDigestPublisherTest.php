@@ -729,14 +729,13 @@ class DiscordDigestPublisherTest extends TestCase
     {
         [$guild, $owner, $game] = $this->guildWithUpcomingGame();
         foreach (range(1, 3) as $_) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
-                'status' => ParticipantStatus::Approved->value,
             ]);
         }
         foreach (range(1, 2) as $_) {
-            GameParticipant::create([
+            GameParticipant::factory()->create([
                 'game_id' => $game->id,
                 'user_id' => User::factory()->create()->id,
                 'status' => ParticipantStatus::Waitlisted->value,

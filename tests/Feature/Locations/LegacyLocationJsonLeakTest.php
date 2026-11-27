@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -110,11 +108,9 @@ function makeApprovedGameParticipant(Game $game): GameParticipant
 {
     $user = User::factory()->create();
 
-    return GameParticipant::create([
+    return GameParticipant::factory()->create([
         'game_id' => $game->id,
         'user_id' => $user->id,
-        'role' => ParticipantRole::Player->value,
-        'status' => ParticipantStatus::Approved->value,
     ]);
 }
 

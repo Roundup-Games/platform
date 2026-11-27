@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\ActivityType;
-use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Models\ActivityLog;
@@ -41,12 +40,10 @@ describe('Game & Campaign observers', function () {
     it('logs game_completed for owner and participants when game status changes to completed', function () {
         $game = Game::factory()->create(['owner_id' => $this->owner->id, 'status' => 'scheduled']);
         $player = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $game->update(['status' => 'completed']);
@@ -69,12 +66,10 @@ describe('Game & Campaign observers', function () {
     it('logs game_canceled for owner and participants when game status changes to canceled', function () {
         $game = Game::factory()->create(['owner_id' => $this->owner->id, 'status' => 'scheduled']);
         $player = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $game->update(['status' => 'canceled']);
@@ -98,11 +93,10 @@ describe('Participant observer', function () {
     it('logs player_joined when participant status changes to approved', function () {
         $game = Game::factory()->create(['owner_id' => $this->owner->id]);
         $player = User::factory()->create();
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
             'status' => ParticipantStatus::Pending->value,
         ]);
 
@@ -128,12 +122,10 @@ describe('Participant observer', function () {
         // Clear logs from game creation
         ActivityLog::query()->delete();
 
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'id' => (string) Str::uuid(),
             'game_id' => $game->id,
             'user_id' => $player->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
 
         $log = ActivityLog::where('user_id', $this->owner->id)

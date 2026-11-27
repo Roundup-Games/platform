@@ -1,7 +1,5 @@
 <?php
 
-use App\Enums\ParticipantRole;
-use App\Enums\ParticipantStatus;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\GameParticipant;
@@ -137,11 +135,9 @@ describe('Protected game visibility', function () {
 
         // is visible to a participant
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $this->actingAs($participant);
         expect(Gate::allows('view', $game))->toBeTrue();
@@ -169,11 +165,9 @@ describe('Private game visibility', function () {
 
         // is visible to a participant
         $participant = User::factory()->create();
-        GameParticipant::create([
+        GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $participant->id,
-            'role' => ParticipantRole::Player->value,
-            'status' => ParticipantStatus::Approved->value,
         ]);
         $this->actingAs($participant);
         expect(Gate::allows('view', $game))->toBeTrue();

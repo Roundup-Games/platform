@@ -172,7 +172,7 @@ describe('Application approval join_source attribution', function () {
         ['owner' => $owner, 'game' => $game] = $this->createGameWithOwner(['visibility' => 'protected']);
         $applicant = User::factory()->create(['profile_complete' => true]);
 
-        $participant = GameParticipant::create([
+        $participant = GameParticipant::factory()->create([
             'game_id' => $game->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,
@@ -203,7 +203,7 @@ describe('Application approval join_source attribution', function () {
         ['owner' => $owner, 'campaign' => $campaign] = $this->createCampaignWithOwner(['visibility' => 'protected']);
         $applicant = User::factory()->create(['profile_complete' => true]);
 
-        $participant = CampaignParticipant::create([
+        $participant = CampaignParticipant::factory()->create([
             'campaign_id' => $campaign->id,
             'user_id' => $applicant->id,
             'role' => ParticipantRole::Applicant->value,
