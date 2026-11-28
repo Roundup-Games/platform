@@ -14,8 +14,17 @@ use Escalated\Laravel\Events\TicketResolved;
 use Escalated\Laravel\Models\Department;
 use Escalated\Laravel\Models\Ticket;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+/**
+ * Nightly group (M077/S04) through PHPUnit's own attribute. tests/Pest.php
+ * lists this file in uses()->group('nightly')->in(…), but that file-level
+ * binding does not reach a traditional PHPUnit-style class — without this
+ * attribute these cases ran on every default CI/pre-push path (M085/S04).
+ * The guards in tests/Arch/ArchitectureTest.php pin both.
+ */
+#[Group('nightly')]
 class GameSystemRequestServiceBggSyncTest extends TestCase
 {
     use DatabaseTransactions;

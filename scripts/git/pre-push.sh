@@ -185,7 +185,7 @@ suite_log="$(mktemp "${TMPDIR:-/tmp}/prepush-suite.XXXXXX")"
 # only when its app-side paths changed (same fail-safe). Both extra phases
 # append to the same suite log; any red phase blocks the push.
 suite_green=1
-if APP_DEBUG=true vendor/bin/pest --ci --parallel --compact --exclude-group=ddl-serial,nightly \
+if APP_DEBUG=true vendor/bin/pest --ci --parallel --compact --exclude-group=ddl-serial --exclude-group=nightly \
     > "$suite_log" 2>&1 < /dev/null; then
     :
 else

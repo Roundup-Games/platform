@@ -1,5 +1,6 @@
 <?php
 
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Finder\Finder;
 
 /**
@@ -242,6 +243,82 @@ it('the nightly test group, its CI trigger paths and its pre-push trigger paths 
 });
 
 /**
+ * The lockstep above pins WHICH files the two deferred groups cover. These
+ * two pin whether the default path — the --parallel run CI and pre-push make
+ * on every push — actually skips them. Until M085/S04 it skipped neither,
+ * silently, for two independent reasons:
+ *
+ *  - Flag form. Under --parallel a comma list in ONE --exclude-group flag
+ *    excludes nothing (--exclude-group=ddl-serial,nightly ran the whole
+ *    suite), although the serial runner accepts it. Only the flag repeated
+ *    once per group works.
+ *  - Reachability. The file-level uses()->group()->in() binding in Pest.php
+ *    covers files that register Pest tests as they load. It never reaches a
+ *    traditional PHPUnit-style class: that needs PHPUnit's own
+ *    #[Group('nightly')] (19 GameSystemRequestServiceBggSyncTest cases ran
+ *    on every default-path run).
+ *
+ * Both are read off the real files, like the lockstep.
+ */
+it('the default test path excludes ddl-serial and nightly with one flag per group, in CI and in pre-push', function () {
+    $violations = [];
+
+    foreach (['.github/workflows/ci.yml', 'scripts/git/pre-push.sh'] as $path) {
+        $source = (string) file_get_contents(dirname(__DIR__, 2).'/'.$path);
+        $defaultPathRuns = 0;
+
+        foreach (nonCommentCommands($source) as $line => $command) {
+            $excluded = excludeGroupValues($command);
+
+            foreach ($excluded as $value) {
+                if (str_contains($value, ',')) {
+                    $violations[] = "{$path}:{$line}: --exclude-group={$value} names several groups — under --parallel a comma list excludes nothing. Pass --exclude-group once per group.";
+                }
+            }
+
+            if (! isDefaultPathTestRun($command)) {
+                continue;
+            }
+
+            $defaultPathRuns++;
+
+            foreach (['ddl-serial', 'nightly'] as $group) {
+                if (! in_array($group, $excluded, true)) {
+                    $violations[] = "{$path}:{$line}: the default-path --parallel run does not exclude '{$group}' (excluded: ".($excluded === [] ? 'nothing' : implode(', ', $excluded)).').';
+                }
+            }
+        }
+
+        // Negative-result control: a reader that no longer recognises the
+        // default path would otherwise pass on an empty set.
+        if ($defaultPathRuns === 0) {
+            $violations[] = "{$path}: no default-path --parallel test run found — the reader no longer recognises the command.";
+        }
+    }
+
+    expect($violations)->toBe([], 'The default test path must leave out the ddl-serial and nightly groups, one --exclude-group flag each.'
+        .($violations === [] ? '' : "\n".implode("\n", $violations)));
+});
+
+it('every nightly-bound file is reachable through the nightly group', function () {
+    $unreachable = [];
+
+    foreach (nightlyBoundFiles() as $path) {
+        $source = (string) file_get_contents(dirname(__DIR__, 2).'/'.$path);
+
+        if (registersPestTestsOnLoad($source) || declaredClassCarriesGroup($source, 'nightly')) {
+            continue;
+        }
+
+        $unreachable[] = $path;
+    }
+
+    expect($unreachable)->toBe([], 'Nightly-bound files that --group=nightly cannot reach: the uses()->group()->in() binding covers only files that register '
+        .'Pest tests as they load; a traditional PHPUnit-style class needs PHPUnit\'s own #[Group(\'nightly\')] on the class.'
+        .($unreachable === [] ? '' : "\n".implode("\n", $unreachable)));
+});
+
+/**
  * The repo-relative paths whose change triggers the deferred test groups —
  * parsed from either lockstep source. ci.yml carries them on one `git diff
  * --name-only BASE..HEAD -- a b c` line; pre-push.sh in a `deferred_paths=(…)`
@@ -291,6 +368,192 @@ function nightlyBoundFiles(): array
     sort($files);
 
     return $files;
+}
+
+/**
+ * The logical commands of a workflow or hook script — comment and blank
+ * lines dropped, backslash continuations joined — keyed by the 1-based line
+ * number each command starts on.
+ *
+ * @return array<int, string>
+ */
+function nonCommentCommands(string $source): array
+{
+    $commands = [];
+    $start = null;
+    $text = '';
+
+    foreach (explode("\n", $source) as $index => $line) {
+        $line = trim($line);
+
+        if ($start === null && ($line === '' || str_starts_with($line, '#'))) {
+            continue;
+        }
+
+        $start ??= $index + 1;
+
+        if (str_ends_with($line, '\\')) {
+            $text .= substr($line, 0, -1).' ';
+
+            continue;
+        }
+
+        $commands[$start] = trim($text.$line);
+        $start = null;
+        $text = '';
+    }
+
+    return $commands;
+}
+
+/**
+ * The group names every --exclude-group flag on a test-runner command
+ * carries, in order — the `=value` and the ` value` spellings both.
+ *
+ * @return array<int, string>
+ */
+function excludeGroupValues(string $command): array
+{
+    preg_match_all('/--exclude-group(?:=|\s+)("[^"\s]+"|\'[^\'\s]+\'|[^\s\'"\\\\;|&<>]+)/', $command, $matches);
+
+    return array_map(fn (string $value): string => trim($value, '"\''), $matches[1]);
+}
+
+/**
+ * Whether a command is the default test path: a test runner distributing
+ * over --parallel workers without being scoped to one --group — the whole
+ * suite, minus whatever it excludes.
+ */
+function isDefaultPathTestRun(string $command): bool
+{
+    return str_contains($command, '--parallel')
+        && (str_contains($command, 'pest ') || str_contains($command, 'artisan test'))
+        && preg_match('/(?<![\w-])--group(?:=|\s)/', $command) !== 1;
+}
+
+/**
+ * Whether the source registers Pest tests as it is loaded: a call to
+ * it(/test(/describe( outside every class-like body — a describe() closure
+ * runs at load time too, so its indented it() calls count through it. A
+ * traditional PHPUnit-style class keeps everything inside its body and
+ * never matches. Tokenizer pass: comments and strings yield no call tokens.
+ */
+function registersPestTestsOnLoad(string $source): bool
+{
+    /** @var array<int, array{0: int, 1: string, 2: int}|string> $tokens */
+    $tokens = token_get_all($source);
+    $count = count($tokens);
+    // One entry per open brace: true while it opens a class-like body.
+    $openBraces = [];
+    $classPending = false;
+
+    for ($i = 0; $i < $count; $i++) {
+        $token = $tokens[$i];
+
+        if (is_array($token) && in_array($token[0], [T_CLASS, T_ENUM, T_INTERFACE, T_TRAIT], true)) {
+            // `Foo::class` is a keyword constant, not a declaration.
+            $before = significantTokenBefore($tokens, $i);
+            $classPending = ! (is_array($before) && $before[0] === T_DOUBLE_COLON);
+
+            continue;
+        }
+
+        if ($token === '{' || (is_array($token) && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+            $openBraces[] = $classPending;
+            $classPending = false;
+
+            continue;
+        }
+
+        if ($token === '}') {
+            array_pop($openBraces);
+
+            continue;
+        }
+
+        $callee = null;
+
+        if (is_array($token) && in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)) {
+            // By its last segment, so `it`, `\it` and `Pest\it` all count.
+            $callee = strtolower(substr((string) strrchr('\\'.$token[1], '\\'), 1));
+        }
+
+        if (in_array(true, $openBraces, true) || $callee === null || ! in_array($callee, ['it', 'test', 'describe'], true)) {
+            continue;
+        }
+
+        // Called as a plain function: the next significant token is "(", and
+        // it is no member ($x->it()), static (X::it()) or declaration form.
+        $before = significantTokenBefore($tokens, $i);
+        $isPlainCall = significantTokenAfter($tokens, $i) === '('
+            && ! (is_array($before) && in_array($before[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_FN, T_NEW], true));
+
+        if ($isPlainCall) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * The nearest token before $index that is neither whitespace nor a comment:
+ * a tokenizer array token, a single-character string, or null.
+ *
+ * @param  array<int, array{0: int, 1: string, 2: int}|string>  $tokens
+ * @return array{0: int, 1: string, 2: int}|string|null
+ */
+function significantTokenBefore(array $tokens, int $index): array|string|null
+{
+    for ($i = $index - 1; $i >= 0; $i--) {
+        if (! is_array($tokens[$i]) || ! in_array($tokens[$i][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+            return $tokens[$i];
+        }
+    }
+
+    return null;
+}
+
+/**
+ * The nearest token after $index that is neither whitespace nor a comment.
+ *
+ * @param  array<int, array{0: int, 1: string, 2: int}|string>  $tokens
+ * @return array{0: int, 1: string, 2: int}|string|null
+ */
+function significantTokenAfter(array $tokens, int $index): array|string|null
+{
+    $count = count($tokens);
+
+    for ($i = $index + 1; $i < $count; $i++) {
+        if (! is_array($tokens[$i]) || ! in_array($tokens[$i][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+            return $tokens[$i];
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Whether the first class-like declaration in the source carries PHPUnit's
+ * #[Group('<group>')] attribute — read through reflection, the way PHPUnit
+ * itself reads it, so the imported and the fully-qualified spelling both
+ * count and a look-alike in a comment does not.
+ */
+function declaredClassCarriesGroup(string $source, string $group): bool
+{
+    $className = primaryDeclaredClassName($source);
+
+    if ($className === null || ! class_exists($className)) {
+        return false;
+    }
+
+    foreach ((new ReflectionClass($className))->getAttributes(Group::class) as $attribute) {
+        if (in_array($group, $attribute->getArguments(), true)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**

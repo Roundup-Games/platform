@@ -295,7 +295,7 @@ jobs:
         # Filament UAT walkthroughs — bound in tests/Pest.php) is also
         # excluded here; it runs path-triggered below and nightly via
         # .github/workflows/nightly.yml.
-        run: vendor/bin/pest --ci --parallel --exclude-group=ddl-serial,nightly
+        run: vendor/bin/pest --ci --parallel --exclude-group=ddl-serial --exclude-group=nightly
 
       - name: Run tests (serial DDL tail)
         # tests/Feature/Migrations only — see the parallel step's note.
