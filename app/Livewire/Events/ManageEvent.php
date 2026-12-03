@@ -5,9 +5,11 @@ namespace App\Livewire\Events;
 use App\Enums\CalendarSyncOperation;
 use App\Enums\ContentLanguage;
 use App\Enums\EventType;
+use App\Livewire\Concerns\BindsEventPlace;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\User;
+use App\Rules\PhoneNumberRule;
 use App\Services\Calendar\CalendarSyncDispatcher;
 use App\Services\EventDelegationService;
 use App\Services\EventLifecycleService;
@@ -18,6 +20,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -27,6 +30,7 @@ use Livewire\Component;
 #[Layout('layouts.app')]
 class ManageEvent extends Component
 {
+    use BindsEventPlace;
     use BuildsTranslatableFormFields;
 
     public Event $event;
@@ -124,7 +128,7 @@ class ManageEvent extends Component
             'registration_opens_at' => 'nullable|date',
             'registration_closes_at' => 'nullable|date|after:registration_opens_at',
             'contact_email' => 'nullable|email',
-            'contact_phone' => 'nullable|string|max:30',
+            'contact_phone' => ['nullable', 'string', new PhoneNumberRule],
             'is_public' => 'boolean',
             'is_featured' => 'boolean',
             'language' => 'required|in:'.implode(',', ContentLanguage::values()),
@@ -132,6 +136,8 @@ class ManageEvent extends Component
 
         return array_merge(
             $baseRules,
+            // The picker's fields; their content is judged again at save by resolvePlace().
+            $this->placeRules(),
             $this->translatableValidationRules(
                 ['name' => 'required|string|max:255', 'short_description' => 'nullable|string|max:500', 'description' => 'nullable|string'],
                 $this->language,
@@ -162,6 +168,8 @@ class ManageEvent extends Component
         $this->city = $e->city ?? '';
         $this->country = $e->country ?? '';
         $this->postal_code = $e->postal_code ?? '';
+        $this->location_id = $e->location_id;
+        $this->normalizeStoredPlace();
         $this->max_participants = $e->max_participants;
         $this->individual_registration_fee = self::centsToEur($e->individual_registration_fee);
         $this->early_bird_discount = self::centsToEur($e->early_bird_discount);
@@ -380,6 +388,15 @@ class ManageEvent extends Component
 
     // ── Save ──────────────────────────────────────────
 
+    /**
+     * A place the organizer chose that can no longer be resolved fails the
+     * save: back to the venue tab, where the picker and its message sit.
+     */
+    protected function showPlacePicker(): void
+    {
+        $this->activeTab = 'venue';
+    }
+
     public function save(): void
     {
         $this->authorize('update', $this->event);
@@ -435,6 +452,8 @@ class ManageEvent extends Component
         // ternaries mean "cleared by the form", so the nulls MUST survive
         // to the write — a null-dropping array_filter turned every clear
         // (deadline, venue, contact, discount) into a silent no-op.
+        // The venue text and location_id are not here: they are written from
+        // the chosen place below.
         $updateData = [
             'name' => $translatable['name'],
             'short_description' => $translatable['short_description'],
@@ -444,11 +463,6 @@ class ManageEvent extends Component
             'language' => $this->language,
             'start_date' => $this->start_date,
             'end_date' => $this->end_date,
-            'venue_name' => $this->venue_name !== '' ? $this->venue_name : null,
-            'venue_address' => $this->venue_address !== '' ? $this->venue_address : null,
-            'city' => $this->city !== '' ? $this->city : null,
-            'country' => $this->country !== '' ? $this->country : null,
-            'postal_code' => $this->postal_code !== '' ? $this->postal_code : null,
             'max_participants' => $this->max_participants,
             'individual_registration_fee' => $this->eurToCents($this->individual_registration_fee) ?? 0,
             'early_bird_discount' => $this->eurToCents($this->early_bird_discount),
@@ -473,7 +487,20 @@ class ManageEvent extends Component
             unset($updateData['status']);
         }
 
-        $this->event->update($updateData);
+        // The chosen place is resolved here and only here, in the event's
+        // transaction: a place that does not exist yet becomes a row when
+        // the edit is saved, and only then (M086/S06-T03). The free-text venue
+        // columns follow the place; with no place they are the organizer's
+        // own text, and location_id is cleared — it writes intentionally.
+        DB::transaction(function () use ($updateData): void {
+            $place = $this->resolvePlace();
+
+            $this->event->update([
+                ...$updateData,
+                ...$this->venueColumnsForSave($place),
+                'location_id' => $place?->getKey(),
+            ]);
+        });
 
         if ($cancellingViaForm) {
             app(EventLifecycleService::class)->cancel($this->event);

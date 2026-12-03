@@ -16,11 +16,11 @@ use Illuminate\Support\Facades\DB;
  * A search returns, in one list:
  *  - every verified place;
  *  - a suggested place — unverified, entered by a host — once at least two
- *    distinct owners have used it for a game or a campaign: the owners of
- *    every game and every campaign that references the row are counted
- *    together;
- *  - the searching host's own suggested places: the rows their games or
- *    campaigns use.
+ *    distinct owners have used it for a game, a campaign or an organizer
+ *    event (R122): the owners of every game and every campaign and the
+ *    organizer of every event that references the row are counted together;
+ *  - the searching host's own suggested places: the rows their games,
+ *    campaigns or events use.
  *
  * A suggested place nobody uses, or that only one other host uses, stays
  * invisible. A merged tombstone never appears, whatever its verification
@@ -179,14 +179,17 @@ class VenueSearchService
             .' or (select count(distinct venue_owners.owner_id) from ('
             .'select owner_id from games where games.location_id = locations.id'
             .' union select owner_id from campaigns where campaigns.location_id = locations.id'
+            .' union select organizer_id from events where events.location_id = locations.id'
             .') as venue_owners) >= 2';
 
         $bindings = [];
 
         if ($host !== null) {
+            $hostId = to_string_id($host->getKey());
             $sql .= ' or exists (select 1 from games where games.location_id = locations.id and games.owner_id = ?)'
-                .' or exists (select 1 from campaigns where campaigns.location_id = locations.id and campaigns.owner_id = ?)';
-            $bindings = [to_string_id($host->getKey()), to_string_id($host->getKey())];
+                .' or exists (select 1 from campaigns where campaigns.location_id = locations.id and campaigns.owner_id = ?)'
+                .' or exists (select 1 from events where events.location_id = locations.id and events.organizer_id = ?)';
+            $bindings = [$hostId, $hostId, $hostId];
         }
 
         return [$sql.')', $bindings];

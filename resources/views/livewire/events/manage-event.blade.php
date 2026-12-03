@@ -220,38 +220,63 @@
             {{-- Venue Tab --}}
             @if($activeTab === 'venue')
                 <div class="space-y-4">
-                    <div>
-                        <label for="event-venue-name" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_venue_name') }}</label>
-                        <input type="text" id="event-venue-name" wire:model="venue_name"
-                               class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
-                        @error('venue_name') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label for="event-address" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_address') }}</label>
-                        <textarea id="event-address" wire:model="venue_address" rows="2"
-                                  class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs"></textarea>
-                        @error('venue_address') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div>
-                            <label for="event-city" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_city') }}</label>
-                            <input type="text" id="event-city" wire:model="city"
-                                   class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
-                            @error('city') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                    {{-- Place picker (M086/S06-T03): a stored venue, or a place that is created when
+                         the edit saves. Its choice arrives as the place-selected / location-removed
+                         events the component listens to; nothing in `locations` exists before the save. --}}
+                    <livewire:components.venue-picker :location-id="$location_id" :show-instructions="false" />
+
+                    {{-- A place the organizer chose that can no longer be resolved when the edit saves:
+                         the picker has been reset, the organizer chooses again here. --}}
+                    @error('location_id')
+                        <p class="mt-2 text-sm text-error" role="alert">{{ $message }}</p>
+                    @enderror
+
+                    @php $placeChosen = $this->placeChosen(); @endphp
+
+                    @if($placeChosen)
+                        <p class="text-sm text-on-surface-variant" role="status">{{ __('events.content_venue_follows_place') }}</p>
+                    @endif
+
+                    {{-- Free text, the display fallback when no place is chosen. With a place chosen the
+                         inputs show what the save writes and are read-only. --}}
+                    <details{{ $placeChosen ? '' : ' open' }} class="group">
+                        <summary class="cursor-pointer text-sm font-medium text-on-surface select-none">{{ __('events.action_enter_details_manually') }}</summary>
+
+                        <div class="mt-4 space-y-4">
+                            <div>
+                                <label for="event-venue-name" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_venue_name') }}</label>
+                                <input type="text" id="event-venue-name" wire:model="venue_name" {{ $placeChosen ? 'readonly' : '' }}
+                                       class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface read-only:text-on-surface-variant read-only:cursor-default focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                                @error('venue_name') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label for="event-address" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_address') }}</label>
+                                <textarea id="event-address" wire:model="venue_address" rows="2" {{ $placeChosen ? 'readonly' : '' }}
+                                          class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface read-only:text-on-surface-variant read-only:cursor-default focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs"></textarea>
+                                @error('venue_address') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label for="event-city" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_city') }}</label>
+                                    <input type="text" id="event-city" wire:model="city" {{ $placeChosen ? 'readonly' : '' }}
+                                           class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface read-only:text-on-surface-variant read-only:cursor-default focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                                    @error('city') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                                </div>
+                                <div>
+                                    <label for="event-country" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_country') }}</label>
+                                    <input type="text" id="event-country" wire:model="country" maxlength="3" {{ $placeChosen ? 'readonly' : '' }}
+                                           class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface read-only:text-on-surface-variant read-only:cursor-default focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                                    @error('country') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                                </div>
+                                <div>
+                                    <label for="event-postal-code" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_postal_code') }}</label>
+                                    <input type="text" id="event-postal-code" wire:model="postal_code" {{ $placeChosen ? 'readonly' : '' }}
+                                           class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface read-only:text-on-surface-variant read-only:cursor-default focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                                    @error('postal_code') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <label for="event-country" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_country') }}</label>
-                            <input type="text" id="event-country" wire:model="country" maxlength="3"
-                                   class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
-                            @error('country') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
-                        </div>
-                        <div>
-                            <label for="event-postal-code" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('location.field_postal_code') }}</label>
-                            <input type="text" id="event-postal-code" wire:model="postal_code"
-                                   class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
-                            @error('postal_code') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
-                        </div>
-                    </div>
+                    </details>
                 </div>
             @endif
 
@@ -476,8 +501,9 @@
                         </div>
                         <div>
                             <label for="event-contact-phone" class="block text-sm font-medium text-on-surface-variant mb-1">{{ __('common.field_contact_phone') }}</label>
-                            <input type="text" id="event-contact-phone" wire:model="contact_phone"
-                                   class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                            <input type="tel" id="event-contact-phone" wire:model="contact_phone" autocomplete="tel" placeholder="{{ \App\Support\PhoneNumber::example('DE') }}"
+                                   class="w-full bg-surface-container-high border border-transparent rounded-md text-on-surface placeholder:text-outline focus:border-secondary/20 focus:ring-2 focus:ring-secondary/20 shadow-xs" />
+                            @error('contact_phone') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
                         </div>
                     </div>
                     <div class="flex items-center gap-6 pt-2">

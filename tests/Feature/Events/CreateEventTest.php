@@ -2,12 +2,19 @@
 
 use App\Enums\EventStatus;
 use App\Enums\EventType;
+use App\Livewire\Components\VenuePicker;
 use App\Livewire\Events\CreateEvent;
 use App\Livewire\Events\EventAnnouncements;
 use App\Livewire\Events\ManageEvent;
 use App\Models\Event;
 use App\Models\EventAnnouncement;
+use App\Models\Location;
 use App\Models\User;
+use App\Services\VenueIntakeService;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
+use Livewire\Features\SupportTesting\Testable;
+use RuntimeException;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
@@ -623,5 +630,318 @@ describe('EventAnnouncements', function () {
         $announcements = $component->instance()->announcements;
 
         expect($announcements->first()->title)->toBe('Pinned');
+    });
+});
+
+// ── CreateEvent — place chosen in the picker (M086/S06-T03) ───
+//
+// The venue step embeds the events VenuePicker: a stored venue, or a place
+// that does not exist yet. The place is created only when the event is saved,
+// through VenueIntakeService, and the free-text venue columns follow it; with
+// no place the typed text is saved as before and location_id stays null.
+// One Http::fake callback per test: callbacks stack (KNOWLEDGE L417).
+
+/**
+ * The café candidate as the intake stores it: node 240109034, Torstraße 2, Berlin.
+ *
+ * @return array<string, mixed>
+ */
+function createEventCafeCandidate(): array
+{
+    return [
+        'osm_type' => 'node',
+        'osm_id' => 240109034,
+        'osm_class' => 'amenity',
+        'wikidata_id' => 'Q7654321',
+        'name' => 'Spielcafé Mitte',
+        'display_name' => 'Spielcafé Mitte, Torstraße 2, Mitte, Berlin, Deutschland',
+        'latitude' => 52.5288,
+        'longitude' => 13.3994,
+        'address' => [
+            'road' => 'Torstraße',
+            'house_number' => '2',
+            'postcode' => '10119',
+            'city' => 'Berlin',
+            'country_code' => 'DEU',
+        ],
+        'addresstype' => 'amenity',
+        'country_code' => 'DEU',
+        'place_id' => '258812411',
+    ];
+}
+
+/**
+ * The Nominatim /reverse body for Berlin, relation 62422 — the hub a Berlin
+ * place is linked to on creation.
+ *
+ * @return array<string, mixed>
+ */
+function createEventBerlinReverse(): array
+{
+    return [
+        'osm_type' => 'relation',
+        'osm_id' => 62422,
+        'lat' => '52.5173885',
+        'lon' => '13.3951309',
+        'name' => 'Berlin',
+        'display_name' => 'Berlin, Deutschland',
+        'address' => ['city' => 'Berlin', 'country_code' => 'de'],
+        'addresstype' => 'city',
+        'category' => 'boundary',
+        'type' => 'administrative',
+        'extratags' => ['wikidata' => 'Q64'],
+    ];
+}
+
+/**
+ * Answer the hub link's /reverse lookup of a created Berlin place, and refuse
+ * any other request. Call serializeCityRegistryWrites() alongside: the link
+ * creates one registry row with a fixed slug and OSM id.
+ */
+function createEventFakeHubLookup(): void
+{
+    // No return type: Http::response() answers with a promise.
+    Http::fake(function (HttpRequest $request) {
+        if (str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/reverse')) {
+            return Http::response(createEventBerlinReverse(), 200);
+        }
+
+        throw new RuntimeException('Unexpected request while saving: '.$request->method().' '.$request->uri());
+    });
+}
+
+/**
+ * Fail the test on any request at all.
+ */
+function createEventFakeNothing(): void
+{
+    Http::fake(function (HttpRequest $request) {
+        throw new RuntimeException('The save must stay offline (still requested: '.$request->method().' '.$request->uri().')');
+    });
+}
+
+/**
+ * A valid event form on its last step for an organizer; the place is added
+ * by the test, as the picker hands it over.
+ */
+function createEventForm(User $organizer, string $name = 'Placed Event'): Testable
+{
+    return Livewire\Livewire::actingAs($organizer)
+        ->test(CreateEvent::class)
+        ->set('name', $name)
+        ->set('start_date', now()->addDays(14)->format('Y-m-d'))
+        ->set('end_date', now()->addDays(16)->format('Y-m-d'))
+        ->set('step', 4);
+}
+
+/**
+ * Whether the rendered venue step shows the input or textarea with the given
+ * id as read-only, read off the tag itself.
+ */
+function createEventFieldIsReadOnly(string $html, string $id): bool
+{
+    return (bool) preg_match('/<(?:input|textarea)\b[^>]*\bid="'.preg_quote($id, '/').'"[^>]*\breadonly/', $html);
+}
+
+describe('CreateEvent — place chosen in the picker', function () {
+    it('carries the picker choice, filling the venue text from a stored venue, and clears it on removal', function () {
+        $organizer = eventTestOrganizer();
+        $venue = Location::factory()->create([
+            'name' => 'Board Cafe',
+            'address' => 'Torstraße 1',
+            'city' => 'Berlin',
+            'postal_code' => '10119',
+            'country' => 'DEU',
+        ]);
+
+        Livewire\Livewire::actingAs($organizer)->test(CreateEvent::class)
+            ->set('step', 2)
+            ->set('venue_name', 'Typed Hall')
+            ->set('city', 'Austin')
+            // A stored venue: its row id, no key, and the inputs show its details.
+            ->dispatch('place-selected', candidateKey: null, label: 'Board Cafe', isVenue: true, locationId: $venue->id, address: null)
+            ->assertSet('location_id', $venue->id)
+            ->assertSet('pending_place_key', null)
+            ->assertSet('venue_name', 'Board Cafe')
+            ->assertSet('venue_address', 'Torstraße 1')
+            ->assertSet('city', 'Berlin')
+            ->assertSet('postal_code', '10119')
+            ->assertSet('country', 'DEU')
+            // A place that does not exist yet: the key and the typed fallbacks.
+            ->dispatch('place-selected', candidateKey: 'venue-candidate:'.str_repeat('a', 32), label: 'My Spot', isVenue: false, locationId: null, address: '12 Side St, Berlin')
+            ->assertSet('location_id', null)
+            ->assertSet('pending_place_key', 'venue-candidate:'.str_repeat('a', 32))
+            ->assertSet('pending_place_name', 'My Spot')
+            ->assertSet('pending_place_address', '12 Side St, Berlin')
+            ->assertSet('venue_name', 'My Spot')
+            ->assertSet('venue_address', '12 Side St, Berlin')
+            ->assertSet('city', '')
+            ->dispatch('location-removed')
+            ->assertSet('location_id', null)
+            ->assertSet('pending_place_key', null)
+            ->assertSet('pending_place_name', null);
+    });
+
+    it('shows the venue inputs editable by default and read-only once a place is chosen', function () {
+        $organizer = eventTestOrganizer();
+
+        $component = Livewire\Livewire::actingAs($organizer)->test(CreateEvent::class)->set('step', 2);
+
+        $html = $component->html();
+
+        expect(createEventFieldIsReadOnly($html, 'event-venue-name'))->toBeFalse()
+            ->and(createEventFieldIsReadOnly($html, 'event-address'))->toBeFalse();
+        $component
+            ->assertSeeHtml('<details open class="group">')
+            ->assertSee(__('events.action_enter_details_manually'))
+            ->assertDontSee(__('events.content_venue_follows_place'));
+
+        $venue = Location::factory()->create(['name' => 'Board Cafe', 'city' => 'Berlin']);
+
+        $html = $component
+            ->dispatch('place-selected', candidateKey: null, label: 'Board Cafe', isVenue: true, locationId: $venue->id, address: null)
+            ->assertSee(__('events.content_venue_follows_place'))
+            ->assertSeeHtml('<details class="group">')
+            ->assertDontSeeHtml('<details open class="group">')
+            ->html();
+
+        foreach (['event-venue-name', 'event-address', 'event-city', 'event-country', 'event-postal-code'] as $id) {
+            expect(createEventFieldIsReadOnly($html, $id))->toBeTrue();
+        }
+    });
+
+    it('stores a chosen stored venue and derives the venue text from it', function () {
+        createEventFakeNothing();
+        $organizer = eventTestOrganizer();
+        $venue = Location::factory()->create([
+            'name' => 'Board Cafe',
+            'address' => 'Torstraße 1',
+            'city' => 'Berlin',
+            'postal_code' => '10119',
+            'country' => 'DEU',
+        ]);
+
+        createEventForm($organizer)
+            // Text typed before the place was chosen must not win over the place.
+            ->set('venue_name', 'Typed Hall')
+            ->set('city', 'Austin')
+            ->dispatch('place-selected', candidateKey: null, label: 'Board Cafe', isVenue: true, locationId: $venue->id, address: null)
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $event = Event::where('name->en', 'Placed Event')->firstOrFail();
+
+        expect($event->location_id)->toBe($venue->id)
+            ->and($event->venue_name)->toBe('Board Cafe')
+            ->and($event->venue_address)->toBe('Torstraße 1')
+            ->and($event->city)->toBe('Berlin')
+            ->and($event->postal_code)->toBe('10119')
+            ->and($event->country)->toBe('DEU');
+        Http::assertNothingSent();
+    });
+
+    it('creates a new place exactly once at save and points the event at it', function () {
+        serializeCityRegistryWrites();
+        createEventFakeHubLookup();
+        $organizer = eventTestOrganizer();
+        $key = app(VenueIntakeService::class)->storeCandidates([createEventCafeCandidate()], $organizer->getKey());
+        $locations = Location::withoutGlobalScope('unmerged')->count();
+
+        // The key alone is not a place: nothing exists before the save.
+        expect(Location::withoutGlobalScope('unmerged')->where('osm_id', 240109034)->exists())->toBeFalse();
+
+        createEventForm($organizer, 'Cafe Event')
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'Spielcafé Mitte')
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $place = Location::withoutGlobalScope('unmerged')->where('osm_id', 240109034)->firstOrFail();
+        $event = Event::where('name->en', 'Cafe Event')->firstOrFail();
+
+        expect(Location::withoutGlobalScope('unmerged')->count())->toBe($locations + 1)
+            ->and($place->source)->toBe('venue')
+            ->and($place->venueStatus())->toBe(Location::VENUE_STATUS_SUGGESTED)
+            ->and($event->location_id)->toBe($place->getKey())
+            ->and($event->venue_name)->toBe('Spielcafé Mitte')
+            ->and($event->venue_address)->toBe('Torstraße 2')
+            ->and($event->city)->toBe('Berlin')
+            ->and($event->postal_code)->toBe('10119')
+            ->and($event->country)->toBe('DEU');
+
+        // The same key saved again resolves to the same row: created once.
+        createEventForm($organizer, 'Second Cafe Event')
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'Spielcafé Mitte')
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        expect(Location::withoutGlobalScope('unmerged')->where('osm_id', 240109034)->count())->toBe(1)
+            ->and(Location::withoutGlobalScope('unmerged')->count())->toBe($locations + 1)
+            ->and(Event::where('location_id', $place->getKey())->count())->toBe(2)
+            // Only the first save asked the hub.
+            ->and(Http::recorded())->toHaveCount(1);
+    });
+
+    it('saves free text alone with no place', function () {
+        createEventFakeNothing();
+        $organizer = eventTestOrganizer();
+
+        createEventForm($organizer, 'Free Text Event')
+            ->set('venue_name', 'Typed Hall')
+            ->set('venue_address', '12 Side St')
+            ->set('city', 'Austin')
+            ->set('postal_code', '78701')
+            ->set('country', 'USA')
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $event = Event::where('name->en', 'Free Text Event')->firstOrFail();
+
+        expect($event->location_id)->toBeNull()
+            ->and($event->venue_name)->toBe('Typed Hall')
+            ->and($event->venue_address)->toBe('12 Side St')
+            ->and($event->city)->toBe('Austin')
+            ->and($event->postal_code)->toBe('78701')
+            ->and($event->country)->toBe('USA');
+        Http::assertNothingSent();
+    });
+
+    it('fails the save with the choose-again message when the key expired, back on the venue step, and creates nothing', function () {
+        createEventFakeNothing();
+        $organizer = eventTestOrganizer();
+        $key = app(VenueIntakeService::class)->storeCandidates([createEventCafeCandidate()], $organizer->getKey());
+        $events = Event::count();
+        $locations = Location::withoutGlobalScope('unmerged')->count();
+
+        // Candidate lists live thirty minutes.
+        $this->travel(31)->minutes();
+
+        createEventForm($organizer, 'Expired Place Event')
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'Spielcafé Mitte')
+            ->call('create')
+            ->assertHasErrors(['location_id'])
+            ->assertNoRedirect()
+            // The form is stepped: the message is only a message where the
+            // picker sits, so the organizer is sent back to that step.
+            ->assertSet('step', 2)
+            ->assertSee(__('location.error_place_no_longer_available'))
+            ->assertSeeHtml('role="alert"')
+            // The picker is a child of the form: Livewire renders a child as a
+            // stub in a later parent response, so its reset is asserted as the
+            // event addressed to it.
+            ->assertDispatchedTo(VenuePicker::class, 'place-selection-expired')
+            ->assertSet('pending_place_key', null)
+            ->assertSet('pending_place_name', null)
+            ->assertSet('location_id', null);
+
+        expect(Event::count())->toBe($events)
+            ->and(Location::withoutGlobalScope('unmerged')->count())->toBe($locations);
+        Http::assertNothingSent();
     });
 });

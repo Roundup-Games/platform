@@ -480,7 +480,8 @@
                 @endif
 
                 {{-- Contact Card --}}
-                @if($event->contact_email || $event->contact_phone)
+                @php($contactPhone = \App\Support\PhoneNumber::normalize($event->contact_phone))
+                @if($event->contact_email || $contactPhone)
                     <div class="bg-surface-container-low rounded-xl shadow-ambient p-6">
                         <h3 class="font-heading font-bold tracking-tight text-on-surface flex items-center gap-2">
                             <span class="material-symbols-outlined text-lg" aria-hidden="true">mail</span>
@@ -492,8 +493,10 @@
                                     <a href="mailto:{{ $event->contact_email }}" class="text-primary hover:underline">{{ $event->contact_email }}</a>
                                 </p>
                             @endif
-                            @if($event->contact_phone)
-                                <p class="text-on-surface-variant">{{ $event->contact_phone }}</p>
+                            @if($contactPhone)
+                                <p class="text-on-surface-variant">
+                                    <a href="tel:{{ $contactPhone }}" class="text-primary hover:underline">{{ $event->contactPhoneFormatted(app()->getLocale()) }}</a>
+                                </p>
                             @endif
                         </div>
                     </div>

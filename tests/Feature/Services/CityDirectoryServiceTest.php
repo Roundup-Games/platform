@@ -5,6 +5,8 @@ namespace Tests\Feature\Services;
 use App\Enums\EventStatus;
 use App\Enums\GameStatus;
 use App\Enums\VenueType;
+use App\Livewire\Events\CreateEvent;
+use App\Livewire\Events\ManageEvent;
 use App\Models\Campaign;
 use App\Models\City;
 use App\Models\Event;
@@ -14,6 +16,7 @@ use App\Models\User;
 use App\Services\CityDirectoryService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 
 // CityDirectoryService (M062 T01): slug resolution, cluster disambiguation,
 // activity counting, and the OR-based qualification guard behind city hubs.
@@ -285,6 +288,33 @@ describe('upcoming activity counts', function () {
         $summary = app(CityDirectoryService::class)->resolveCity('berlin');
 
         expect($summary->upcomingEventsCount)->toBe(1);
+    });
+
+    it('counts an upcoming event an organizer placed at a cluster venue through the event form', function () {
+        // The organizer form is what writes events.location_id since M086/S06-T03;
+        // a hub counts an event by that column and nothing else.
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
+        $organizer = eventTestOrganizer();
+
+        Livewire::actingAs($organizer)->test(CreateEvent::class)
+            ->set('name', 'Berlin Board Day')
+            ->dispatch('place-selected', candidateKey: null, label: $berlin->name, isVenue: true, locationId: $berlin->id, address: null)
+            ->set('step', 4)
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $event = Event::where('name->en', 'Berlin Board Day')->firstOrFail();
+
+        // The form creates a draft, which a hub does not count.
+        expect($event->location_id)->toBe($berlin->id)
+            ->and(app(CityDirectoryService::class)->resolveCity('berlin')->upcomingEventsCount)->toBe(0);
+
+        // Published, it does. (The per-city summary is cached; read it cold.)
+        Livewire::actingAs($organizer)->test(ManageEvent::class, ['slug' => $event->slug])->call('publishEvent');
+        Cache::flush();
+
+        expect(app(CityDirectoryService::class)->resolveCity('berlin')->upcomingEventsCount)->toBe(1);
     });
 });
 

@@ -83,7 +83,7 @@
     </div>
 </section>
 
-{{-- Language & Location --}}
+{{-- Language & Area --}}
 <section class="bg-surface-container-lowest rounded-xl shadow-ambient p-6">
     <h2 class="text-lg font-heading font-semibold tracking-tight text-on-surface mb-4 flex items-center gap-2">
         <span class="material-symbols-outlined text-lg text-on-surface-variant" aria-hidden="true">language</span>

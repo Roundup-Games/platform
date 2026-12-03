@@ -81,6 +81,7 @@ return [
     'error_cannot_cancel_event_from_status_from' => 'Event kann nicht aus dem Status ":from" abgesagt werden.',
     'error_cannot_change_event_status_from_from_to_to' => 'Event-Status kann nicht von ":from" zu ":to" geändert werden.',
     'error_cannot_close_registration_from_status_from' => 'Anmeldung kann nicht aus dem Status ":from" geschlossen werden.',
+    'error_enter_a_valid_phone_number' => 'Gib eine gültige Telefonnummer ein, z.B. +49 151 23456789.',
     'error_event_not_found' => 'Event nicht gefunden.',
     'error_cannot_open_registration_from_status_from' => 'Anmeldung kann nicht aus dem Status ":from" geöffnet werden.',
     'error_cannot_publish_event_from_status_from' => 'Event kann nicht aus dem Status ":from" veröffentlicht werden.',
@@ -117,9 +118,8 @@ return [
     'content_announcement' => 'Ankündigung',
     'placeholder_0_free' => '0 (kostenlos)',
     'placeholder_organizer_email' => 'organizer@example.com',
-    'placeholder_contact_phone' => '+49 30 1234567',
     'placeholder_event_name' => 'z.B. Samstäglicher Spieltag',
-    'placeholder_venue_name' => 'z.B. Roundup Arena',
+    'placeholder_venue_name' => 'z.B. Brettspielcafé Mitte',
     'placeholder_postal_code' => 'z.B. 10115',
     // Co-Organisator-Delegation (M063/S04)
     'action_add_co_organizer' => 'Co-Organisator hinzufügen',
@@ -175,6 +175,9 @@ return [
     'content_this_get_together_was_cancelled' => 'Dieses Event wurde abgesagt',
     'content_your_spot_is_reserved_payment_pending' => 'Dein Platz ist reserviert — Zahlung ausstehend',
     'content_you_re_registered' => 'Du bist angemeldet ✓',
+    // Platz-Picker im Schritt Veranstaltungsort (M086/S06-T03)
+    'action_enter_details_manually' => 'Details manuell eingeben',
+    'content_venue_follows_place' => 'Die Details des Veranstaltungsorts ergeben sich aus dem gewählten Ort. Entferne den Ort, um sie von Hand zu bearbeiten.',
     'aria_filter_by_date' => 'Nach Datum filtern',
     'aria_filter_by_status' => 'Nach Status filtern',
     'aria_filter_by_type' => 'Nach Event-Typ filtern',

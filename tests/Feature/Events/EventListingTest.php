@@ -1,7 +1,9 @@
 <?php
 
+use App\Livewire\Events\CreateEvent;
 use App\Livewire\Events\EventDetail;
 use App\Livewire\Events\EventListing;
+use App\Livewire\Events\ManageEvent;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\EventAnnouncement;
@@ -242,6 +244,33 @@ describe('EventListing city filter', function () {
             ->assertOk()
             ->assertSee('Koeln Qualifier 01')
             ->assertDontSee('Berlin Away Event');
+    });
+
+    it('returns an organizer event placed through the event form at a cluster venue', function () {
+        // An organizer's event gets its location_id only through the place picker
+        // (M086/S06-T03); the filter reads that column and nothing else.
+        $koeln = eventListingCityQualifyingKoeln();
+        $organizer = eventTestOrganizer();
+
+        Livewire\Livewire::actingAs($organizer)->test(CreateEvent::class)
+            ->set('name', 'Koeln Organizer Event')
+            ->dispatch('place-selected', candidateKey: null, label: $koeln->name, isVenue: true, locationId: $koeln->id, address: null)
+            ->set('step', 4)
+            ->call('create')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $event = Event::where('name->en', 'Koeln Organizer Event')->firstOrFail();
+
+        // The form creates a draft; the listing shows what the organizer publishes.
+        Livewire\Livewire::actingAs($organizer)->test(ManageEvent::class, ['slug' => $event->slug])
+            ->call('publishEvent');
+
+        expect($event->refresh()->location_id)->toBe($koeln->id);
+
+        get(route('events.index', 'de').'?city=koeln')
+            ->assertOk()
+            ->assertSee('Koeln Organizer Event');
     });
 
     it('folds the canonical to the city hub under ?city=', function () {

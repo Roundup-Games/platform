@@ -7,6 +7,7 @@ use App\Enums\EventType;
 use App\Models\Concerns\HasEntitySeo;
 use App\Models\Concerns\HasPlatformUuid;
 use App\Services\ShortLinkService;
+use App\Support\PhoneNumber;
 use App\Traits\StringMorphMediaKey;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -156,6 +157,30 @@ class Event extends Model implements HasMedia
                 }
 
                 return ['metadata' => $metadata === [] ? null : $this->asJson($metadata)];
+            },
+        );
+    }
+
+    /**
+     * Contact phone, stored in E.164 (+49301234567, D364).
+     *
+     * Assignment normalizes through App\Support\PhoneNumber: the national,
+     * +49, 0049 and (0) forms of one number all land as the same stored
+     * value. Input that does not normalize is kept as given, so a form's
+     * validation rule (App\Rules\PhoneNumberRule) reports it instead of the
+     * write silently dropping it; blank input maps to null.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function contactPhone(): Attribute
+    {
+        return Attribute::make(
+            set: function (?string $value): ?string {
+                if ($value === null || trim($value) === '') {
+                    return null;
+                }
+
+                return PhoneNumber::normalize($value) ?? $value;
             },
         );
     }
@@ -486,6 +511,17 @@ class Event extends Model implements HasMedia
     public function canHostTables(): bool
     {
         return in_array($this->status, [EventStatus::Published, EventStatus::RegistrationOpen], true);
+    }
+
+    /**
+     * The contact phone as a viewer reads it (D356): national form for a
+     * German number (030 1234567), international for every other country
+     * (+43 1 234567). Null when the stored value is not a number — a view
+     * then shows no phone line rather than a raw string.
+     */
+    public function contactPhoneFormatted(?string $locale = null): ?string
+    {
+        return PhoneNumber::format($this->contact_phone, $locale);
     }
 
     // ── SEO ────────────────────────────────────────────

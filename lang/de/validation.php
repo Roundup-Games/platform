@@ -133,6 +133,7 @@ return [
         'symbols' => 'Das Feld :attribute muss mindestens ein Sonderzeichen enthalten.',
         'uncompromised' => 'Das angegebene :attribute ist in einem Datenleck aufgetaucht. Bitte wähle ein anderes :attribute.',
     ],
+    'phone' => 'Das Feld :attribute muss eine gültige Telefonnummer sein.',
     'present' => 'Das Feld :attribute muss vorhanden sein.',
     'present_if' => 'Das Feld :attribute muss vorhanden sein, wenn :other :value ist.',
     'present_unless' => 'Das Feld :attribute muss vorhanden sein, außer :other ist :value.',

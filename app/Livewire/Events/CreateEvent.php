@@ -4,10 +4,13 @@ namespace App\Livewire\Events;
 
 use App\Enums\ContentLanguage;
 use App\Enums\EventType;
+use App\Livewire\Concerns\BindsEventPlace;
 use App\Models\Event;
+use App\Rules\PhoneNumberRule;
 use App\Traits\BuildsTranslatableFormFields;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -15,6 +18,7 @@ use Livewire\Component;
 #[Layout('layouts.app')]
 class CreateEvent extends Component
 {
+    use BindsEventPlace;
     use BuildsTranslatableFormFields;
 
     public int $step = 1;
@@ -143,33 +147,39 @@ class CreateEvent extends Component
         $registrationOpensAt = wall_time_to_utc($this->registration_opens_at)?->format('Y-m-d H:i:s');
         $registrationClosesAt = wall_time_to_utc($this->registration_closes_at)?->format('Y-m-d H:i:s');
 
-        $event = Event::create(array_filter([
-            'name' => $translatable['name'],
-            'short_description' => $translatable['short_description'],
-            'description' => $translatable['description'],
-            'type' => $this->type,
-            'status' => 'draft',
-            'language' => $this->language,
-            'start_date' => $this->start_date,
-            'end_date' => $this->end_date,
-            'venue_name' => $this->venue_name !== '' ? $this->venue_name : null,
-            'venue_address' => $this->venue_address !== '' ? $this->venue_address : null,
-            'city' => $this->city !== '' ? $this->city : null,
-            'country' => $this->country !== '' ? $this->country : null,
-            'postal_code' => $this->postal_code !== '' ? $this->postal_code : null,
-            'max_participants' => $this->max_participants,
-            'individual_registration_fee' => $this->eurToCents($this->individual_registration_fee) ?? 0,
-            'early_bird_discount' => $this->eurToCents($this->early_bird_discount),
-            'early_bird_deadline' => $earlyBirdDeadline,
-            'registration_opens_at' => $registrationOpensAt,
-            'registration_closes_at' => $registrationClosesAt,
-            'rules' => $parsedRules,
-            'schedule' => $parsedSchedule,
-            'contact_email' => $this->contact_email !== '' ? $this->contact_email : null,
-            'contact_phone' => $this->contact_phone !== '' ? $this->contact_phone : null,
-            'organizer_id' => Auth::id(),
-            'is_public' => $this->is_public,
-        ], fn ($value) => $value !== null));
+        // The chosen place is resolved here and only here, in the event's
+        // transaction: a place that does not exist yet becomes a row when
+        // the event is saved, and only then (M086/S06-T03). The free-text
+        // venue columns follow the place; with no place they are the typed
+        // text, the display fallback.
+        $event = DB::transaction(function () use ($translatable, $earlyBirdDeadline, $registrationOpensAt, $registrationClosesAt, $parsedRules, $parsedSchedule): Event {
+            $place = $this->resolvePlace();
+
+            return Event::create(array_filter([
+                'name' => $translatable['name'],
+                'short_description' => $translatable['short_description'],
+                'description' => $translatable['description'],
+                'type' => $this->type,
+                'status' => 'draft',
+                'language' => $this->language,
+                'start_date' => $this->start_date,
+                'end_date' => $this->end_date,
+                ...$this->venueColumnsForSave($place),
+                'location_id' => $place?->getKey(),
+                'max_participants' => $this->max_participants,
+                'individual_registration_fee' => $this->eurToCents($this->individual_registration_fee) ?? 0,
+                'early_bird_discount' => $this->eurToCents($this->early_bird_discount),
+                'early_bird_deadline' => $earlyBirdDeadline,
+                'registration_opens_at' => $registrationOpensAt,
+                'registration_closes_at' => $registrationClosesAt,
+                'rules' => $parsedRules,
+                'schedule' => $parsedSchedule,
+                'contact_email' => $this->contact_email !== '' ? $this->contact_email : null,
+                'contact_phone' => $this->contact_phone !== '' ? $this->contact_phone : null,
+                'organizer_id' => Auth::id(),
+                'is_public' => $this->is_public,
+            ], fn ($value) => $value !== null));
+        });
 
         Log::info('Event created', [
             'event_id' => $event->id,
@@ -177,6 +187,7 @@ class CreateEvent extends Component
             'name' => $event->name,
             'type' => $event->type?->value,
             'organizer_id' => Auth::id(),
+            'location_id' => $event->location_id,
         ]);
 
         session()->flash('success', __('events.flash_event_name_created_successfully', ['name' => $event->name]));
@@ -191,6 +202,15 @@ class CreateEvent extends Component
     private function eurToCents(?string $eur): ?int
     {
         return filled($eur) ? (int) round(((float) $eur) * 100) : null;
+    }
+
+    /**
+     * A place the organizer chose that can no longer be resolved fails the
+     * save: back to the venue step, where the picker and its message sit.
+     */
+    protected function showPlacePicker(): void
+    {
+        $this->step = 2;
     }
 
     private function validateStep(int $step): void
@@ -213,13 +233,15 @@ class CreateEvent extends Component
                     $this->language,
                 ),
             ),
-            2 => [
+            // The picker's fields are validated with the rest of the venue step;
+            // their content is judged again at save by resolvePlace().
+            2 => array_merge([
                 'venue_name' => 'nullable|string|max:255',
                 'venue_address' => 'nullable|string',
                 'city' => 'nullable|string|max:255',
                 'country' => 'nullable|string|max:3',
                 'postal_code' => 'nullable|string|max:20',
-            ],
+            ], $this->placeRules()),
             3 => [
                 'max_participants' => 'nullable|integer|min:1',
                 'individual_registration_fee' => 'nullable|numeric|min:0',
@@ -232,7 +254,7 @@ class CreateEvent extends Component
                 'rules' => 'nullable|string',
                 'schedule' => 'nullable|string',
                 'contact_email' => 'nullable|email',
-                'contact_phone' => 'nullable|string|max:30',
+                'contact_phone' => ['nullable', 'string', new PhoneNumberRule],
                 'is_public' => 'boolean',
             ],
 

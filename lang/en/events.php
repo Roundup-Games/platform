@@ -81,6 +81,7 @@ return [
     'error_cannot_cancel_event_from_status_from' => 'Cannot cancel event from status ":from".',
     'error_cannot_change_event_status_from_from_to_to' => 'Cannot change event status from ":from" to ":to".',
     'error_cannot_close_registration_from_status_from' => 'Cannot close registration from status ":from".',
+    'error_enter_a_valid_phone_number' => 'Enter a valid phone number, for example +49 151 23456789.',
     'error_event_not_found' => 'Event not found.',
     'error_cannot_open_registration_from_status_from' => 'Cannot open registration from status ":from".',
     'error_cannot_publish_event_from_status_from' => 'Cannot publish event from status ":from".',
@@ -117,9 +118,8 @@ return [
     'content_announcement' => 'Announcement',
     'placeholder_0_free' => '0 (free)',
     'placeholder_organizer_email' => 'organizer@example.com',
-    'placeholder_contact_phone' => '+49 30 1234567',
     'placeholder_event_name' => 'e.g. Saturday Board Game Day',
-    'placeholder_venue_name' => 'e.g. Roundup Arena',
+    'placeholder_venue_name' => 'e.g. Brettspielcafé Mitte',
     'placeholder_postal_code' => 'e.g. 10115',
     // Co-organizer delegation (M063/S04)
     'action_add_co_organizer' => 'Add co-organizer',
@@ -175,6 +175,9 @@ return [
     'content_this_get_together_was_cancelled' => 'This event was cancelled',
     'content_your_spot_is_reserved_payment_pending' => 'Your spot is reserved — payment pending',
     'content_you_re_registered' => 'You\'re registered ✓',
+    // Place picker on the venue step (M086/S06-T03)
+    'action_enter_details_manually' => 'Enter details manually',
+    'content_venue_follows_place' => 'The venue details follow from the chosen place. Remove the place to edit them by hand.',
     'aria_filter_by_date' => 'Filter by date',
     'aria_filter_by_status' => 'Filter by event status',
     'aria_filter_by_type' => 'Filter by event type',

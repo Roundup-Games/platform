@@ -441,6 +441,28 @@ function createHubCity(string $city, float $latitude, float $longitude, array $o
 }
 
 /**
+ * An organizer who may create and manage events: profile complete, verified,
+ * holding the 'create event' permission.
+ *
+ * Defined here (not in a per-file test helper) so every file that drives the
+ * event forms — the form tests themselves, the listing's city filter and the
+ * hub count (M086/S06-T03) — shares one shape, in every Pest process
+ * including --parallel workers (see createVerifiedVenue).
+ */
+function eventTestOrganizer(): User
+{
+    seedPermissions();
+    $user = User::factory()->create(['profile_complete' => true, 'email_verified_at' => now()]);
+
+    setPermissionsTeamId(1);
+    $user->givePermissionTo('create event');
+    $user->unsetRelations();
+    setPermissionsTeamId(1);
+
+    return $user;
+}
+
+/**
  * Open a slot in a full game by rejecting one non-owner approved participant.
  */
 function openSlot(Game $game): void

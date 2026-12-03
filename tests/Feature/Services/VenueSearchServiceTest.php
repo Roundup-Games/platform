@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Enums\VenueType;
 use App\Models\Campaign;
+use App\Models\Event;
 use App\Models\Game;
 use App\Models\Location;
 use App\Models\User;
@@ -339,12 +340,40 @@ class VenueSearchServiceTest extends TestCase
         $host = User::factory()->create();
         $viaGame = $this->suggestedPlace('Hideout Via Game');
         $viaCampaign = $this->suggestedPlace('Hideout Via Campaign');
+        $viaEvent = $this->suggestedPlace('Hideout Via Event');
         Game::factory()->create(['owner_id' => $host, 'location_id' => $viaGame->id]);
         Campaign::factory()->create(['owner_id' => $host, 'location_id' => $viaCampaign->id]);
+        Event::factory()->create(['organizer_id' => $host, 'location_id' => $viaEvent->id]);
 
         $own = $this->service->search(lat: null, lng: null, query: 'Hideout', host: $host);
 
-        $this->assertEqualsCanonicalizing([$viaGame->id, $viaCampaign->id], $own->pluck('id')->all());
+        $this->assertEqualsCanonicalizing([$viaGame->id, $viaCampaign->id, $viaEvent->id], $own->pluck('id')->all());
+    }
+
+    #[Test]
+    public function search_returns_a_suggested_place_two_organizers_use_through_events_only(): void
+    {
+        // An organizer event places it the same way a host's game does (R122):
+        // two distinct organizers make the place reusable for everyone, with
+        // no game or campaign ever having referenced it.
+        $shared = $this->suggestedPlace('Organizer Hideout');
+        Event::factory()->create(['organizer_id' => User::factory()->create(), 'location_id' => $shared->id]);
+        Event::factory()->create(['organizer_id' => User::factory()->create(), 'location_id' => $shared->id]);
+
+        $results = $this->service->search(lat: null, lng: null, query: 'Organizer Hideout', host: User::factory()->create());
+
+        $this->assertEquals([$shared->id], $results->pluck('id')->all());
+    }
+
+    #[Test]
+    public function search_hides_a_suggested_place_only_one_organizer_uses_through_events(): void
+    {
+        $private = $this->suggestedPlace('Organizer Private Hideout');
+        Event::factory()->count(2)->create(['organizer_id' => User::factory()->create(), 'location_id' => $private->id]);
+
+        $results = $this->service->search(lat: null, lng: null, query: 'Organizer Private', host: User::factory()->create());
+
+        $this->assertCount(0, $results);
     }
 
     #[Test]

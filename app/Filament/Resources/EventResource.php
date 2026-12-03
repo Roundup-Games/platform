@@ -12,6 +12,7 @@ use App\Filament\Resources\EventResource\RelationManagers\AnnouncementsRelationM
 use App\Filament\Resources\EventResource\RelationManagers\RegistrationsRelationManager;
 use App\Models\Event;
 use App\Models\Location;
+use App\Rules\PhoneNumberRule;
 use App\Services\ScopedRoleService;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
@@ -217,7 +218,9 @@ class EventResource extends Resource
                                     ->maxLength(255),
                                 TextInput::make('contact_phone')
                                     ->tel()
-                                    ->maxLength(255),
+                                    ->maxLength(255)
+                                    ->rule(new PhoneNumberRule)
+                                    ->helperText('A phone number such as +49 151 23456789. German numbers may omit the country code.'),
                             ]),
                     ]),
 
