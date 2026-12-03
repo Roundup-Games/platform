@@ -231,6 +231,28 @@ function claimTestContainer(string $containerId): ?string
 }
 
 /**
+ * Apply the Testcontainers container name.
+ *
+ * Why a fixed prefix: an unrelated session on this machine runs its own
+ * cleanup that force-removes every container whose name matches neither
+ * `okr-*` nor `roundup*` — a mid-run kill of our Postgres shows up as
+ * SQLSTATE[HY000]/[08006] with zero assertions (die exit=137, seen in the
+ * M086 closeout). Everything this project names in Docker starts with
+ * `roundup` (the dev database container is roundup-dev-db-*), so the test
+ * container follows the same family and the sweep skips it.
+ *
+ * Why a random suffix: the name must be unique — parallel runs leave their
+ * shared container behind BY DESIGN (the next parallel run's prune removes
+ * it), and the retry loop below builds a fresh container per attempt, so a
+ * half-created container from a failed attempt must not block the retry's
+ * name. Unique per attempt: 8 random hex chars plus the PID.
+ */
+function testNameForThisAttempt(): string
+{
+    return sprintf('roundup-test-pg-%s-%d', bin2hex(random_bytes(4)), getmypid());
+}
+
+/**
  * Build a fresh, fully-configured Postgres container handle and start it,
  * retrying transient Docker-daemon failures. Nightly run 43007399395
  * (2026-11-10) died in the serial DDL tail when Testcontainers' container
@@ -253,6 +275,7 @@ function startPostgresContainerWithRetry(string $pgVersion): StartedGenericConta
             password: 'test',
             database: 'roundup_games_test',
         );
+        $container->withName(testNameForThisAttempt());
         // Docker 29.x: WaitForHostPort avoids the 409 "container is paused"
         // race during startup exec — the pg_isready loops after each call
         // site are the query-level readiness wait.

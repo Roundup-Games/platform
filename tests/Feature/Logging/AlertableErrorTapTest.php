@@ -26,6 +26,13 @@ use Monolog\Processor\PsrLogMessageProcessor;
 beforeEach(function () {
     config(['observability.tap_enabled' => true]);
     AlertableErrorTap::flushDedupCache();
+
+    // Stored instants are second-precision, and travel() freezes the clock
+    // wherever the real clock is when it is called. On a free clock a write
+    // that lands just before a second boundary stores :46 while the first
+    // travel() freezes the clock in :47, and now() disagrees with the row
+    // (seen once in a full gate). Frozen on a whole second they cannot diverge.
+    $this->freezeSecond();
 });
 
 /**
