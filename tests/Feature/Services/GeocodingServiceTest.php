@@ -6,11 +6,20 @@ use App\Services\GeocodingService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
+use Tests\Traits\CapturesLogRecords;
 
 class GeocodingServiceTest extends TestCase
 {
+    use CapturesLogRecords;
+
+    /** The only context keys the geocoder may log; none of them can carry a query, an address or a coordinate. */
+    private const LOG_CONTEXT_KEYS = ['operation', 'waited_seconds', 'reason', 'status', 'curl_error', 'query_length'];
+
+    private const CITY_SHAPE_KEYS = ['osm_type', 'osm_id', 'osm_class', 'wikidata_id', 'name', 'country_code', 'latitude', 'longitude'];
+
     private GeocodingService $service;
 
     protected function setUp(): void
@@ -166,6 +175,39 @@ class GeocodingServiceTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    #[Test]
+    public function the_endpoint_and_user_agent_come_from_the_nominatim_config_entry()
+    {
+        config()->set('services.nominatim.base_url', 'https://geocoder.example.com');
+        config()->set('services.nominatim.user_agent', 'Roundup/2.0 (ops@roundup.games)');
+        Http::fake([
+            'geocoder.example.com/search*' => Http::response([
+                ['lat' => '52.5', 'lon' => '13.4', 'display_name' => 'Berlin'],
+            ], 200),
+        ]);
+
+        (new GeocodingService)->geocode('Berlin');
+
+        Http::assertSent(fn ($request) => $request->hasHeader('User-Agent', 'Roundup/2.0 (ops@roundup.games)'));
+    }
+
+    #[Test]
+    public function a_blank_env_value_falls_back_to_the_defaults_instead_of_overriding_them()
+    {
+        config()->set('services.nominatim.base_url', '');
+        config()->set('services.nominatim.user_agent', '');
+        config()->set('app.name', 'Roundup Games');
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([
+                ['lat' => '52.5', 'lon' => '13.4', 'display_name' => 'Berlin'],
+            ], 200),
+        ]);
+
+        (new GeocodingService)->geocode('Berlin');
+
+        Http::assertSent(fn ($request) => $request->hasHeader('User-Agent', 'Roundup Games/'.app()->version()));
+    }
+
     // ── Reverse Geocode ────────────────────────────────
 
     #[Test]
@@ -220,6 +262,400 @@ class GeocodingServiceTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    // ── Reverse City (zoom=10, two-decimal point) ─────
+
+    #[Test]
+    public function reverse_city_asks_for_the_city_at_a_two_decimal_point()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        $this->service->reverseCity(52.5163, 13.3777);
+
+        $this->assertSame([
+            'lat' => '52.52',
+            'lon' => '13.38',
+            'zoom' => '10',
+            'format' => 'jsonv2',
+            'addressdetails' => '1',
+            'extratags' => '1',
+        ], $this->lastSentQuery());
+    }
+
+    #[Test]
+    public function reverse_city_returns_the_normalised_city()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        $result = $this->service->reverseCity(52.5163, 13.3777);
+
+        $this->assertSame([
+            'osm_type' => 'relation',
+            'osm_id' => 62422,
+            'osm_class' => 'boundary',
+            'wikidata_id' => 'Q64',
+            'name' => 'Berlin',
+            'country_code' => 'DEU',
+            'latitude' => 52.5173885,
+            'longitude' => 13.3951309,
+        ], $result);
+    }
+
+    #[Test]
+    public function reverse_city_returns_null_for_anything_that_is_not_city_level()
+    {
+        // The live answers: the same Berlin point at zoom=13 is the borough
+        // Mitte; a POI is never a city; an error body is not a result.
+        $bodies = [$this->mitteBorough(), $this->cafePlace(), ['error' => 'Unable to geocode']];
+        $calls = 0;
+
+        Http::fake(function () use ($bodies, &$calls) {
+            return Http::response($bodies[$calls++], 200);
+        });
+
+        $this->assertNull($this->service->reverseCity(52.5163, 13.3777));
+        $this->assertNull($this->service->reverseCity(52.5288, 13.3994));
+        $this->assertNull($this->service->reverseCity(48.1372, 11.5756));
+
+        Http::assertSentCount(3);
+    }
+
+    #[Test]
+    public function reverse_city_shares_one_lookup_across_a_rounded_cell()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        $first = $this->service->reverseCity(52.5163, 13.3777);
+        $second = $this->service->reverseCity(52.5199, 13.3844);
+
+        $this->assertNotNull($first);
+        $this->assertSame($first, $second);
+        Http::assertSentCount(1);
+    }
+
+    // ── Reverse District (zoom=13, three-decimal point) ──
+
+    #[Test]
+    public function reverse_district_asks_for_the_district_at_a_three_decimal_point()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->mitteBorough(), 200),
+        ]);
+
+        $this->service->reverseDistrict(52.51634, 13.37771);
+
+        $this->assertSame([
+            'lat' => '52.516',
+            'lon' => '13.378',
+            'zoom' => '13',
+            'format' => 'jsonv2',
+        ], $this->lastSentQuery());
+    }
+
+    #[Test]
+    public function reverse_district_returns_the_name_of_a_district_only()
+    {
+        $calls = 0;
+
+        Http::fake(function () use (&$calls) {
+            return Http::response($calls++ === 0 ? $this->mitteBorough() : $this->berlinCity(), 200);
+        });
+
+        $this->assertSame('Mitte', $this->service->reverseDistrict(52.51634, 13.37771));
+        $this->assertNull($this->service->reverseDistrict(52.52, 13.41));
+    }
+
+    #[Test]
+    public function reverse_district_is_cached_per_rounded_point()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->mitteBorough(), 200),
+        ]);
+
+        $this->assertSame('Mitte', $this->service->reverseDistrict(52.51634, 13.37771));
+        $this->assertSame('Mitte', $this->service->reverseDistrict(52.5161, 13.3779));
+
+        Http::assertSentCount(1);
+    }
+
+    // ── Search ──────────────────────────────────────────
+
+    #[Test]
+    public function search_cities_sends_alpha_2_country_codes_with_a_limit_of_five()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->berlinCity()], 200),
+        ]);
+
+        $this->service->searchCities('Berlin', ['DEU', 'AUT', 'ZZZ']);
+
+        $this->assertSame([
+            'q' => 'Berlin',
+            'limit' => '5',
+            'format' => 'jsonv2',
+            'addressdetails' => '1',
+            'extratags' => '1',
+            'countrycodes' => 'de,at',
+        ], $this->lastSentQuery());
+    }
+
+    #[Test]
+    public function search_cities_omits_the_country_filter_when_none_is_given()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->berlinCity()], 200),
+        ]);
+
+        $this->service->searchCities('Berlin');
+
+        $this->assertArrayNotHasKey('countrycodes', $this->lastSentQuery());
+    }
+
+    #[Test]
+    public function search_cities_keeps_only_city_level_results()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([
+                $this->cafePlace(),
+                $this->berlinCity(),
+                $this->mitteBorough(),
+                $this->potsdamCity(),
+            ], 200),
+        ]);
+
+        $results = $this->service->searchCities('Berlin');
+
+        $this->assertSame(['Berlin', 'Potsdam'], array_column($results, 'name'));
+        $this->assertSame(self::CITY_SHAPE_KEYS, array_keys($results[0]));
+        $this->assertSame('DEU', $results[0]['country_code']);
+        $this->assertSame('Q1711', $results[1]['wikidata_id']);
+    }
+
+    #[Test]
+    public function search_cities_returns_at_most_five_results()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response($this->manyCities(7), 200),
+        ]);
+
+        $this->assertCount(5, $this->service->searchCities('dorf'));
+    }
+
+    #[Test]
+    public function search_cities_is_cached_by_normalised_query()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->berlinCity()], 200),
+        ]);
+
+        $first = $this->service->searchCities('Berlin, Germany', ['DEU']);
+        $second = $this->service->searchCities('  berlin, germany ', ['DEU']);
+
+        $this->assertSame($first, $second);
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function a_narrower_country_filter_is_a_different_lookup()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->berlinCity()], 200),
+        ]);
+
+        $this->service->searchCities('Berlin');
+        $this->service->searchCities('Berlin', ['DEU']);
+
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    public function an_empty_query_is_not_a_lookup()
+    {
+        $this->service->searchCities('   ');
+        $this->service->searchPlaces('   ');
+        $this->service->searchNeighborhoods('   ', ['minLat' => 52.4, 'maxLat' => 52.6, 'minLng' => 13.3, 'maxLng' => 13.5]);
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function search_places_returns_every_kind_of_place_in_the_place_shape()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->cafePlace(), $this->berlinCity()], 200),
+        ]);
+
+        $results = $this->service->searchPlaces('Berlin');
+
+        $this->assertCount(2, $results);
+        $this->assertSame([
+            'osm_type' => 'node',
+            'osm_id' => 240109033,
+            'osm_class' => 'amenity',
+            'wikidata_id' => null,
+            'name' => 'Café Berlin',
+            'display_name' => 'Café Berlin, Torstraße, Mitte, Berlin, Deutschland',
+            'latitude' => 52.5288,
+            'longitude' => 13.3994,
+            'address' => ['road' => 'Torstraße', 'city' => 'Berlin', 'country_code' => 'DEU'],
+            'addresstype' => 'amenity',
+            'country_code' => 'DEU',
+        ], $results[0]);
+        $this->assertSame('city', $results[1]['addresstype']);
+    }
+
+    #[Test]
+    public function search_neighborhoods_restricts_the_search_to_the_bounding_box()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->cafePlace()], 200),
+        ]);
+
+        $results = $this->service->searchNeighborhoods('Café', [
+            'minLat' => 52.4,
+            'maxLat' => 52.6,
+            'minLng' => 13.3,
+            'maxLng' => 13.5,
+        ]);
+
+        $this->assertSame([
+            'q' => 'Café',
+            'limit' => '5',
+            'format' => 'jsonv2',
+            'addressdetails' => '1',
+            'extratags' => '1',
+            'viewbox' => '13.300000,52.400000,13.500000,52.600000',
+            'bounded' => '1',
+        ], $this->lastSentQuery());
+        $this->assertSame(['Café Berlin'], array_column($results, 'name'));
+    }
+
+    // ── App-wide limiter (one request per second) ──────
+
+    #[Test]
+    public function a_second_lookup_waits_for_the_next_second_before_it_leaves()
+    {
+        $departures = [];
+
+        Http::fake(function () use (&$departures) {
+            $departures[] = now()->getPreciseTimestamp(3);
+
+            return Http::response([$this->berlinCity()], 200);
+        });
+
+        $this->service->searchCities('Berlin');
+        $this->service->searchCities('Potsdam');
+
+        Http::assertSentCount(2);
+        $this->assertCount(2, $departures);
+        $this->assertGreaterThanOrEqual(1000, $departures[1] - $departures[0]);
+    }
+
+    #[Test]
+    public function a_lookup_is_dropped_after_three_seconds_without_a_slot_and_logs_it()
+    {
+        $this->captureLogRecords();
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        // The faked sleep advances Carbon from wherever the clock stands: freeze it first.
+        $this->freezeTime();
+
+        // Someone else holds the budget for a while.
+        RateLimiter::hit('nominatim:global', 60);
+        $startedAt = now()->getPreciseTimestamp(3);
+
+        $result = $this->service->reverseCity(52.5163, 13.3777);
+
+        $this->assertNull($result);
+        $this->assertEqualsWithDelta(3000, now()->getPreciseTimestamp(3) - $startedAt, 0.001);
+        Http::assertNothingSent();
+        $this->assertSame([
+            'message' => 'geocoding.throttled',
+            'level_name' => 'WARNING',
+            'context' => ['operation' => 'reverse_city', 'waited_seconds' => 3],
+        ], $this->logRecord('geocoding.throttled'));
+
+        // A dropped lookup is not an answer: nothing was cached as a miss.
+        RateLimiter::clear('nominatim:global');
+
+        $this->assertNotNull($this->service->reverseCity(52.5163, 13.3777));
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function a_cached_lookup_is_served_while_the_budget_is_spent()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        $first = $this->service->reverseCity(52.5163, 13.3777);
+
+        $this->freezeTime();
+        RateLimiter::hit('nominatim:global', 60);
+        $startedAt = now()->getPreciseTimestamp(3);
+
+        $this->assertSame($first, $this->service->reverseCity(52.5163, 13.3777));
+        $this->assertEqualsWithDelta(0, now()->getPreciseTimestamp(3) - $startedAt, 0.001);
+        Http::assertSentCount(1);
+    }
+
+    // ── Logging ─────────────────────────────────────────
+
+    #[Test]
+    public function no_log_line_carries_a_query_an_address_or_a_coordinate()
+    {
+        $this->captureLogRecords();
+
+        // One callback, toggled by state: every third call times out, every
+        // third-but-one fails with a 500, the rest come back empty.
+        $calls = 0;
+
+        Http::fake(function () use (&$calls) {
+            $calls++;
+
+            return match ($calls % 3) {
+                1 => throw new ConnectionException('cURL error 28: Operation timed out after 5001 milliseconds for https://nominatim.example.com/search?q=Brandenburg+Gate%2C+Berlin'),
+                2 => Http::response('Server Error', 500),
+                default => Http::response([], 200),
+            };
+        });
+
+        $this->service->geocode('Brandenburg Gate, Berlin');
+        $this->service->reverseGeocode(52.5163, 13.3777);
+        $this->service->reverseCity(52.5163, 13.3777);
+        $this->service->reverseDistrict(52.5163, 13.3777);
+        $this->service->searchCities('Brandenburg Gate, Berlin');
+        $this->service->searchPlaces('Brandenburg Gate, Berlin');
+        $this->service->searchNeighborhoods('Mitte', ['minLat' => 52.4, 'maxLat' => 52.6, 'minLng' => 13.3, 'maxLng' => 13.5]);
+        $this->service->searchPlaces('Mitte');
+        $this->service->geocode('Potsdam');
+
+        $records = $this->logRecords();
+
+        $this->assertNotEmpty($records);
+        $this->assertNotNull($this->logRecord('geocoding.lookup_failed'));
+        $this->assertNotNull($this->logRecord('geocoding.no_result'));
+
+        $dumped = (string) json_encode($records);
+
+        foreach (['Brandenburg', 'Potsdam', 'Gate', '52.5163', '13.3777', '52.52', '13.38', '52.516', 'q=', 'nominatim.example.com'] as $needle) {
+            $this->assertStringNotContainsString($needle, $dumped);
+        }
+
+        foreach ($records as $record) {
+            $this->assertContains($record['message'], ['geocoding.lookup_failed', 'geocoding.no_result']);
+            $this->assertSame([], array_values(array_diff(array_keys($record['context']), self::LOG_CONTEXT_KEYS)));
+        }
+    }
+
     // ── Connection Error Handling ──────────────────────
 
     #[Test]
@@ -232,5 +668,181 @@ class GeocodingServiceTest extends TestCase
         $result = $this->service->geocode('Berlin');
 
         $this->assertNull($result);
+    }
+
+    #[Test]
+    public function a_failed_connection_is_logged_without_the_url_it_was_trying_to_reach()
+    {
+        $this->captureLogRecords();
+
+        Http::fake(fn () => throw new ConnectionException('cURL error 6: Could not resolve host for https://nominatim.example.com/search?q=Alexanderplatz'));
+
+        $this->assertSame([], $this->service->searchPlaces('Alexanderplatz'));
+
+        $this->assertSame([
+            'message' => 'geocoding.lookup_failed',
+            'level_name' => 'WARNING',
+            'context' => ['operation' => 'search_places', 'reason' => 'connection', 'curl_error' => 6],
+        ], $this->logRecord('geocoding.lookup_failed'));
+    }
+
+    // ── Fixtures: the live answers recorded in the research dossier ──
+
+    /**
+     * Berlin at zoom=10: relation 62422, addresstype city, Wikidata Q64.
+     *
+     * @return array<string, mixed>
+     */
+    private function berlinCity(): array
+    {
+        return [
+            'osm_type' => 'relation',
+            'osm_id' => 62422,
+            'lat' => '52.5173885',
+            'lon' => '13.3951309',
+            'name' => 'Berlin',
+            'display_name' => 'Berlin, Deutschland',
+            'address' => [
+                'city' => 'Berlin',
+                'state' => 'Berlin',
+                'ISO3166-2-lvl4' => 'DE-BE',
+                'country' => 'Deutschland',
+                'country_code' => 'de',
+            ],
+            'addresstype' => 'city',
+            'category' => 'boundary',
+            'type' => 'administrative',
+            'extratags' => [
+                'wikidata' => 'Q64',
+                'population' => '3644826',
+            ],
+        ];
+    }
+
+    /**
+     * The same Berlin point at zoom=13: the borough Mitte, relation 16347.
+     *
+     * @return array<string, mixed>
+     */
+    private function mitteBorough(): array
+    {
+        return [
+            'osm_type' => 'relation',
+            'osm_id' => 16347,
+            'lat' => '52.5367417',
+            'lon' => '13.4070875',
+            'name' => 'Mitte',
+            'display_name' => 'Mitte, Berlin, Deutschland',
+            'address' => [
+                'borough' => 'Mitte',
+                'city' => 'Berlin',
+                'state' => 'Berlin',
+                'country_code' => 'de',
+            ],
+            'addresstype' => 'borough',
+            'category' => 'boundary',
+            'type' => 'administrative',
+            'extratags' => [
+                'wikidata' => 'Q163966',
+            ],
+        ];
+    }
+
+    /**
+     * Potsdam at zoom=10: relation 62369, addresstype city, Wikidata Q1711.
+     *
+     * @return array<string, mixed>
+     */
+    private function potsdamCity(): array
+    {
+        return [
+            'osm_type' => 'relation',
+            'osm_id' => 62369,
+            'lat' => '52.4009309',
+            'lon' => '13.0591397',
+            'name' => 'Potsdam',
+            'display_name' => 'Potsdam, Brandenburg, Deutschland',
+            'address' => [
+                'city' => 'Potsdam',
+                'state' => 'Brandenburg',
+                'country_code' => 'de',
+            ],
+            'addresstype' => 'city',
+            'category' => 'boundary',
+            'type' => 'administrative',
+            'extratags' => [
+                'wikidata' => 'Q1711',
+            ],
+        ];
+    }
+
+    /**
+     * A point of interest: never a city, and carrying no Wikidata id.
+     *
+     * @return array<string, mixed>
+     */
+    private function cafePlace(): array
+    {
+        return [
+            'osm_type' => 'node',
+            'osm_id' => 240109033,
+            'lat' => '52.5288',
+            'lon' => '13.3994',
+            'name' => 'Café Berlin',
+            'display_name' => 'Café Berlin, Torstraße, Mitte, Berlin, Deutschland',
+            'address' => [
+                'road' => 'Torstraße',
+                'city' => 'Berlin',
+                'country_code' => 'de',
+            ],
+            'addresstype' => 'amenity',
+            'category' => 'amenity',
+            'type' => 'cafe',
+            'extratags' => [
+                'cuisine' => 'german',
+            ],
+        ];
+    }
+
+    /**
+     * Berlin followed by synthetic city relations, for the five-result cap.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function manyCities(int $count): array
+    {
+        $cities = [$this->berlinCity()];
+
+        for ($i = 1; $i < $count; $i++) {
+            $cities[] = [
+                'osm_type' => 'relation',
+                'osm_id' => 1000 + $i,
+                'lat' => (string) (50 + $i),
+                'lon' => '10.0',
+                'name' => 'Dorf '.$i,
+                'display_name' => 'Dorf '.$i.', Deutschland',
+                'address' => ['city' => 'Dorf '.$i, 'country_code' => 'de'],
+                'addresstype' => 'city',
+                'category' => 'boundary',
+                'type' => 'administrative',
+            ];
+        }
+
+        return $cities;
+    }
+
+    /**
+     * The query string of the last request that left, as it was sent.
+     *
+     * @return array<string, string>
+     */
+    private function lastSentQuery(): array
+    {
+        $recorded = Http::recorded();
+        $last = $recorded[count($recorded) - 1][0];
+
+        parse_str((string) parse_url($last->url(), PHP_URL_QUERY), $query);
+
+        return $query;
     }
 }

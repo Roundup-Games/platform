@@ -76,4 +76,29 @@ final class Country
 
         return $normalized;
     }
+
+    /**
+     * The two-letter form for APIs that speak ISO alpha-2 (Nominatim's
+     * `countrycodes` parameter, for example). A valid alpha-2 input passes
+     * through; anything unknown yields null so the caller drops it instead of
+     * guessing a country.
+     */
+    public static function toAlpha2(?string $value): ?string
+    {
+        $normalized = self::normalize($value);
+
+        if ($normalized === null) {
+            return null;
+        }
+
+        if (strlen($normalized) === 2 && Countries::exists($normalized)) {
+            return $normalized;
+        }
+
+        if (strlen($normalized) === 3 && Countries::alpha3CodeExists($normalized)) {
+            return strtolower(Countries::getAlpha2Code($normalized));
+        }
+
+        return null;
+    }
 }

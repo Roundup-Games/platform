@@ -489,6 +489,17 @@
                     <main id="main-content" class="flex-1 p-6">
                         {{ $slot }}
                     </main>
+
+                    {{-- OpenStreetMap attribution (M086/S09/T03, D360): signed-in pages render
+                         geocoding-derived venue text and distances, so the credit must reach
+                         them too. It rides the shared component the public footer and the
+                         onboarding layout render as well (components/osm-attribution) — one
+                         source for all three layouts.
+                         No Auth::user() here: this layout also renders for guests at
+                         /charter/{uuid}. --}}
+                    <footer class="mt-auto border-t border-outline-variant/15 px-6 py-3 text-xs text-on-surface-variant">
+                        <x-osm-attribution />
+                    </footer>
                 </div>
             </div>
         </div>

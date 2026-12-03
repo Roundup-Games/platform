@@ -13,7 +13,7 @@ return [
     'content_data_account_items' => 'Name, E-Mail-Adresse, Anzeigename, Profilfoto (optional), Bio (optional), Geschlecht (optional — besondere Datenkategorie gemäß DSGVO Art. 9, nur mit Deiner ausdrücklichen Einwilligung erhoben), Spracheinstellung.',
     'heading_data_location' => 'Standortdaten',
     'content_data_location_purpose' => 'Um Runden, Spieler und Veranstaltungsorte in Deiner Nähe vorzuschlagen.',
-    'content_data_location_items' => 'Ungefährer Standort (Stadt-/Stadtteilebene). Du kannst diesen manuell festlegen. Wir speichern einen Geohash — nicht Deine genaue Adresse — es sei denn, Du gibst ausdrücklich eine Adresse für ein Event an, das Du organisierst.',
+    'content_data_location_items' => 'Ungefähre Gegend (Stadt-/Stadtteilebene). Du kannst sie manuell festlegen. Wir speichern einen Geohash — nicht Deine genaue Adresse — es sei denn, Du gibst ausdrücklich eine Adresse für ein Event an, das Du organisierst.',
     'heading_data_gaming' => 'Spielepräferenzen',
     'content_data_gaming_purpose' => 'Um Runden-Empfehlungen und Entdeckungsergebnisse zu personalisieren.',
     'content_data_gaming_items' => 'Lieblingsspielsysteme, Vibe-Präferenzen (kompetitiv, kooperativ usw.), gemiedene Spiele und Teams, denen Du angehörst.',
@@ -59,7 +59,7 @@ return [
     'heading_third_cloudflare' => 'Cloudflare (Infrastruktur)',
     'content_third_cloudflare_body' => 'CDN, DDoS-Schutz und DNS. Cloudflare kann temporär IP-Adressen für Sicherheitszwecke protokollieren. Cloudflare ist DSGVO-konform. Siehe cloudflare.com/privacypolicy für Details.',
     'heading_third_nominatim' => 'Nominatim (Geocoding)',
-    'content_third_nominatim_body' => 'Quelloffenes Geocoding von OpenStreetMap. Wird verwendet, um Adressen in Koordinaten umzuwandeln, wenn Organisatoren Veranstaltungsorte festlegen. Die Nutzung von Nominatim unterliegt der Datenschutzerklärung der OpenStreetMap Foundation.',
+    'content_third_nominatim_body' => 'Quelloffenes Geocoding von OpenStreetMap. Wir nutzen es, um einen Ort, den ein Organisator eingibt, in Koordinaten umzuwandeln, um eine Stadt oder einen Stadtteil aus dem Text zu finden, den Du eingibst, wenn Du nach einer Gegend suchst, um eine Stadt aus dem Text zu finden, den Du eingibst, wenn Du nach Runden, Kampagnen oder Veranstaltungsorten in der Nähe dieser Stadt suchst, und um die gerundete Mitte einer Rasterzelle ihrer Stadt zuzuordnen, wenn Du Deine Gegend festlegst oder ein Host einen Ort hinzufügt. Die Plattform sendet Nominatim nie die Privatadresse eines Mitglieds oder Deinen genauen Gerätestandort: Ein Gerätestandort wird schon in Deinem Browser auf eine grobe Rasterzelle reduziert, bevor er uns erreicht, und eine Suche, die von einer solchen Zelle ausgeht, nutzt nur die gerundete Mitte dieser Zelle. Die Nutzung von Nominatim unterliegt der Datenschutzerklärung der OpenStreetMap Foundation.',
     'heading_third_google' => 'Google (Anmeldung & Kalender-Sync)',
     'content_third_google_body' => 'Wir nutzen Google OAuth für „Mit Google anmelden“ und — nur wenn Du ihn ausdrücklich verbindest — für den Google-Kalender-Sync. Was genau dabei zugegriffen wird, beschreibt der folgende Block zu Google-Nutzerdaten.',
     // ── Google-Nutzerdaten ─────────────────────────────

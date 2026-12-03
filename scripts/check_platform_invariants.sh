@@ -14,8 +14,9 @@
 #
 # Each check is HIGH-PRECISION (low false-positive) so it can gate CI:
 #   INV-1  visibility rule      → only VisibleToScope defines scopeVisibleTo
-#   INV-2  geohash bbox clause  → only Geohash::applyBounds (+ ProximityQuery,
-#                                 whose bbox derives from radius, not a tile)
+#   INV-2  geohash bbox clause  → only Geohash::applyBounds / applyNeighbourhood
+#                                 (+ ProximityQuery, whose bbox derives from
+#                                 radius, not a tile)
 #   INV-3  nearby scaffold      → scopeNearbyOpen defined only on Game
 #   INV-4  slug algorithm       → transliteration only in SlugService
 #   INV-5  share-token check    → hash_equals token compare only in the trait
@@ -125,13 +126,24 @@ else
     pass "INV-1 no buildVisibilityClause re-implementation"
 fi
 
-# --- INV-2: geohash bbox clause lives only in Geohash::applyBounds ----------
-bbox_files=$(grep -rl "whereBetween('locations.latitude'" app/ 2>/dev/null | sort)
-expected_bbox=$'app/Services/Geohash.php\napp/Services/ProximityQuery.php'
+# --- INV-2: geohash bbox clause lives only in Geohash (applyBounds / applyNeighbourhood)
+# Geohash takes the coordinate columns as parameters, so it never carries the
+# literal clause: a file that does hold the literal is an inline copy. The one
+# allowlisted copy is ProximityQuery, whose bbox derives from a center+radius,
+# not from a tile. users.home_* is the people query's column pair — an inline
+# copy there is the same drift as one on locations.*.
+bbox_files=$(grep -rlE "whereBetween\('(locations\.latitude|users\.home_latitude)'" app/ 2>/dev/null | sort)
+expected_bbox="app/Services/ProximityQuery.php"
 if [ "$bbox_files" = "$expected_bbox" ]; then
-    pass "INV-2 geohash bbox defined only in Geohash::applyBounds (+ ProximityQuery radius-based bbox)"
+    pass "INV-2 inline geohash bbox only in ProximityQuery (radius-based); the tile clause is Geohash::applyBounds / applyNeighbourhood"
 else
-    fail "INV-2 inline 'locations.latitude' bounding box found in: $(echo "$bbox_files" | tr '\n' ' '). Tile math is Geohash::applyBounds; nearby queries compose it (directly or via Game::scopeNearbyOpen). ProximityQuery.php is the only allowlisted inline copy (radius-derived, not tile-derived)."
+    fail "INV-2 inline bounding box found in: $(echo "$bbox_files" | tr '\n' ' '). Tile math is Geohash::applyBounds / Geohash::applyNeighbourhood; nearby queries compose them (directly or via Game::scopeNearbyOpen). ProximityQuery.php is the only allowlisted inline copy (radius-derived, not tile-derived)."
+fi
+bbox_helpers=$(grep -rlE "function (applyBounds|applyNeighbourhood)\(" app/ 2>/dev/null | sort)
+if [ "$bbox_helpers" = "app/Services/Geohash.php" ]; then
+    pass "INV-2 tile bbox helpers (applyBounds, applyNeighbourhood) defined only in Geohash"
+else
+    fail "INV-2 the tile bbox clause must live in Geohash::applyBounds / Geohash::applyNeighbourhood only (found: $(echo "$bbox_helpers" | tr '\n' ' ')). Compose the helpers; never re-implement the clause."
 fi
 
 # --- INV-3: the nearby-games scaffold is Game::scopeNearbyOpen --------------

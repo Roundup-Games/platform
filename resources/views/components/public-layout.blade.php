@@ -183,7 +183,15 @@
                             <button type="button" onclick="if(window.laravelCookieConsent)window.laravelCookieConsent.showCookieDialog()" class="js-cookie-consent-settings inline-flex items-center min-h-6 px-1 -mx-1 hover:text-primary transition-colors cursor-pointer">{{ __('common.nav_cookie_settings') }}</button>
                         @endif
                     </div>
-                    <p>&copy; {{ date('Y') }} {{ config('company.legal_name') }}</p>
+                    <div class="flex flex-col items-center sm:items-end gap-1">
+                        <p>&copy; {{ date('Y') }} {{ config('company.legal_name') }}</p>
+                        {{-- OpenStreetMap attribution (M086/S01/T03, D360): the Nominatim usage
+                            policy requires visible credit wherever geocoding-derived data is
+                            shown. This footer, the one in layouts.app and the one in
+                            onboarding/layout all render the shared component, so the credit
+                            has one source and every page inherits it. --}}
+                        <x-osm-attribution />
+                    </div>
                 </div>
             </div>
 

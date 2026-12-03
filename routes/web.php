@@ -277,7 +277,6 @@ Route::get('/agents.md', AgentsMarkdownController::class)->name('agents.markdown
 // (outside CSRF-protected web middleware) so service workers
 // can still reach them.
 
-Route::permanentRedirect('/api/geocode', '/api/v1/geocode');
 Route::permanentRedirect('/api/push/vapid-public-key', '/api/v1/push/vapid-public-key');
 
 // ── Markdown alternates for the EN pillar pages (M078/S04) ──

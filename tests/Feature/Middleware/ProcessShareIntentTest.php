@@ -432,19 +432,27 @@ describe('ProcessShareIntent — skips appropriately', function () {
     });
 
     it('skips API requests even with cookie', function () {
+        $shareToken = Str::uuid()->toString();
+        $game = Game::factory()->create([
+            'share_token' => $shareToken,
+            'share_token_expires_at' => now()->addDays(7),
+        ]);
         $user = User::factory()->create([
             'profile_complete' => true,
             'email_verified_at' => now(),
         ]);
 
-        // Use the geocode API route which is publicly accessible
-        $response = $this->actingAs($user)
-            ->withUnencryptedCookie('share_intent', json_encode(shareIntentPayload('game', 'some-id', 'some-token')))
-            ->get('/api/geocode?q=Berlin');
+        // A valid share intent on a public registry endpoint: were the
+        // middleware not to skip api/*, it would redirect (302) to the game
+        // and create the participant.
+        $this->actingAs($user)
+            ->withUnencryptedCookie('share_intent', json_encode(shareIntentPayload('game', $game->id, $shareToken)))
+            ->getJson('/api/v1/cities/suggest?q=Berlin')
+            ->assertOk();
 
-        // Should get a normal response (not a share intent redirect)
-        // The geocode endpoint may return 422 (missing params), 200, or error — just NOT 302
-        expect($response->status())->not->toBe(302);
+        expect(GameParticipant::where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->count())->toBe(0);
     });
 
     it('skips Livewire update requests', function () {

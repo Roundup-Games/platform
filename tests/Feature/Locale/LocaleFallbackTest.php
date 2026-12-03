@@ -81,22 +81,32 @@ describe('Protected paths not caught by fallback', function () {
             ->and($response->headers->get('Location'))->not->toEndWith('/admin');
     });
 
-    test('api geocode returns 404 on GET via new path', function () {
-        $response = $this->get('/api/v1/geocode');
-
-        // POST-only endpoint; GET returns 404
-        $response->assertStatus(404);
+    test('the retired /api/v1/geocode returns 404 on GET, not a locale redirect', function () {
+        // No GET route matches the retired path (D377); the bare-path
+        // catch-all aborts 404 for everything under api/ instead of
+        // redirecting to /en/api/v1/geocode.
+        $this->get('/api/v1/geocode')
+            ->assertNotFound();
     });
 
-    test('legacy /api/geocode permanently redirects to /api/v1/geocode', function () {
-        // Guard the Route::permanentRedirect at routes/web.php:118. The
-        // legacy path must issue a 301 to the versioned endpoint and must
-        // NOT be caught by the locale catch-all (which would mangle it into
-        // a locale-prefixed path).
-        $response = $this->get('/api/geocode');
+    test('the retired legacy /api/geocode returns 404 on GET, not a 301 or a locale redirect', function () {
+        // The old Route::permanentRedirect to /api/v1/geocode went with the
+        // endpoint. Like every other unmatched /api/* path the bare-path
+        // catch-all must abort 404 — neither the old 301 nor a 302 to
+        // /en/api/geocode.
+        $this->get('/api/geocode')
+            ->assertNotFound();
+    });
+
+    test('legacy /api/push/vapid-public-key permanently redirects to /api/v1/push/vapid-public-key', function () {
+        // Guard the Route::permanentRedirect in the "Legacy API Redirects"
+        // block of routes/web.php. The legacy path must issue a 301 to the
+        // versioned endpoint and must NOT be caught by the locale catch-all
+        // (which would mangle it into a locale-prefixed path).
+        $response = $this->get('/api/push/vapid-public-key');
 
         $response->assertStatus(301);
-        expect($response->headers->get('Location'))->toEndWith('/api/v1/geocode');
+        expect($response->headers->get('Location'))->toEndWith('/api/v1/push/vapid-public-key');
     });
 
     test('auth provider path still works', function () {

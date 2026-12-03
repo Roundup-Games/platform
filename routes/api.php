@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\Api\CitiesSuggestController;
-use App\Http\Controllers\Api\GeocodeController;
 use App\Http\Controllers\Api\PushSubscriptionController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
@@ -26,9 +25,6 @@ Route::delete('/push/subscribe', fn () => redirect('/api/v1/push/subscribe', 308
 Route::middleware(['throttle:api'])->prefix('v1')->group(function () {
 
     // ── Public Endpoints (no auth required) ────────────
-
-    Route::post('geocode', [GeocodeController::class, 'geocode'])
-        ->name('api.geocode');
 
     Route::get('cities/suggest', CitiesSuggestController::class)
         ->name('api.cities.suggest');

@@ -386,6 +386,8 @@ return [
     'nav_terms' => 'Nutzungsbedingungen',
     'nav_impressum' => 'Impressum',
     'nav_cookie_settings' => 'Cookie-Einstellungen',
+    // OpenStreetMap-Nennung in der Fußzeile des öffentlichen Layouts — erforderlich durch die Nominatim-Nutzungsrichtlinie
+    'content_attribution_osm' => 'Kartendaten © OpenStreetMap-Mitwirkende',
     // ── Teilnehmerquelle-Anzeige ────────────────────────
     'content_joined_via_link' => 'Beigetreten über: :label',
     'content_source_friend_invite' => 'Freundschaftseinladung',

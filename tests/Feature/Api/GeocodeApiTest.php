@@ -1,333 +1,71 @@
 <?php
 
-use App\Services\GeocodingService;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 
+use function Pest\Laravel\getJson;
 use function Pest\Laravel\postJson;
 
-describe('GeocodeApiTest', function () {
-    beforeEach(function () {
-        Cache::flush();
+/**
+ * Retirement pin for POST /api/v1/geocode (D377, R121).
+ *
+ * The endpoint was an anonymous proxy into Nominatim: it forwarded any typed
+ * text through GeocodingService::geocode() and answered with precise lat/lng
+ * — the coordinates R121 forbids handing to an anonymous caller — and it
+ * logged the typed query (the D373 exception). It had no first-party caller.
+ * D377 (supersedes D373) retires it outright instead of keeping it behind
+ * auth at city level; nothing replaces it. The registry-only typed-city
+ * search that already existed, GET /api/v1/cities/suggest, never calls the
+ * geocoder.
+ *
+ * GeocodingService::geocode() itself stays: its two disclosed organizer/admin
+ * callers (ProposeVenue, the opt-in locations:drift-sweep --refresh-geocode)
+ * are out of this endpoint's scope (D378).
+ */
+describe('Retired POST /api/v1/geocode', function () {
+    it('answers 405 to an anonymous caller and sends nothing to Nominatim', function () {
+        // 405, not 404: no POST route matches the path any more, and the
+        // router answers a path that exists under another verb with Method Not
+        // Allowed — the GET-only bare-path catch-all in routes/web.php matches
+        // every path. A 404 would need a tombstone route that keeps the path in
+        // the route table, which is the opposite of retiring it. Either way no
+        // redirect, no body, no coordinates.
+        postJson('/api/v1/geocode', ['query' => 'Berlin'])
+            ->assertMethodNotAllowed();
+
+        // tests/TestCase.php runs Http::preventStrayRequests(), so a request
+        // that reached Nominatim would already fail the test; this keeps the
+        // "nothing left the app" fact explicit in the failure message.
+        Http::assertNothingSent();
     });
 
-    it('returns geocoding results for a valid query', function () {
-        // Mock the GeocodingService to avoid real API calls
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->with('Berlin, Germany')
-            ->andReturn([
-                'lat' => 52.5170365,
-                'lng' => 13.3888599,
-                'display_name' => 'Berlin, Germany',
-                'place_id' => '12345',
-                'raw' => [
-                    'address' => [
-                        'city' => 'Berlin',
-                        'country' => 'Germany',
-                    ],
-                ],
-            ]);
-
-        $this->app->instance(GeocodingService::class, $mock);
-
-        $response = postJson('/api/v1/geocode', ['query' => 'Berlin, Germany']);
-
-        $response->assertOk()
-            ->assertJson([
-                'lat' => 52.5170365,
-                'lng' => 13.3888599,
-                'address' => 'Berlin, Germany',
-                'city' => 'Berlin',
-                'country' => 'Germany',
-            ]);
+    it('no longer registers a route named api.geocode', function () {
+        expect(Route::getRoutes()->hasNamedRoute('api.geocode'))->toBeFalse()
+            ->and(Route::getRoutes()->getByName('api.geocode'))->toBeNull();
     });
 
-    it('returns 404 when no results are found', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->with('zzzznonexistent')
-            ->andReturn(null);
-
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'zzzznonexistent'])
-            ->assertStatus(404)
-            ->assertJson(['message' => 'No results found for the given query.']);
+    it('answers 404, not a redirect, to the legacy GET /api/geocode', function () {
+        // Neither the old 301 to /api/v1/geocode nor a locale redirect to
+        // /en/api/geocode: the bare-path catch-all in routes/web.php aborts
+        // 404 for everything under api/.
+        $this->get('/api/geocode')
+            ->assertNotFound();
     });
 
-    it('validates query is required', function () {
-        postJson('/api/v1/geocode', [])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['query']);
+    it('answers 405, not a redirect, to the legacy POST /api/geocode', function () {
+        // Same router behaviour as the retired path itself; the legacy 301 that
+        // used to forward to /api/v1/geocode is gone.
+        postJson('/api/geocode', ['query' => 'Berlin'])
+            ->assertMethodNotAllowed();
+
+        Http::assertNothingSent();
     });
 
-    it('validates query min length', function () {
-        postJson('/api/v1/geocode', ['query' => 'a'])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['query']);
-    });
-
-    it('validates query max length', function () {
-        postJson('/api/v1/geocode', ['query' => str_repeat('x', 201)])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['query']);
-    });
-
-    it('rate limits after 10 requests', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')->andReturn([
-            'lat' => 52.52,
-            'lng' => 13.40,
-            'display_name' => 'Berlin',
-            'place_id' => '1',
-            'raw' => ['address' => ['city' => 'Berlin', 'country' => 'Germany']],
-        ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        // Make 10 successful requests
-        for ($i = 0; $i < 10; $i++) {
-            postJson('/api/v1/geocode', ['query' => "query {$i}"])->assertOk();
-        }
-
-        // 11th should be rate limited
-        postJson('/api/v1/geocode', ['query' => 'one more'])
-            ->assertStatus(429)
-            ->assertJson(['message' => 'Too many geocoding requests. Please try again later.']);
-    });
-
-    it('returns city fallbacks for town/village', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 51.0,
-                'lng' => 7.0,
-                'display_name' => 'Small Town, Germany',
-                'place_id' => '999',
-                'raw' => [
-                    'address' => [
-                        'town' => 'Small Town',
-                        'country' => 'Germany',
-                    ],
-                ],
-            ]);
-
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Small Town'])
+    it('still answers the registry-only replacement GET /api/v1/cities/suggest', function () {
+        getJson('/api/v1/cities/suggest?q=Berlin')
             ->assertOk()
-            ->assertJson(['city' => 'Small Town', 'country' => 'Germany']);
-    });
+            ->assertJsonStructure(['suggestions']);
 
-    it('logs geocoding API calls', function () {
-        Log::shouldReceive('info')
-            ->once()
-            ->withArgs(function (string $message, array $context) {
-                return $message === 'Geocode API call'
-                    && isset($context['query'])
-                    && isset($context['duration_ms'])
-                    && isset($context['source'])
-                    && $context['source'] === 'manual';
-            });
-
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')->andReturn([
-            'lat' => 52.52,
-            'lng' => 13.40,
-            'display_name' => 'Berlin',
-            'place_id' => '1',
-            'raw' => ['address' => ['city' => 'Berlin', 'country' => 'Germany']],
-        ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Berlin'])->assertOk();
-    });
-
-    it('returns village name as city fallback', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 47.5,
-                'lng' => 8.7,
-                'display_name' => 'Winterthur Village, Switzerland',
-                'place_id' => '555',
-                'raw' => [
-                    'address' => [
-                        'village' => 'Winterthur Village',
-                        'country' => 'Switzerland',
-                    ],
-                ],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Winterthur Village'])
-            ->assertOk()
-            ->assertJson(['city' => 'Winterthur Village', 'country' => 'Switzerland']);
-    });
-
-    it('returns municipality name as city fallback', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 46.2,
-                'lng' => 6.15,
-                'display_name' => 'Municipality Area, Switzerland',
-                'place_id' => '666',
-                'raw' => [
-                    'address' => [
-                        'municipality' => 'Geneva Municipality',
-                        'country' => 'Switzerland',
-                    ],
-                ],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Municipality Area'])
-            ->assertOk()
-            ->assertJson(['city' => 'Geneva Municipality']);
-    });
-
-    it('returns null city when no city/town/village/municipality in address', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 35.6762,
-                'lng' => 139.6503,
-                'display_name' => 'Tokyo, Japan',
-                'place_id' => '777',
-                'raw' => [
-                    'address' => [
-                        'country' => 'Japan',
-                        'county' => 'Tokyo',
-                    ],
-                ],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Tokyo'])
-            ->assertOk()
-            ->assertJson(['city' => null, 'country' => 'Japan']);
-    });
-
-    it('returns null country when not in address', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 10.0,
-                'lng' => 20.0,
-                'display_name' => 'Unknown Place',
-                'place_id' => '888',
-                'raw' => [
-                    'address' => [
-                        'city' => 'SomeCity',
-                    ],
-                ],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'Unknown Place'])
-            ->assertOk()
-            ->assertJson(['city' => 'SomeCity', 'country' => null]);
-    });
-
-    it('trims whitespace from query before geocoding', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->with('Berlin')
-            ->andReturn([
-                'lat' => 52.52,
-                'lng' => 13.40,
-                'display_name' => 'Berlin',
-                'place_id' => '1',
-                'raw' => ['address' => ['city' => 'Berlin', 'country' => 'Germany']],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => '  Berlin  '])
-            ->assertOk()
-            ->assertJson(['city' => 'Berlin']);
-    });
-
-    it('includes retry_after_seconds in rate limit response', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')->andReturn([
-            'lat' => 52.52,
-            'lng' => 13.40,
-            'display_name' => 'Berlin',
-            'place_id' => '1',
-            'raw' => ['address' => ['city' => 'Berlin', 'country' => 'Germany']],
-        ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        // Exhaust rate limit
-        for ($i = 0; $i < 10; $i++) {
-            postJson('/api/v1/geocode', ['query' => "query {$i}"])->assertOk();
-        }
-
-        // Verify retry_after_seconds is present and positive
-        $response = postJson('/api/v1/geocode', ['query' => 'one more']);
-        $response->assertStatus(429);
-        expect($response->json('retry_after_seconds'))->toBeInt();
-        expect($response->json('retry_after_seconds'))->toBeGreaterThan(0);
-    });
-
-    it('rejects non-string query type', function () {
-        postJson('/api/v1/geocode', ['query' => 12345])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['query']);
-    });
-
-    it('accepts exactly 2 character query', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->with('US')
-            ->andReturn(null);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'US'])
-            ->assertStatus(404); // Valid input, just no results
-    });
-
-    it('rejects query over 200 characters', function () {
-        postJson('/api/v1/geocode', ['query' => str_repeat('a', 201)])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['query']);
-    });
-
-    it('accepts exactly 200 character query', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn(null);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => str_repeat('a', 200)])
-            ->assertStatus(404); // Valid input, just no results
-    });
-
-    it('logs not-found queries as well', function () {
-        Log::shouldReceive('info')
-            ->once()
-            ->withArgs(function (string $message, array $context) {
-                return $message === 'Geocode API call'
-                    && $context['found'] === false
-                    && $context['source'] === 'manual';
-            });
-
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')->andReturn(null);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        postJson('/api/v1/geocode', ['query' => 'nonexistent'])
-            ->assertStatus(404);
+        Http::assertNothingSent();
     });
 });

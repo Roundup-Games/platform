@@ -13,6 +13,7 @@ use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -93,6 +94,15 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
                 fn (): string => FrontendAssets::styles(),
+            )
+            // OpenStreetMap credit (R121/D360): the back office lists
+            // geocoding-derived venue data (LocationResource: name, address,
+            // coordinates, osm_identity), so the panel footer renders the
+            // same shared component the app layouts use — one source, four
+            // homes. Pinned in OsmAttributionTest over real HTTP.
+            ->renderHook(
+                PanelsRenderHook::FOOTER,
+                fn (): View => view('components.osm-attribution'),
             )
             ->middleware([
                 EncryptCookies::class,

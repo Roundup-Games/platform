@@ -393,6 +393,8 @@ return [
     'nav_terms' => 'Terms of Use',
     'nav_impressum' => 'Impressum',
     'nav_cookie_settings' => 'Cookie Settings',
+    // OpenStreetMap credit in the public-layout footer — required by the Nominatim usage policy
+    'content_attribution_osm' => 'Location data © OpenStreetMap contributors',
     // ── Participant source display ──────────────────────
     'content_joined_via_link' => 'Joined via: :label',
     'content_source_friend_invite' => 'Friend Invite',

@@ -19,7 +19,8 @@ use Illuminate\Http\Request;
  *   3. trigram similarity >= 0.35 — exonyms and typos ("Munich");
  *      suggestions only — the write path never auto-merges on trigram
  *
- * Mirrors the api.geocode middleware posture (throttle:api group).
+ * Public, under the throttle:api group, and registry-only: it reads the city
+ * registry and never calls the geocoder (D360, D366).
  */
 class CitiesSuggestController extends Controller
 {

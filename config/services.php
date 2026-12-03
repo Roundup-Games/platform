@@ -197,4 +197,19 @@ return [
         'site' => env('GSC_SITE_URL', 'sc-domain:roundup.games'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Nominatim (OpenStreetMap geocoding)
+    |--------------------------------------------------------------------------
+    | GeocodingService is the only caller (.ai/rules/app.md: outbound HTTP lives
+    | in client classes). The public server's usage policy requires an
+    | identifying User-Agent and caps use at one request per second; the
+    | app-wide limiter in GeocodingService enforces the cap, and this entry
+    | makes the endpoint switchable by environment (D354, D360). No secrets.
+    */
+    'nominatim' => [
+        'base_url' => env('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),
+        'user_agent' => env('NOMINATIM_USER_AGENT', config('app.name').'/'.app()->version()),
+    ],
+
 ];

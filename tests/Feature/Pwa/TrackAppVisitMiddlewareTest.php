@@ -85,7 +85,8 @@ describe('TrackAppVisit Middleware', function () {
         $countBefore = UserAppVisit::count();
 
         actingAs($this->user)
-            ->getJson('/api/v1/geocode?q=Berlin');
+            ->getJson('/api/v1/cities/suggest?q=Berlin')
+            ->assertOk();
 
         expect(UserAppVisit::count())->toBe($countBefore);
     });

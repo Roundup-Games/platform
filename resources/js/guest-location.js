@@ -7,7 +7,14 @@
  *
  * Per D034: persisted in localStorage only (no server-side round-trip for guests).
  * On sign-up the values are carried into the onboarding profile location step.
+ *
+ * The browse-location functions below keep a precise position for
+ * proximity ranking. The two at the bottom (getGuestCell,
+ * requestBrowserCell) are the only path towards a member's home area: they
+ * reduce a fix to a geohash-5 cell, and a cell is all a caller receives.
  */
+
+import { encode as encodeGeohash } from './geohash.js';
 
 const STORAGE_KEY = 'rg_location';
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -133,6 +140,80 @@ export async function locateAndDispatch() {
     return { lat, lng };
 }
 
+/*
+ * Home-area hints (D352, D360).
+ *
+ * A member's device fix must be reduced to a geohash-5 cell (about 4.9 km ×
+ * 3.0 km at Berlin's latitude) before it reaches the server. Both functions
+ * below answer with a cell and nothing finer, and neither registers a
+ * request listener: components call them through $this->js() and receive
+ * the answer as a browser event (the HasGuestLocation pattern).
+ */
+
+/** Length of the cell a position is reduced to for a home-area hint. */
+const CELL_PRECISION = 5;
+
+/**
+ * The cached guest location reduced to a home-area cell.
+ *
+ * Only a real browser fix counts: a typed browse city (source 'manual') is
+ * a search filter, never a home hint. Shares getGuestLocation()'s 30-day
+ * TTL, so a stale fix is not a hint either.
+ *
+ * @returns {Promise<{cell: string, source: string}|null>}
+ *   Resolves { cell, source: 'browser' }, or null when there is no usable
+ *   browser fix. Never rejects.
+ */
+export async function getGuestCell() {
+    const location = await getGuestLocation();
+
+    if (!location || location.source !== 'browser') {
+        return null;
+    }
+
+    try {
+        return { cell: encodeGeohash(location.lat, location.lng, CELL_PRECISION), source: location.source };
+    } catch (_e) {
+        // A cached fix outside the valid ranges cannot be a position.
+        return null;
+    }
+}
+
+/**
+ * Ask the Geolocation API once and reduce the fix to a home-area cell.
+ *
+ * Unlike requestBrowserLocation() this persists nothing: the precise fix
+ * exists only inside the success callback and is dropped as soon as its
+ * cell has been computed. Low accuracy is requested on purpose — a cell is
+ * kilometres wide.
+ *
+ * @param {{ timeout?: number }} [options]
+ * @returns {Promise<{cell: string}|null>}
+ *   Resolves { cell }, or null when geolocation is unsupported, permission
+ *   is denied, or the position is unavailable or unusable. Never rejects.
+ */
+export function requestBrowserCell({ timeout = 10000 } = {}) {
+    return new Promise((resolve) => {
+        if (!navigator.geolocation) {
+            return resolve(null);
+        }
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                try {
+                    const { latitude, longitude } = position.coords;
+                    resolve({ cell: encodeGeohash(latitude, longitude, CELL_PRECISION) });
+                } catch (_e) {
+                    // A fix that is not a valid position is no fix at all.
+                    resolve(null);
+                }
+            },
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout, maximumAge: MAX_CACHE_AGE_MS },
+        );
+    });
+}
+
 // Expose on window for console / Blade script-tag usage.
 window.GuestLocation = {
     getGuestLocation,
@@ -140,4 +221,6 @@ window.GuestLocation = {
     requestBrowserLocation,
     dispatchToLivewire,
     locateAndDispatch,
+    getGuestCell,
+    requestBrowserCell,
 };

@@ -2,7 +2,6 @@
 
 use App\Models\PushSubscription;
 use App\Models\User;
-use App\Services\GeocodingService;
 use Illuminate\Support\Facades\Config;
 
 beforeEach(function () {
@@ -10,9 +9,12 @@ beforeEach(function () {
 });
 
 describe('Legacy API redirect compatibility', function () {
-    it('redirects /api/geocode to /api/v1/geocode with 301', function () {
+    it('answers the retired POST /api/geocode with 405, not a redirect', function () {
+        // The endpoint and its legacy 301 are gone (D377). 405 rather than
+        // 404 because the GET-only bare-path catch-all in routes/web.php
+        // matches the path under another verb.
         $this->postJson('/api/geocode', ['query' => 'test'])
-            ->assertStatus(301);
+            ->assertMethodNotAllowed();
     });
 
     it('redirects /api/push/subscribe POST to /api/v1/push/subscribe with 308', function () {
@@ -56,23 +58,6 @@ describe('API v1 route authentication', function () {
         $this->getJson('/api/v1/push/vapid-public-key')
             ->assertOk()
             ->assertJson(['public_key' => 'test-key']);
-    });
-
-    it('allows unauthenticated POST /api/v1/geocode', function () {
-        $mock = Mockery::mock(GeocodingService::class);
-        $mock->shouldReceive('geocode')
-            ->once()
-            ->andReturn([
-                'lat' => 52.52,
-                'lng' => 13.40,
-                'display_name' => 'Berlin',
-                'place_id' => '1',
-                'raw' => ['address' => ['city' => 'Berlin', 'country' => 'Germany']],
-            ]);
-        $this->app->instance(GeocodingService::class, $mock);
-
-        $this->postJson('/api/v1/geocode', ['query' => 'Berlin'])
-            ->assertOk();
     });
 });
 

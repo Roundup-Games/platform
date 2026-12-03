@@ -39,6 +39,15 @@
 
                 {{-- Content --}}
                 {{ $slot }}
+
+                {{-- OpenStreetMap attribution (M086/S09/T05, D360): the AreaPicker this
+                     screen mounts shows Nominatim-derived city and district text, so the
+                     credit must reach it too. The same shared component that
+                     components/public-layout and layouts.app render — one source for
+                     all three layouts. --}}
+                <footer class="mt-8 text-center text-xs text-on-surface-variant">
+                    <x-osm-attribution />
+                </footer>
             </div>
         </div>
     </body>

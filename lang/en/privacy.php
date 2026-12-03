@@ -13,7 +13,7 @@ return [
     'content_data_account_items' => 'Name, email address, display name, profile photo (optional), bio (optional), gender (optional — special-category data under GDPR Art. 9, collected with your explicit consent), language preference.',
     'heading_data_location' => 'Location Data',
     'content_data_location_purpose' => 'To suggest nearby sessions, players, and venues.',
-    'content_data_location_items' => 'Approximate location (city/neighborhood level). You can set this manually. We store a geohash — not your exact address — unless you explicitly provide an address for an event you organize.',
+    'content_data_location_items' => 'Approximate area (city/neighborhood level). You can set this manually. We store a geohash — not your exact address — unless you explicitly provide an address for an event you organize.',
     'heading_data_gaming' => 'Gaming Preferences',
     'content_data_gaming_purpose' => 'To personalize session recommendations and discovery results.',
     'content_data_gaming_items' => 'Favorite game systems, vibe preferences (competitive, cooperative, etc.), avoided games, and teams you belong to.',
@@ -59,7 +59,7 @@ return [
     'heading_third_cloudflare' => 'Cloudflare (Infrastructure)',
     'content_third_cloudflare_body' => 'CDN, DDoS protection, and DNS. Cloudflare may temporarily log IP addresses for security purposes. Cloudflare is committed to GDPR compliance. See cloudflare.com/privacypolicy for details.',
     'heading_third_nominatim' => 'Nominatim (Geocoding)',
-    'content_third_nominatim_body' => 'Open-source geocoding by OpenStreetMap. Used to convert addresses to coordinates when organizers set event locations. Nominatim usage is governed by the OpenStreetMap Foundation\'s privacy policy.',
+    'content_third_nominatim_body' => 'Open-source geocoding by OpenStreetMap. We use it to convert a place an organizer enters into coordinates, to find a city or a neighborhood or district from the text a member types when searching for an area, to find a city from the text typed to browse games, campaigns or venues near it, and to resolve the rounded centre of a grid cell to its city when a member sets their area or a host adds a place. The platform never sends Nominatim a member\'s home address or a precise device position: a device location is reduced to a coarse grid cell in your browser before it reaches us, and a lookup that starts from such a cell uses only the rounded centre of that cell. Nominatim usage is governed by the OpenStreetMap Foundation\'s privacy policy.',
     'heading_third_google' => 'Google (Sign-In & Calendar Sync)',
     'content_third_google_body' => 'We use Google OAuth for "Sign in with Google" and, only if you explicitly connect it, for Google Calendar sync. Exactly what is accessed in each case is described in the Google user data block below.',
     // ── Google User Data ───────────────────────────────
