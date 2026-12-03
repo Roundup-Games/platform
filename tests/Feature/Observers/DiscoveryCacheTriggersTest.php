@@ -4,16 +4,15 @@ namespace Tests\Feature\Observers;
 
 use App\Enums\VibeFlag;
 use App\Jobs\UpdateUserDiscoveryCache;
-use App\Livewire\Onboarding\CompleteProfile;
+use App\Livewire\Components\AreaPicker;
+use App\Livewire\Onboarding\SetHomeArea;
 use App\Livewire\People\PeoplePage;
 use App\Livewire\Profile\Show;
 use App\Models\City;
 use App\Models\GameSystem;
-use App\Models\Location;
 use App\Models\NearbyDiscoveryView;
 use App\Models\User;
 use App\Models\UserRelationship;
-use App\Services\GeocodingService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -158,23 +157,24 @@ class DiscoveryCacheTriggersTest extends TestCase
 
     // ── Profile Save Triggers ──────────────────────────
 
+    /**
+     * Since M086/S04 the profile's area is written by AreaPicker through
+     * HomeAreaService, which owns what a change of position triggers; the
+     * profile form itself no longer touches a location.
+     */
     #[Test]
     public function location_change_on_profile_dispatches_discovery_cache_job(): void
     {
         Queue::fake();
 
-        $oldLocation = Location::factory()->create(['latitude' => 52.5, 'longitude' => 13.3]);
-        $newLocation = Location::factory()->create(['latitude' => 48.8, 'longitude' => 2.3]);
-
-        $user = User::factory()->create([
-            'profile_complete' => true,
-            'location_id' => $oldLocation->id,
-        ]);
+        $user = $this->memberAt(52.5173885, 13.3951309);
+        $newHub = City::factory()->canonical(['latitude' => 48.1375, 'longitude' => 11.575])->create();
 
         Livewire::actingAs($user)
-            ->test(Show::class)
-            ->set('locationId', $newLocation->id)
-            ->call('saveProfile');
+            ->test(AreaPicker::class, ['mode' => 'profile'])
+            ->call('change')
+            ->call('chooseHub', $newHub->id)
+            ->call('confirm');
 
         Queue::assertPushedOn('discovery', UpdateUserDiscoveryCache::class, function ($job) use ($user) {
             return $job->userId === $user->id && $job->triggerType === 'location_change';
@@ -186,15 +186,12 @@ class DiscoveryCacheTriggersTest extends TestCase
     {
         Queue::fake();
 
-        $location = Location::factory()->create(['latitude' => 52.5, 'longitude' => 13.3]);
+        $user = $this->memberAt(52.5173885, 13.3951309);
 
-        $user = User::factory()->create([
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
-
+        // Saving the profile leaves the member's area exactly as it is.
         Livewire::actingAs($user)
             ->test(Show::class)
+            ->set('name', 'New Name')
             ->call('saveProfile');
 
         Queue::assertNotPushed(function (UpdateUserDiscoveryCache $job) {
@@ -333,37 +330,48 @@ class DiscoveryCacheTriggersTest extends TestCase
         Queue::fake();
 
         $user = User::factory()->create(['profile_complete' => false]);
+        $hub = City::factory()->canonical(['latitude' => 52.52, 'longitude' => 13.405])->create();
 
-        // The real CompleteProfile::complete() geocodes the chosen city to build
-        // the Location record. That is an external boundary, so the geocoder is
-        // stubbed (mirrors Http::fake() for HTTP APIs). The form coords still
-        // persist onto the Location, which is what gates the dispatch.
-        $geocoder = \Mockery::mock(GeocodingService::class);
-        $geocoder->shouldReceive('geocode')->andReturn(null);
-        $this->app->instance(GeocodingService::class, $geocoder);
-
-        // Drive the REAL onboarding completion flow end-to-end. The previous
-        // version manually re-ran the update() + guard + dispatch() and so only
-        // exercised the test's own paraphrase — a regression that removed the
-        // dispatch from complete() would have passed silently.
+        // Drive the REAL onboarding flow end-to-end, both halves of it. First
+        // the picker's: the real write, through HomeAreaService, which is what
+        // dispatches the refresh. A confirm at hub precision makes no geocoder
+        // call, so nothing needs stubbing.
         Livewire::actingAs($user)
-            ->test(CompleteProfile::class)
-            // Step 1 — location
-            ->set('city', 'Berlin')
-            ->set('lat', 52.52)
-            ->set('lng', 13.405)
-            ->set('locationConfirmed', true)
-            // Step 2 — identity
-            ->set('gender', 'non-binary')
-            ->set('gender_consent', true)
-            ->set('pronouns', 'they/them')
-            // Step 3 — phone (optional)
-            ->set('phone', '')
-            ->call('complete');
+            ->test(AreaPicker::class, ['mode' => 'onboarding'])
+            ->call('chooseHub', $hub->id)
+            ->call('confirm')
+            ->assertDispatched('area-set', precision: 'hub', source: 'declared', hintSource: null);
 
         Queue::assertPushedOn('discovery', UpdateUserDiscoveryCache::class, function ($job) use ($user) {
             return $job->userId === (string) $user->id && $job->triggerType === 'location_change';
         });
+
+        // Then the page's: it finishes onboarding on the relayed event and adds
+        // no second refresh of its own — the picker's write is still the only push.
+        Livewire::actingAs($user)
+            ->test(SetHomeArea::class)
+            ->dispatch('area-set', precision: 'hub', source: 'declared', hintSource: null)
+            ->assertRedirect('/en/dashboard');
+
+        Queue::assertPushed(UpdateUserDiscoveryCache::class, 1);
+        $this->assertTrue($user->fresh()->profile_complete);
+    }
+
+    #[Test]
+    public function skipping_the_area_screen_dispatches_no_location_change_job(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create(['profile_complete' => false]);
+
+        Livewire::actingAs($user)
+            ->test(SetHomeArea::class)
+            ->dispatch('area-skipped', hintSource: null)
+            ->assertRedirect('/en/dashboard');
+
+        // A skipper has no position to refresh.
+        Queue::assertNotPushed(UpdateUserDiscoveryCache::class);
+        $this->assertFalse($user->fresh()->hasHomeArea());
     }
 
     // ── Nearby Tab View Tracking ───────────────────────

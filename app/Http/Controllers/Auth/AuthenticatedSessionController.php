@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Services\TimezoneCaptureService;
+use App\Support\PostAuthenticationRedirect;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,7 +38,16 @@ class AuthenticatedSessionController extends Controller
         // app layout — see layouts/app.blade.php).
         $request->session()->put('last_login_method', 'password');
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $member = $request->user();
+
+        // The redirect every authentication step shares (PostAuthenticationRedirect):
+        // a member whose onboarding is still pending goes to the area screen,
+        // with the share-link destination (`url.intended`) left parked for
+        // SetHomeArea to honour once the screen is finished. Registration and
+        // the OAuth paths keep it for the same reason.
+        return $member instanceof User
+            ? PostAuthenticationRedirect::intended($member, route('dashboard', absolute: false))
+            : redirect()->route('dashboard');
     }
 
     /**

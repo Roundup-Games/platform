@@ -2,8 +2,7 @@
 
 namespace App\Traits;
 
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
+use App\Support\GuestLocationRateLimiter;
 use Livewire\Attributes\On;
 
 /**
@@ -33,12 +32,6 @@ use Livewire\Attributes\On;
  */
 trait HasGuestLocation
 {
-    /** Per-session/IP guest coordinate update cap (updates). */
-    protected const GUEST_LOCATION_RATE_LIMIT_MAX = 10;
-
-    /** Per-session/IP guest coordinate update window (seconds). */
-    protected const GUEST_LOCATION_RATE_LIMIT_DECAY = 60;
-
     public ?float $guestLat = null;
 
     public ?float $guestLng = null;
@@ -87,9 +80,7 @@ trait HasGuestLocation
      */
     protected function guestLocationRateLimitKey(): string
     {
-        $ip = request()->ip() ?? 'cli';
-
-        return 'guest-location-update:'.session()->getId().':'.$ip;
+        return GuestLocationRateLimiter::key();
     }
 
     /**
@@ -104,20 +95,10 @@ trait HasGuestLocation
      */
     protected function tooManyGuestLocationUpdates(string $source): bool
     {
-        $key = $this->guestLocationRateLimitKey();
-
-        if (RateLimiter::tooManyAttempts($key, self::GUEST_LOCATION_RATE_LIMIT_MAX)) {
-            Log::info('guest_location.rate_limited', [
-                'ip_hash' => hash('sha256', request()->ip() ?? 'cli'),
-                'source' => $source,
-            ]);
-
-            return true;
-        }
-
-        RateLimiter::hit($key, self::GUEST_LOCATION_RATE_LIMIT_DECAY);
-
-        return false;
+        // The budget itself (limits, key shape, log line) lives in
+        // GuestLocationRateLimiter so the home-area cell bridge draws on the
+        // very same one.
+        return GuestLocationRateLimiter::tooManyUpdates($source);
     }
 
     /**

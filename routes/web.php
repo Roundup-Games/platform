@@ -80,7 +80,7 @@ use App\Livewire\GM\Charter\CharterComposer;
 use App\Livewire\GM\GmDirectory;
 use App\Livewire\GM\GmWorkspace;
 use App\Livewire\Notifications\NotificationsPage;
-use App\Livewire\Onboarding\CompleteProfile;
+use App\Livewire\Onboarding\SetHomeArea;
 use App\Livewire\People\PeoplePage;
 use App\Livewire\PlanSomething;
 use App\Livewire\Profile\AuthenticatedProfile;
@@ -661,8 +661,10 @@ Route::prefix('{locale}')
 
         // ── Onboarding (authenticated, profile NOT complete) ──
 
+        // One skippable screen (D353): the area. Keep the URI and the name —
+        // RegisteredUserController and EnsureProfileComplete redirect to it.
         Route::middleware('auth', 'not.disabled')->group(function () {
-            Route::get('/onboarding', CompleteProfile::class)
+            Route::get('/onboarding', SetHomeArea::class)
                 ->name('onboarding.index');
         });
 

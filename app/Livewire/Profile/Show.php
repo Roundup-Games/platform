@@ -6,7 +6,6 @@ use App\Enums\ContentLanguage;
 use App\Enums\OAuthProvider;
 use App\Enums\VibeFlag;
 use App\Jobs\UpdateUserDiscoveryCache;
-use App\Models\Location;
 use App\Models\User;
 use App\Rules\ValidTimezone;
 use App\Rules\ValidUserName;
@@ -20,7 +19,6 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
-use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -44,8 +42,6 @@ class Show extends Component
 
     public string $pronouns = '';
 
-    public string $phone = '';
-
     public string $preferredLanguage = '';
 
     /**
@@ -58,8 +54,6 @@ class Show extends Component
     public ?string $timezone = null;
 
     public string $bio = '';
-
-    public ?string $locationId = null;
 
     /** @var array<int|string, mixed> */
     public array $favoriteGameSystemIds = [];
@@ -109,11 +103,9 @@ class Show extends Component
         $this->gender = $user->gender ?? '';
         $this->gender_consent = $user->gender_consent;
         $this->pronouns = $user->pronouns ?? '';
-        $this->phone = $user->phone ?? '';
         $this->preferredLanguage = $user->preferred_language->value ?? '';
         $this->timezone = $user->timezone;
         $this->bio = $user->bio ?? '';
-        $this->locationId = $user->location_id;
         $this->favoriteGameSystemIds = $user->gameSystemPreferences()
             ->wherePivot('preference_type', 'favorite')
             ->pluck('game_systems.id')
@@ -196,24 +188,6 @@ class Show extends Component
         $this->vibePreferences = $preferences;
     }
 
-    /**
-     * Receive location selection from the LocationPicker component.
-     */
-    #[On('location-selected')]
-    public function onLocationSelected(string $locationId, string $city, ?string $address = null): void
-    {
-        $this->locationId = $locationId;
-    }
-
-    /**
-     * Handle location removal from the LocationPicker component.
-     */
-    #[On('location-removed')]
-    public function onLocationRemoved(): void
-    {
-        $this->locationId = null;
-    }
-
     public function saveProfile(): void
     {
         $user = authenticatedUser();
@@ -228,7 +202,6 @@ class Show extends Component
             'gender' => ['nullable', 'string', 'max:50'],
             'gender_consent' => ['boolean'],
             'pronouns' => ['nullable', 'string', 'max:50'],
-            'phone' => ['nullable', 'string', 'max:30'],
             'preferredLanguage' => ['nullable', 'string', 'in:'.implode(',', ContentLanguage::values())],
             // Alias-tolerant ctor validation (R089): the built-in `timezone`
             // rule is a listIdentifiers() lookup and rejects tzdata aliases
@@ -240,9 +213,6 @@ class Show extends Component
         ]);
 
         $emailChanged = $user->email !== $validated['email'];
-
-        // Capture pre-update location for discovery cache change detection
-        $oldLocationId = $user->location_id;
 
         // GDPR Art. 9(2)(a): only store gender if explicit consent is given
         $genderValue = $validated['gender_consent'] ? $validated['gender'] : null;
@@ -264,7 +234,6 @@ class Show extends Component
             'gender' => $genderValue,
             'gender_consent' => $validated['gender_consent'],
             'pronouns' => $validated['pronouns'],
-            'phone' => $validated['phone'],
             'preferred_language' => $validated['preferredLanguage'] !== '' ? $validated['preferredLanguage'] : null,
             // Canonicalized identifier (DateTimeZone->getName()); choosing a
             // zone here is the manual override — capture paths stop writing.
@@ -272,7 +241,6 @@ class Show extends Component
             'timezone' => canonical_timezone($validated['timezone']),
             'timezone_manually_set' => $validated['timezone'] !== null && $validated['timezone'] !== '',
             'bio' => $validated['bio'] ? trim(strip_tags($validated['bio'])) : null,
-            'location_id' => $this->locationId,
             'profile_version' => ($user->profile_version ?? 0) + 1,
             'profile_updated_at' => now(),
         ]);
@@ -302,26 +270,6 @@ class Show extends Component
             'fields_updated' => array_keys($validated),
             'profile_version' => $user->profile_version,
         ]);
-
-        // Dispatch discovery cache refresh if location changed
-        if ($user->location_id !== ($oldLocationId ?? null)) {
-            UpdateUserDiscoveryCache::dispatch($user->id, 'location_change');
-
-            // Invalidate dashboard caches affected by location change
-            $dashboardCache = app(DashboardCacheService::class);
-            $dashboardCache->invalidateForUser($user->id, ['opportunities']);
-
-            // Invalidate trending for old and new geohash tiles
-            if ($oldLocationId !== null && $oldLocationId !== '') {
-                $oldLocation = Location::find($oldLocationId);
-                if ($oldLocation !== null && $oldLocation->geohash_4 !== null) {
-                    $dashboardCache->invalidateTrendingForGeohash($oldLocation->geohash_4);
-                }
-            }
-            if ($user->linkedLocation !== null && $user->linkedLocation->geohash_4 !== null) {
-                $dashboardCache->invalidateTrendingForGeohash($user->linkedLocation->geohash_4);
-            }
-        }
 
         $this->saved = true;
     }
@@ -543,10 +491,8 @@ class Show extends Component
     public function render(): View
     {
         $user = authenticatedUser();
-        $locationRecord = $this->locationId !== null && $this->locationId !== '' ? Location::find($this->locationId) : null;
 
         return view('livewire.profile.show', [
-            'currentLocation' => $locationRecord,
             'avatarMedia' => $user->getFirstMedia('avatar'),
         ]);
     }

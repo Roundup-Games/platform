@@ -2,6 +2,7 @@
 
 use App\Enums\AttendanceStatus;
 use App\Enums\GameStatus;
+use App\Enums\HomeAreaPrecision;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Dashboard;
 use App\Models\Game;
@@ -124,3 +125,68 @@ describe('Dashboard mode caching', function () {
 // Validation note (M077/S01): the 'component wiring' describe (3 mount-smoke
 // tests — always-passes-mode, matches-service-output, renders-regardless) was
 // cut as duplicates of the resolution and caching tests above.
+
+// ── Dashboard area prompt (M086/S04-T03) ────────────────────────
+// A member without an area is asked on the dashboard, in both modes; a member
+// with one is not. Asserted on the rendered HTML: the prompt's own heading
+// (through __(), K004) and the picker's state markers (KNOWLEDGE L417).
+describe('dashboard area prompt', function () {
+    test('asks a member without an area in newcomer mode', function () {
+        $user = User::factory()->create(['created_at' => now()->subDays(5)]);
+        $this->actingAs($user);
+
+        $component = Livewire::test(Dashboard::class);
+        expect($component->viewData('dashboard')->mode)->toBe('newcomer');
+
+        $component
+            ->assertSeeHtml('data-dashboard-area-prompt')
+            ->assertSeeHtml(__('location.heading_where_do_you_play'))
+            ->assertSeeHtml('data-area-state="list"');
+    });
+
+    test('asks a member without an area in established mode', function () {
+        $user = User::factory()->create(['created_at' => now()->subDays(30)]);
+        $this->actingAs($user);
+
+        $component = Livewire::test(Dashboard::class);
+        expect($component->viewData('dashboard')->mode)->toBe('established');
+
+        $component
+            ->assertSeeHtml('data-dashboard-area-prompt')
+            ->assertSeeHtml(__('location.heading_where_do_you_play'))
+            ->assertSeeHtml('data-area-state="list"');
+    });
+
+    test('does not ask a member with an area', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $user = User::factory()->withHomeArea($berlin)->create(['created_at' => now()->subDays(5)]);
+        $this->actingAs($user);
+
+        Livewire::test(Dashboard::class)
+            ->assertDontSeeHtml('data-dashboard-area-prompt')
+            ->assertDontSeeHtml(__('location.heading_where_do_you_play'))
+            ->assertDontSeeHtml('data-area-state=');
+    });
+
+    test('drops the prompt as soon as the picker reports the area it wrote', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $user = User::factory()->create(['created_at' => now()->subDays(5)]);
+        $this->actingAs($user);
+
+        $component = Livewire::test(Dashboard::class);
+        $component->assertSeeHtml('data-dashboard-area-prompt');
+
+        // The picker writes in its own component: the dashboard learns of the
+        // write through the picker's event alone, never by re-reading on its own.
+        $user->forceFill([
+            'profile_complete' => true,
+            'home_precision' => HomeAreaPrecision::Hub,
+            'home_city_id' => $berlin->id,
+        ])->save();
+
+        $component
+            ->dispatch('area-set', precision: 'hub', source: 'declared')
+            ->assertDontSeeHtml('data-dashboard-area-prompt')
+            ->assertDontSeeHtml('data-area-state=');
+    });
+});

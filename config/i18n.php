@@ -47,6 +47,9 @@ return [
         ],
         'location' => [
             'placeholder_website_url',
+            // A place name joined to its district with a dash — punctuation
+            // only, identical in EN and DE by design (M086/S04-T01).
+            'content_area_neighborhood',
         ],
         'teams' => [
             'placeholder_primary_color',

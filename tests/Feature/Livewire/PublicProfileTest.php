@@ -531,3 +531,101 @@ describe('Badge shelf on public profile', function () {
         $this->get('/'.app()->getLocale().'/u/'.$anonymized->slug)->assertNotFound();
     });
 });
+
+// ═══════════════════════════════════════════════════════════
+// HOME AREA (M086/S04-T03)
+// ═══════════════════════════════════════════════════════════
+// The page shows the member's home area (User::homeArea(), D351) — the hub,
+// and the district at neighborhood precision — under the owner's 'location'
+// privacy field and nothing else. Asserted on the rendered HTML (KNOWLEDGE
+// L417), the wording through __() (K004).
+
+describe('Home area on the public profile', function () {
+    it('shows the home city to a guest under a public location setting', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin)->create(['profile_complete' => true]);
+
+        Livewire::test(PublicProfile::class, ['user' => $profileUser])
+            ->assertSeeHtml('data-profile-area')
+            ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('shows the district at neighborhood precision', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin, 'u33db')->create(['profile_complete' => true]);
+        $profileUser->forceFill(['home_district' => 'Kreuzberg'])->save();
+
+        Livewire::test(PublicProfile::class, ['user' => $profileUser->fresh()])
+            ->assertSeeHtml(__('location.content_area_neighborhood', ['city' => 'Berlin', 'district' => 'Kreuzberg']))
+            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('hides the area from a stranger under a friends-only location setting', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'privacy_settings' => ['location' => 'friends'],
+        ]);
+        $viewer = createProfileUser();
+
+        Livewire::actingAs($viewer)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertDontSeeHtml('data-profile-area')
+            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('shows the area to a friend under a friends-only location setting', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'privacy_settings' => ['location' => 'friends'],
+        ]);
+        $viewer = createProfileUser();
+
+        // Mutual follow = friends
+        UserRelationship::follow($viewer, $profileUser);
+        UserRelationship::follow($profileUser, $viewer);
+
+        Livewire::actingAs($viewer)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertSeeHtml('data-profile-area')
+            ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('hides the area from a friend under a nobody location setting', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'privacy_settings' => ['location' => 'nobody'],
+        ]);
+        $viewer = createProfileUser();
+        UserRelationship::follow($viewer, $profileUser);
+        UserRelationship::follow($profileUser, $viewer);
+
+        Livewire::actingAs($viewer)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertDontSeeHtml('data-profile-area')
+            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('shows the area to its owner whatever the setting', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $profileUser = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'privacy_settings' => ['location' => 'nobody'],
+        ]);
+
+        Livewire::actingAs($profileUser)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertSeeHtml('data-profile-area')
+            ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+    });
+
+    it('renders no area for a member without one', function () {
+        $profileUser = createProfileUser();
+
+        Livewire::test(PublicProfile::class, ['user' => $profileUser])
+            ->assertOk()
+            ->assertDontSeeHtml('data-profile-area');
+    });
+});

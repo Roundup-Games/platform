@@ -141,7 +141,7 @@ describe('CreateGame Component — Direct Set + Save', function () {
             ->and($game->price)->toBe(0.0); // default
     });
 
-    it('stores location_id from LocationPicker', function () {
+    it('creates game and stores its location_id', function () {
         $user = gameTestCreateUserWithPermission();
         $location = Location::factory()->create();
         $system = GameSystem::factory()->create();

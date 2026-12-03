@@ -6,6 +6,7 @@ use App\Models\Campaign;
 use App\Models\CampaignParticipant;
 use App\Models\Game;
 use App\Models\GameParticipant;
+use App\Models\Location;
 use App\Models\User;
 use App\Models\UserRelationship;
 use Livewire\Livewire;
@@ -93,6 +94,46 @@ describe('Profile third-party content visibility', function () {
         Livewire::actingAs($viewer)
             ->test(PublicProfile::class, ['user' => $profileUser])
             ->assertViewHas('campaigns', fn ($campaigns) => $campaigns->contains('id', $campaign->id));
+    });
+});
+
+/**
+ * The home area on the profile page (M086/S04-T03) comes from the member's
+ * home area — User::homeArea(), a hub plus an optional district (D351) — and
+ * from nothing else. The linked Location a member may still carry from before
+ * the cut-over is never read: the page shows that member's home city, or no
+ * area at all. Asserted on the rendered HTML (KNOWLEDGE L417), the wording
+ * through __() (K004).
+ */
+describe('home area source on the profile page', function () {
+    it('shows the home city of the home area, never the linked location', function () {
+        $viewer = User::factory()->create(['profile_complete' => true]);
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $legacy = Location::factory()->create(['city' => 'Tokyo', 'country' => 'JP']);
+        $profileUser = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'location_id' => $legacy->id,
+        ]);
+
+        Livewire::actingAs($viewer)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertSeeHtml('data-profile-area')
+            ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']))
+            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Tokyo']));
+    });
+
+    it('renders no area for a member whose only position is a linked location', function () {
+        $viewer = User::factory()->create(['profile_complete' => true]);
+        $legacy = Location::factory()->create(['city' => 'Tokyo', 'country' => 'JP']);
+        $profileUser = User::factory()->create([
+            'profile_complete' => true,
+            'location_id' => $legacy->id,
+        ]);
+
+        Livewire::actingAs($viewer)
+            ->test(PublicProfile::class, ['user' => $profileUser])
+            ->assertDontSeeHtml('data-profile-area')
+            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Tokyo']));
     });
 });
 

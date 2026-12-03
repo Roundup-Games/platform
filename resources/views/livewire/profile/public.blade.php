@@ -41,6 +41,23 @@
                         <p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{{ $profileUser->bio }}</p>
                     @endif
 
+                    @php
+                        // The home area (D351), only under the owner's 'location' privacy field, and
+                        // null when the member has none. Read through User::homeArea() — never the
+                        // retired linked location. homeCity is eager-loaded by the component for
+                        // exactly this case: strict mode refuses a lazy load from a view.
+                        $homeArea = in_array('location', $visibleFields, true) ? $profileUser->homeArea() : null;
+                    @endphp
+                    @if($homeArea !== null)
+                        {{-- 'Berlin area', or 'Berlin - Mitte' at neighborhood precision (terms per D367) --}}
+                        <p class="flex items-center gap-1.5 text-sm text-on-surface-variant mt-1" data-profile-area>
+                            <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1" aria-hidden="true">location_on</span>
+                            {{ $homeArea->districtName() !== null
+                                ? __('location.content_area_neighborhood', ['city' => $homeArea->cityName(), 'district' => $homeArea->districtName()])
+                                : __('location.content_area_hub', ['city' => $homeArea->cityName()]) }}
+                        </p>
+                    @endif
+
                     {{-- Follower/Following Counts --}}
                     <div class="flex gap-4 mt-2 text-sm text-on-surface-variant">
                         <span>

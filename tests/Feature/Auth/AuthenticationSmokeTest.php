@@ -407,7 +407,10 @@ it('resets a password with a valid token and the new password works', function (
     Event::fake([PasswordReset::class]);
     Notification::fake();
 
-    $user = User::factory()->create();
+    // A member whose onboarding is finished lands on the dashboard at sign-in;
+    // a member whose onboarding is pending is sent to the area screen instead,
+    // keeping any parked destination (OnboardingFlowTest).
+    $user = User::factory()->create(['profile_complete' => true]);
     $token = PasswordBroker::createToken($user);
 
     $newPassword = 'Br4ndNew!pass';

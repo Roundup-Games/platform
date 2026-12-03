@@ -236,3 +236,36 @@ describe('social links platforms_count', function () {
             ->and($link->handle)->toBe('0');
     });
 });
+
+// ── Home area block (M086/S04-T03) ───────────────────────────────────────
+// The profile embeds the AreaPicker in profile mode and keeps no phone field.
+// What a member sees is asserted on the rendered HTML (KNOWLEDGE L417), the
+// wording through __() (K004); the Livewire directives stand in for button
+// labels, which the snapshot JSON would otherwise echo.
+
+describe('home area block', function () {
+    it('renders the area block and no phone input', function () {
+        $user = User::factory()->create(['profile_complete' => true]);
+
+        Livewire::actingAs($user)
+            ->test(Show::class)
+            ->assertSeeHtml('id="profile-area"')
+            ->assertSeeHtml(__('location.field_your_area'))
+            ->assertSeeHtml(__('location.content_area_reason'))
+            ->assertSeeHtml('data-area-state="list"')
+            ->assertDontSeeHtml('id="profile-phone"')
+            ->assertDontSee(__('common.field_phone'));
+    });
+
+    it('offers Change and Remove, and never Skip, for a member with an area', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $user = User::factory()->withHomeArea($berlin)->create(['profile_complete' => true]);
+
+        Livewire::actingAs($user)
+            ->test(Show::class)
+            ->assertSeeHtml('data-area-state="confirmed"')
+            ->assertSeeHtml('wire:click="change"')
+            ->assertSeeHtml('wire:click="remove"')
+            ->assertDontSeeHtml('wire:click="skip"');
+    });
+});

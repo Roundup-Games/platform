@@ -96,8 +96,14 @@ Add `data-ph-mask` to any element displaying PII.
 
 **Product / funnel events** (via `PostHogAnalytics`, analytics-only, not in the feed):
 - `user.signed_up` — `signup_method` (email/oauth), `oauth_provider`, `invite_match_count`.
-- `onboarding.started` / `onboarding.completed` — drives the activation funnel.
-- `onboarding.step_completed` — per-step (1-4) drop-off signal; at adoption phase, onboarding friction is the #1 fixable growth lever.
+- `onboarding.area_shown` — the one area screen was shown; `hint_source`. Once per session. The entry of the onboarding funnel. `hint_source` is `ip_country`, `timezone` or null: a device cell only reaches the picker after the first render, through the browser, so a "shown" event never carries `device_cell` (`area_skipped` and the other decision events can). `onboarding.dashboard_reask_shown` behaves the same way.
+- `onboarding.area_confirmed` — the member finished onboarding holding an area; `precision` (`hub` | `neighborhood`), `source` (`declared`: the suggestion, the hub list or a search; `browser`: a device cell; `import`: an area the cut-over carried over).
+- `onboarding.area_refined` — sent in addition to `area_confirmed` when `precision` is `neighborhood`; `source`.
+- `onboarding.area_skipped` — "Skip for now": the member finished onboarding without an area; `hint_source`. The dashboard asks them again.
+- `onboarding.completed` — drives the activation funnel; `area_set` (bool) is its only attribute.
+- `onboarding.dashboard_reask_shown` — the dashboard asked a member who holds no area; `hint_source`. Once per session.
+- `onboarding.dashboard_reask_confirmed` — the member set an area from the dashboard prompt; `precision`, `source`. Closes the re-ask funnel (`dashboard_reask_shown` → `dashboard_reask_confirmed`).
+  - Retired with the four-step wizard (D365), not aliased: `onboarding.started`, `onboarding.step_completed`, and the `location_source`, `provided_phone` and `provided_gender` attributes of `onboarding.completed`. Rebuild any insight that used them on the events above.
 - `user.signed_in` — captured on every authentication (credentials, OAuth, remember-me) via a `Login` event listener. `is_first_session` (authoritative, from `last_login_at`), `remember`, `guard`. The retention signal — makes return-visit frequency and session-gap cohorts measurable. Paired with `$set last_login_at` / `$set_once first_login_at` person properties.
 - `attendance.recorded` — `attendance_status`, `resolution_context` (report/consensus/admin_override/host_cancel), `game_system`, `is_online`, `hours_to_session`. Powers reliability-by-cohort analysis (the platform's differentiator).
 - `discovery.search` — filter signature + `result_count` + `zero_results` flag. Zero-result searches surface unmet demand.
@@ -142,8 +148,9 @@ player. This is structural (opt-in, defaults off) and correct for privacy, but
 it means:
 
 - **Trust the shape, not the absolute rate.** If 40% of consenting users drop
-  off at onboarding step 2, that shape is reliable. But "40% of all users drop
-  off" is an over-estimate — non-consenting users may behave differently.
+  off at the area screen (they skip it, or never answer), that shape is
+  reliable. But "40% of all users skip it" is an over-estimate —
+  non-consenting users may behave differently.
 - **Calibrate with the consent rate.** The `analytics_consent` column on
   authenticated users is the authoritative first-party denominator. Compare it
   to the `consent.analytics_granted` event count for the PostHog-visible rate.

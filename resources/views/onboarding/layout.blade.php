@@ -23,6 +23,9 @@
 
         {{-- Fonts: self-hosted Inter (body) + Noto Serif (headings) + Material Symbols (icons) via @font-face in app.css --}}
 
+        {{-- Livewire config only — the Livewire + Alpine runtime itself is bundled through Vite (resources/js/app.js), and asset injection is off (config/livewire.php). The config must execute before app.js runs, or the bundled runtime starts Livewire itself on DOMContentLoaded, a second time after app.js's own Livewire.start(): Alpine boots twice, dies with "Cannot redefine property: $persist", and every wire:click on this screen is dead (Skip and Confirm included — caught by e2e/onboarding.spec.ts). The same line, for the same reason, as layouts/app.blade.php and public-layout.blade.php. --}}
+        @livewireScriptConfig
+
         {{-- Scripts --}}
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>

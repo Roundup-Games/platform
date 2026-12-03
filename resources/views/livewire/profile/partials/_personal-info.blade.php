@@ -73,13 +73,6 @@
         </div>
 
         <div>
-            <label for="profile-phone" class="block text-sm font-medium text-on-surface mb-1">{{ __('common.field_phone') }}</label>
-            <input type="tel" id="profile-phone" wire:model="phone" placeholder="+49 151 1234567"
-                   class="w-full rounded-lg bg-surface-container-high border border-transparent px-4 py-2.5 shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant/50" />
-            @error('phone') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
-        </div>
-
-        <div>
             <label for="profile-bio" class="block text-sm font-medium text-on-surface mb-1">{{ __('profile.field_bio') }}</label>
             <textarea id="profile-bio" wire:model="bio" rows="3" maxlength="500"
                       placeholder="{{ __('profile.placeholder_bio') }}"
@@ -136,9 +129,10 @@
             @error('timezone') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
         </div>
 
-        <div>
-            <label class="block text-sm font-medium text-on-surface mb-1">{{ __('common.field_location') }}</label>
-            <livewire:components.location-picker :location-id="$locationId" />
+        {{-- Your area (D351, D353): the AreaPicker saves through HomeAreaService itself, so nothing here waits on a child event (D328). No address, no phone — a hub and, at most, a neighborhood. --}}
+        <div id="profile-area">
+            <label class="block text-sm font-medium text-on-surface mb-1">{{ __('location.field_your_area') }}</label>
+            <livewire:components.area-picker mode="profile" />
         </div>
     </div>
 </section>

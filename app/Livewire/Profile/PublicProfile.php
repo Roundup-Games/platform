@@ -164,6 +164,12 @@ class PublicProfile extends Component
         if (in_array('vibes', $this->visibleFields, true)) {
             $eagerLoads[] = 'favoriteVibes';
         }
+        // The home area shown on the profile reads homeCity (User::homeArea()).
+        // Strict mode refuses a lazy load from the view, so it is loaded here,
+        // under the same rule as the other fields.
+        if (in_array('location', $this->visibleFields, true)) {
+            $eagerLoads[] = 'homeCity';
+        }
 
         if ($eagerLoads !== []) {
             $this->profileUser->load($eagerLoads);

@@ -42,6 +42,15 @@
 
 <div class="py-4">
     <div class="max-w-7xl mx-auto space-y-6">
+        {{-- The dashboard re-ask (D353): a member without an area is asked here, first thing,
+             in both modes. The AreaPicker captures onboarding.dashboard_reask_* itself, once
+             per session; a member who has an area never sees the picker on this page. --}}
+        @if(auth()->user() !== null && ! auth()->user()->hasHomeArea())
+            <section class="bg-surface-container-lowest rounded-xl shadow-ambient p-6" data-dashboard-area-prompt>
+                <livewire:components.area-picker mode="prompt" />
+            </section>
+        @endif
+
         @if($partial !== null)
             @include($partial, $partialData)
         @endif

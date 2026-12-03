@@ -108,7 +108,7 @@ it('sends a profile-incomplete member to onboarding without consuming the discor
     // member with a live intent to the game target. Simulate the member having
     // finished onboarding (profile_complete=true) and re-driving the OAuth
     // callback with the intent still live — this is the exact post-onboarding
-    // redirect contract CompleteProfile::complete() honors via consume().
+    // redirect contract SetHomeArea (the area screen) honours via consume().
     $user->update(['profile_complete' => true]);
 
     Socialite::shouldReceive('driver->user')->andReturn(discordJoinSocialiteUser('111222333444555666', 'newcomer@discord.com', 'Newcomer'));
@@ -204,7 +204,7 @@ it('sends an authed discord link with a live intent to onboarding when profile i
         ])
         ->get('/auth/discord/callback');
 
-    // Sent to onboarding (NOT the game yet); CompleteProfile::complete() then
+    // Sent to onboarding (NOT the game yet); the area screen (SetHomeArea) then
     // consumes the intent and lands them on the game.
     $response->assertRedirect();
     expect($response->headers->get('Location'))->toContain('/onboarding')

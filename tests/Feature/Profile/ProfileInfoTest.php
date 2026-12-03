@@ -23,7 +23,6 @@ it('can save profile information', function () {
         ->set('gender', 'non-binary')
         ->set('gender_consent', true)
         ->set('pronouns', 'they/them')
-        ->set('phone', '+15559876543')
         ->call('saveProfile')
         ->assertSet('saved', true);
 
@@ -33,8 +32,37 @@ it('can save profile information', function () {
         ->email->toBe('updated@example.com')
         ->gender->toBe('non-binary')
         ->gender_consent->toBeTrue()
-        ->pronouns->toBe('they/them')
-        ->phone->toBe('+15559876543');
+        ->pronouns->toBe('they/them');
+});
+
+// ── Retired columns (M086/S04-T03) ────────────────────
+// users.phone and users.location_id exist until S07 drops them (the slice's
+// integration closure). The profile owns neither any more: a save must leave
+// whatever a member carried from before exactly as it is — never cleared,
+// never written.
+
+it('leaves the retired phone and location columns untouched on save', function () {
+    $legacyLocation = Location::factory()->create([
+        'city' => 'Tokyo',
+        'country' => 'JP',
+    ]);
+    $user = User::factory()->create([
+        'profile_complete' => true,
+        'phone' => '+49 151 1234567',
+        'location_id' => $legacyLocation->id,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test(Show::class)
+        ->set('name', 'Updated Name')
+        ->call('saveProfile')
+        ->assertHasNoErrors()
+        ->assertSet('saved', true);
+
+    expect($user->fresh())
+        ->name->toBe('Updated Name')
+        ->phone->toBe('+49 151 1234567')
+        ->location_id->toBe($legacyLocation->id);
 });
 
 it('can save game preferences independently', function () {
@@ -101,22 +129,19 @@ it('logs profile update event', function () {
 
 // ── Language Display ──────────────────────────────────
 
-it('loads preferred_language and location on mount', function () {
-    $location = Location::factory()->create([
-        'name' => 'Berlin',
-        'city' => 'Berlin',
-        'country' => 'DE',
-    ]);
-    $user = User::factory()->create([
+it('loads preferred_language on mount and shows the home area from the row', function () {
+    $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+    $user = User::factory()->withHomeArea($berlin)->create([
         'profile_complete' => true,
         'preferred_language' => ContentLanguage::De,
-        'location_id' => $location->id,
     ]);
 
     Livewire::actingAs($user)
         ->test(Show::class)
         ->assertSet('preferredLanguage', 'de')
-        ->assertSet('locationId', $location->id);
+        ->assertSeeHtml('id="profile-area"')
+        ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']))
+        ->assertDontSeeHtml('id="profile-phone"');
 });
 
 it('persists preferred_language on save', function () {
