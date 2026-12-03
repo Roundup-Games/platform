@@ -1,4 +1,4 @@
-<div x-data="{ showCityInput: false }">
+<div>
     {{-- ── Header ────────────────────────────────────────────────── --}}
     <section class="bg-primary text-on-primary">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
@@ -15,54 +15,13 @@
                        class="w-full pl-10 pr-4 py-2.5 bg-on-primary/10 border border-on-primary/20 rounded-full text-on-primary placeholder:text-on-primary/50 focus:bg-on-primary/20 focus:border-on-primary/40 focus:ring-2 focus:ring-on-primary/20" />
             </div>
 
-            {{-- Location bar: the directory is proximity-aware, so location
-                 controls live in the header next to search rather than in the
-                 filter rail. Verified commercial venues disclose precise
+            {{-- Location line: the directory is proximity-aware, so where the
+                 visitor stands lives in the header next to search rather than in
+                 the filter rail. Verified commercial venues disclose precise
                  distance safely (LocationDisclosureService), so "nearest" is a
                  first-class sort here. --}}
-            <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                @if($hasLocation)
-                    <span class="inline-flex items-center gap-1.5 text-on-primary/90">
-                        <span class="material-symbols-outlined text-base" aria-hidden="true">my_location</span>
-                        {{ __('venues.content_directory_showing_near_you') }}
-                    </span>
-                    <button wire:click="locateMe" type="button"
-                            class="text-on-primary/80 hover:text-on-primary underline-offset-2 hover:underline">
-                        {{ __('location.action_change_location') }}
-                    </button>
-                    <button wire:click="clearLocation" type="button"
-                            class="text-on-primary/80 hover:text-on-primary underline-offset-2 hover:underline">
-                        {{ __('venues.action_directory_clear_location') }}
-                    </button>
-                @else
-                    <button wire:click="locateMe" type="button"
-                            class="inline-flex items-center gap-1.5 px-4 py-2 bg-on-primary/15 hover:bg-on-primary/25 border border-on-primary/20 rounded-full text-on-primary text-sm font-medium transition-colors">
-                        <span class="material-symbols-outlined text-base" aria-hidden="true">my_location</span>
-                        {{ __('venues.action_directory_use_my_location') }}
-                    </button>
-                    <button x-on:click="showCityInput = !showCityInput" type="button"
-                            class="text-on-primary/80 hover:text-on-primary underline-offset-2 hover:underline">
-                        {{ __('location.field_or_enter_your_city') }}
-                    </button>
-                    {{-- Manual city search (geocoded → guest location) --}}
-                    <div x-show="showCityInput" x-transition class="w-full max-w-sm mt-1">
-                        <form wire:submit.prevent="searchCity" class="flex gap-2">
-                            <input type="text"
-                                   wire:model="cityQuery"
-                                   placeholder="{{ __('location.field_enter_your_city') }}"
-                                   aria-label="{{ __('location.field_city_name') }}"
-                                   class="flex-1 px-4 py-2 rounded-full bg-on-primary/10 border border-on-primary/20 text-on-primary placeholder:text-on-primary/50 focus:bg-on-primary/20 focus:border-on-primary/40 text-sm" />
-                            <button type="submit"
-                                    class="inline-flex items-center justify-center px-4 py-2 bg-on-primary/20 hover:bg-on-primary/30 rounded-full text-on-primary transition-colors"
-                                    aria-label="{{ __('discovery.action_search') }}">
-                                <span class="material-symbols-outlined text-base" aria-hidden="true">search</span>
-                            </button>
-                        </form>
-                        @error('cityQuery')
-                            <p class="text-xs text-error mt-1">{{ $message }}</p>
-                        @enderror
-                    </div>
-                @endif
+            <div class="mt-4">
+                @include('livewire.components.partials.location-line', ['variant' => 'directory'])
             </div>
         </div>
     </section>

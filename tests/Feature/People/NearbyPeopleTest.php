@@ -82,7 +82,7 @@ class NearbyPeopleTest extends TestCase
         // Fresh component so computed cache is clean and picks up the warmed cache
         $component = Livewire::actingAs($this->user)
             ->test(PeoplePage::class)
-            ->call('onGuestLocationUpdated', 48.1351, 11.5820, 'test')
+            ->call('onGuestLocationUpdated', 'u281z', 'manual')
             ->set('activeTab', 'nearby');
 
         $nearbyUsers = $component->get('nearbyUsers');
@@ -130,7 +130,7 @@ class NearbyPeopleTest extends TestCase
             ->test(PeoplePage::class);
 
         // Set guest location to Munich
-        $component->call('onGuestLocationUpdated', 48.1351, 11.5820, 'test');
+        $component->call('onGuestLocationUpdated', 'u281z', 'manual');
         $component->set('activeTab', 'nearby');
 
         $nearbyUsers = $component->get('nearbyUsers');

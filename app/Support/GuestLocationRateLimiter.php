@@ -8,16 +8,18 @@ use Illuminate\Support\Facades\RateLimiter;
 /**
  * The per-session/IP budget for browser-reported coarse locations (MEDIUM-4).
  *
- * Two surfaces accept a position the browser vouches for: the guest
- * coordinate bridge (HasGuestLocation, lat/lng for proximity ranking) and
- * the home-area cell bridge (AreaPicker, a geohash-5 cell that drives an
+ * Two surfaces accept a position the browser vouches for, and both now take
+ * a geohash-5 cell and nothing finer: the guest browse bridge
+ * (HasGuestLocation, a cell that becomes the centre proximity ranking runs
+ * from) and the home-area cell bridge (AreaPicker, a cell that drives an
  * upstream lookup). Both draw on ONE budget — the key is the session and
  * the IP, not the component — so a client cannot double its allowance by
  * alternating surfaces, and neither surface can be driven upstream at will.
  *
- * Combined with the 5 km grid snap of the coordinate surface, this caps
- * brute-force trilateration yield at ≥5 km of uncertainty regardless of how
- * many spoofed vantage points an attacker slow-rolls under the limit.
+ * Combined with the 5 km distance grid snap, this caps brute-force
+ * trilateration yield at ≥5 km of uncertainty regardless of how many
+ * spoofed cells an attacker slow-rolls under the limit — and a cell is
+ * already kilometres wide, so the vantage points themselves are coarse.
  */
 final class GuestLocationRateLimiter
 {

@@ -5,6 +5,7 @@ use App\Livewire\People\PeoplePage;
 use App\Models\City;
 use App\Models\User;
 use App\Models\UserRelationship;
+use App\Services\Geohash;
 use App\Services\PeopleDiscoveryService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -329,11 +330,10 @@ describe('PeoplePage nearby origin', function () {
         $home = $viewer->homeCoordinates();
         app(PeopleDiscoveryService::class)->computeAndCache($viewer, $home['lat'], $home['lng']);
 
-        // A guest location left over from another page, far away in Munich.
+        // A browse cell left over from another page, far away in Munich.
         $component = Livewire::actingAs($viewer)
             ->test(PeoplePage::class)
-            ->set('guestLat', 48.1351)
-            ->set('guestLng', 11.5820);
+            ->set('guestCell', 'u281z');
 
         // The poll's warm-up check looks under the home tile, where the cache
         // is warm: no job. Under the Munich guest tile it would be cold.
@@ -349,20 +349,22 @@ describe('PeoplePage nearby origin', function () {
     it('falls back to the guest location when the member has no home area', function () {
         $viewer = createPeoplePageUser();
 
-        $neighborHub = City::factory()->canonical(['latitude' => 52.5164, 'longitude' => 13.3777])->create();
+        // The neighbour lives in the viewer's browse cell (u33db, centre 52.5366/13.3813).
+        $neighborHub = City::factory()->canonical(['latitude' => 52.5254, 'longitude' => 13.3875])->create();
         User::factory()->withHomeArea($neighborHub)->create([
             'name' => 'Guest-Area Neighbor',
             'profile_complete' => true,
             'email_verified_at' => now(),
         ]);
 
-        // The viewer's cache, warmed under the tile of the guest coordinates.
-        app(PeopleDiscoveryService::class)->computeAndCache($viewer, 52.5163, 13.3777);
+        // The viewer's cache, warmed under the tile of the browse cell's
+        // centre — where the component stands (a fix is reduced to a cell).
+        $cellCentre = Geohash::cellCentre('u33db');
+        app(PeopleDiscoveryService::class)->computeAndCache($viewer, $cellCentre['lat'], $cellCentre['lng']);
 
         Livewire::actingAs($viewer)
             ->test(PeoplePage::class)
-            ->set('guestLat', 52.5163)
-            ->set('guestLng', 13.3777)
+            ->set('guestCell', 'u33db')
             ->set('activeTab', 'nearby')
             ->assertSee('Guest-Area Neighbor');
     });

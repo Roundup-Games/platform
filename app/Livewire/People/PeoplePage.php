@@ -101,7 +101,7 @@ class PeoplePage extends Component
 
     /**
      * Where the viewer stands for the nearby tab: their home area (D351)
-     * when they have one, else the browser's guest location. Either can be
+     * when they have one, else the browser's coarse cell. Either can be
      * absent, and then there is nothing to discover from.
      *
      * @return array{0: float|null, 1: float|null} [lat, lng]
@@ -110,7 +110,13 @@ class PeoplePage extends Component
     {
         $home = $this->authUser->homeCoordinates();
 
-        return $home !== null ? [$home['lat'], $home['lng']] : [$this->guestLat, $this->guestLng];
+        if ($home !== null) {
+            return [$home['lat'], $home['lng']];
+        }
+
+        $cell = $this->guestCoordinates();
+
+        return $cell !== null ? [$cell['lat'], $cell['lng']] : [null, null];
     }
 
     /**

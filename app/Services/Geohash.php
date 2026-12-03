@@ -313,6 +313,30 @@ class Geohash
     }
 
     /**
+     * Whether a value is a cell of exactly the given length: only base-32
+     * characters (no a, i, l, o), lower case, and nothing else — not even a
+     * trailing newline. PCRE's `$` also matches just before a final newline,
+     * so the pattern is anchored with `D`; a bare `$` admits "u33d9\n" (MEM2081).
+     *
+     * Every value a browser sends as a cell goes through here before it is
+     * looked up, stored, or turned into a centre.
+     *
+     * @param  int<1, max>  $length
+     */
+    public static function isValidCell(string $cell, int $length = 5): bool
+    {
+        return preg_match(self::cellPattern($length), $cell) === 1;
+    }
+
+    /**
+     * @param  positive-int  $length
+     */
+    private static function cellPattern(int $length): string
+    {
+        return '/^[0-9bcdefghjkmnpqrstuvwxyz]{'.$length.'}$/D';
+    }
+
+    /**
      * Reject any cell that is not a non-empty lowercase base-32 string.
      *
      * prefixBounds() tolerates a stray character and decodes the valid part;
@@ -324,7 +348,7 @@ class Geohash
      */
     private static function assertValidCell(string $cell): void
     {
-        if (preg_match('/^[0-9bcdefghjkmnpqrstuvwxyz]+$/', $cell) !== 1) {
+        if (preg_match('/^[0-9bcdefghjkmnpqrstuvwxyz]+$/D', $cell) !== 1) {
             throw new InvalidArgumentException('A geohash cell must be a non-empty string of base-32 characters.');
         }
     }

@@ -51,13 +51,16 @@ const CONSENT_BANNER = '.js-cookie-consent';
 const CONSENT_REJECT_OPTIONAL = '.js-cookie-consent-reject-optional';
 
 /**
- * A guest's cached device fix, the way guest-location.js persists it under
- * 'rg_location' ({ lat, lng, source, timestamp }). getGuestCell() answers a
- * cell only for a fix whose source is 'browser' — a typed browse city is never
- * a suggestion (R007) — so this is what makes the screen offer one. The point
- * is Munich's centroid, a hub the dev registry holds.
+ * A guest's cached device cell, the way guest-location.js persists it under
+ * 'rg_cell' ({ cell, source, label, timestamp }). getGuestCell() answers a
+ * cell only when its source is 'browser' — a typed browse city is never a
+ * suggestion (R007) — so this is what makes the screen offer one. The cell is
+ * Munich's centroid (geohash-5 u281z), a hub the dev registry holds.
  */
-const DEVICE_FIX = { lat: 48.1371, lng: 11.5754 };
+const DEVICE_CELL = 'u281z';
+
+/** A pre-M086 visitor's cache: a precise fix under the legacy key. */
+const LEGACY_DEVICE_FIX = { lat: 48.1371, lng: 11.5754 };
 
 /**
  * Create a member through the real sign-up form and follow the fresh account
@@ -124,19 +127,19 @@ test('a fresh account meets the one area screen, and Skip finishes onboarding fo
     await expect(page.locator(HUB_LIST)).toHaveCount(0);
 });
 
-test('a device fix yields a suggestion, and choosing a different area shows the hub list', async ({ browser }) => {
-    // A context of this test's own, with the guest's device fix seeded before
+test('a device cell yields a suggestion, and choosing a different area shows the hub list', async ({ browser }) => {
+    // A context of this test's own, with the guest's device cell seeded before
     // any page script runs. It inherits nothing from the config, so the base
     // URL is passed explicitly.
     const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     await context.addInitScript(
-        (fix) => {
+        (cell) => {
             window.localStorage.setItem(
-                'rg_location',
-                JSON.stringify({ ...fix, source: 'browser', timestamp: Date.now() }),
+                'rg_cell',
+                JSON.stringify({ cell, source: 'browser', label: null, timestamp: Date.now() }),
             );
         },
-        DEVICE_FIX,
+        DEVICE_CELL,
     );
     const page = await context.newPage();
 
@@ -154,6 +157,41 @@ test('a device fix yields a suggestion, and choosing a different area shows the 
         await expect(page.locator(HUB_LIST)).toBeVisible();
         expect(await page.locator(HUB_BUTTON).count()).toBeGreaterThan(0);
         await expect(page.locator(SUGGESTION)).toHaveCount(0);
+    } finally {
+        await context.close();
+    }
+}, { timeout: 60_000 });
+
+test('a legacy precise fix is reduced to its cell and removed, and still yields the suggestion', async ({ browser }) => {
+    // A visitor who last came before the cell-only bridge still holds a
+    // precise fix under the old key. The module reduces it to a cell once,
+    // keeps that, and deletes the precise copy — so the browser forgets the
+    // fix while the member keeps their coarse location (D352, D360).
+    const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    await context.addInitScript(
+        (fix) => {
+            window.localStorage.setItem(
+                'rg_location',
+                JSON.stringify({ ...fix, source: 'browser', timestamp: Date.now() }),
+            );
+        },
+        LEGACY_DEVICE_FIX,
+    );
+    const page = await context.newPage();
+
+    try {
+        await signUpThroughTheRealForm(page);
+
+        await expect(page.locator(SUGGESTION)).toBeVisible({ timeout: 20_000 });
+
+        const stored = await page.evaluate(() => ({
+            legacy: window.localStorage.getItem('rg_location'),
+            cell: window.localStorage.getItem('rg_cell'),
+        }));
+        expect(stored.legacy).toBeNull();
+        expect(stored.cell).not.toBeNull();
+        expect(stored.cell).not.toContain(String(LEGACY_DEVICE_FIX.lat));
+        expect(JSON.parse(stored.cell ?? '{}').cell).toBe(DEVICE_CELL);
     } finally {
         await context.close();
     }

@@ -1,72 +1,166 @@
 /**
- * GuestLocation — browser-side geolocation helper for unauthenticated visitors.
+ * GuestLocation — a visitor's coarse location, for guests and members alike.
  *
- * Storage key : rg_location
- * Shape       : { lat: number, lng: number, source: string, timestamp: number }
+ * Storage key : rg_cell
+ * Shape       : { cell: string, source: string, label: string|null, timestamp: number }
  * TTL         : 30 days
  *
- * Per D034: persisted in localStorage only (no server-side round-trip for guests).
- * On sign-up the values are carried into the onboarding profile location step.
+ * A cell is all this module ever keeps or sends: a geohash-5 cell (about
+ * 4.9 km × 3.0 km at Berlin's latitude) that a device fix is reduced to
+ * before it leaves the browser, or that the server handed back for a city
+ * the visitor typed. The precise fix exists only inside the Geolocation
+ * API's success callback and is dropped as soon as its cell is computed —
+ * never persisted, never dispatched (D352, D360, R121).
  *
- * The browse-location functions below keep a precise position for
- * proximity ranking. The two at the bottom (getGuestCell,
- * requestBrowserCell) are the only path towards a member's home area: they
- * reduce a fix to a geohash-5 cell, and a cell is all a caller receives.
+ * Per D034 the value lives in localStorage only; there is no server-side
+ * store for a guest. Two sources share the one entry:
+ *   'browser' — a device fix, reduced to a cell. The only source that is
+ *                ever offered as a member's home-area hint.
+ *   'manual'  — a city the visitor typed, resolved by the server to a cell
+ *                and a label. A search filter, never a home hint (R007).
+ *
+ * Events:
+ *   'guest-location-updated' — { cell, source } dispatched on window; the
+ *   HasGuestLocation trait listens for it. Never registered here: callers
+ *   reach this module through $this->js().
  */
 
 import { encode as encodeGeohash } from './geohash.js';
 
-const STORAGE_KEY = 'rg_location';
+const STORAGE_KEY = 'rg_cell';
+
+/** The pre-M086 cache: a precise fix as { lat, lng, source, timestamp }. Read once, then removed. */
+const LEGACY_STORAGE_KEY = 'rg_location';
+
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-const MAX_CACHE_AGE_MS = 300_000; // 5 minutes -- reuse cached position within this window
+
+const MAX_CACHE_AGE_MS = 300_000; // 5 minutes -- reuse a cached position within this window
+
+/** Length of the cell a fix or a resolved city is reduced to. */
+const CELL_PRECISION = 5;
 
 /**
- * Read cached guest location from localStorage.
+ * The cached entry parsed, when it is a usable one; otherwise removed.
  *
- * @returns {Promise<{lat: number, lng: number, source: string}|null>}
- *   Resolves null when absent or expired.
+ * @returns {{cell: string, source: string, label: string|null}|null}
  */
-export function getGuestLocation() {
-    return new Promise((resolve) => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return resolve(null);
+function readEntry() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
 
-            const data = JSON.parse(raw);
+        const data = JSON.parse(raw);
 
-            if (!data || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
-                localStorage.removeItem(STORAGE_KEY);
-                return resolve(null);
-            }
-
-            // Expired?
-            if (data.timestamp && Date.now() - data.timestamp > TTL_MS) {
-                localStorage.removeItem(STORAGE_KEY);
-                return resolve(null);
-            }
-
-            resolve({ lat: data.lat, lng: data.lng, source: data.source || 'unknown' });
-        } catch (_e) {
-            resolve(null);
+        if (!data || typeof data.cell !== 'string' || typeof data.source !== 'string'
+            || !/^[0-9bcdefghjkmnpqrstuvwxyz]{5}$/.test(data.cell)) {
+            localStorage.removeItem(STORAGE_KEY);
+            return null;
         }
-    });
+
+        if (typeof data.timestamp !== 'number' || Date.now() - data.timestamp > TTL_MS) {
+            localStorage.removeItem(STORAGE_KEY);
+            return null;
+        }
+
+        return {
+            cell: data.cell,
+            source: data.source,
+            label: typeof data.label === 'string' && data.label !== '' ? data.label : null,
+        };
+    } catch (_e) {
+        return null;
+    }
 }
 
 /**
- * Persist guest location to localStorage.
+ * A pre-M086 visitor still holds a precise fix under the legacy key. Reduce
+ * it to its cell once, keep that, and delete the precise copy — a returning
+ * visitor keeps a coarse location and the browser forgets the fix.
+ */
+function migrateLegacyFix() {
+    try {
+        const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (!raw) return null;
+
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+
+        const data = JSON.parse(raw);
+
+        if (!data || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
+            return null;
+        }
+
+        if (typeof data.timestamp === 'number' && Date.now() - data.timestamp > TTL_MS) {
+            return null;
+        }
+
+        const cell = encodeGeohash(data.lat, data.lng, CELL_PRECISION);
+        const source = data.source === 'browser' ? 'browser' : 'manual';
+
+        return { cell, source, label: null };
+    } catch (_e) {
+        return null;
+    }
+}
+
+/**
+ * The visitor's cached cell, whatever its source — what a page replays on
+ * mount so a returning visitor is not asked again.
  *
- * @param {number} lat
- * @param {number} lng
- * @param {string} source — e.g. 'browser', 'manual'
+ * @returns {Promise<{cell: string, source: string, label: string|null}|null>}
+ *   Resolves null when nothing usable is cached. Never rejects.
+ */
+export async function getCachedCell() {
+    const cached = readEntry();
+    if (cached !== null) {
+        return cached;
+    }
+
+    const migrated = migrateLegacyFix();
+
+    if (migrated !== null) {
+        setGuestCell(migrated.cell, migrated.source, migrated.label);
+    }
+
+    return migrated;
+}
+
+/**
+ * The cached cell when it came from a device fix: the one thing that is
+ * ever offered as a member's home-area hint. A typed city is a search
+ * filter and never a suggestion (R007). Shares the 30-day TTL, so a stale
+ * fix is not a hint either.
+ *
+ * @returns {Promise<{cell: string, source: string}|null>}
+ *   Resolves { cell, source: 'browser' }, or null. Never rejects.
+ */
+export async function getGuestCell() {
+    const cached = await getCachedCell();
+
+    if (!cached || cached.source !== 'browser') {
+        return null;
+    }
+
+    return { cell: cached.cell, source: cached.source };
+}
+
+/**
+ * Persist a cell. The only writer: nothing finer than a cell can be stored.
+ *
+ * @param {string} cell   a geohash-5 cell
+ * @param {string} source 'browser' or 'manual'
+ * @param {string|null} [label] the city name for a typed city, else null
  */
 // CodeQL [js/cleartext-storage-of-sensitive-information] is a false positive here:
-// these are the user's own coarse city-level coordinates (enableHighAccuracy: false),
-// stored client-side because guests have no server session. The Geolocation API already
-// exposes these values to all JS on the page. Encrypting would be security theater
-// since the decryption key would also be client-side.
-export function setGuestLocation(lat, lng, source) {
+// the stored value is a geohash-5 cell (kilometres wide), which identifies an
+// area, never a person, and is the same value the member's home area holds.
+export function setGuestCell(cell, source, label = null) {
     try {
-        const payload = { lat, lng, source, timestamp: Date.now() };
+        if (!/^[0-9bcdefghjkmnpqrstuvwxyz]{5}$/.test(cell)) {
+            return;
+        }
+
+        const payload = { cell, source, label, timestamp: Date.now() };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); // CodeQL [js/cleartext-storage-of-sensitive-information]
     } catch (_e) {
         // localStorage may be full or disabled — fail silently.
@@ -74,118 +168,24 @@ export function setGuestLocation(lat, lng, source) {
 }
 
 /**
- * Request the browser's geolocation via the Geolocation API.
- *
- * On success the coordinates are automatically persisted via setGuestLocation.
- *
- * @param {{ timeout?: number }} [options]
- * @returns {Promise<{lat: number, lng: number}>}
+ * Forget the cached cell. What a "clear location" control triggers; the
+ * legacy precise fix goes with it.
  */
-export function requestBrowserLocation({ timeout = 10000 } = {}) {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) {
-            return reject(new Error('Geolocation is not supported by this browser.'));
-        }
-
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                const lat = position.coords.latitude;
-                const lng = position.coords.longitude;
-                setGuestLocation(lat, lng, 'browser');
-                resolve({ lat, lng });
-            },
-            (error) => {
-                switch (error.code) {
-                    case error.PERMISSION_DENIED:
-                        reject(new Error('Location permission denied.'));
-                        break;
-                    case error.POSITION_UNAVAILABLE:
-                        reject(new Error('Location unavailable.'));
-                        break;
-                    case error.TIMEOUT:
-                        reject(new Error('Location request timed out.'));
-                        break;
-                    default:
-                        reject(new Error('Unknown geolocation error.'));
-                }
-            },
-            { enableHighAccuracy: false, timeout, maximumAge: MAX_CACHE_AGE_MS },
-        );
-    });
-}
-
-/**
- * Dispatch guest coordinates to Livewire via a browser event.
- *
- * Livewire components listen with `@listener('guest-location-updated')` or
- * `#[On('guest-location-updated')]` on the PHP side.
- *
- * @param {number} lat
- * @param {number} lng
- */
-export function dispatchToLivewire(lat, lng) {
-    window.dispatchEvent(
-        new CustomEvent('guest-location-updated', { detail: { lat, lng } }),
-    );
-}
-
-/**
- * Convenience: request browser location, persist, and notify Livewire in one call.
- *
- * @returns {Promise<{lat: number, lng: number}>}
- */
-export async function locateAndDispatch() {
-    const { lat, lng } = await requestBrowserLocation();
-    dispatchToLivewire(lat, lng);
-    return { lat, lng };
-}
-
-/*
- * Home-area hints (D352, D360).
- *
- * A member's device fix must be reduced to a geohash-5 cell (about 4.9 km ×
- * 3.0 km at Berlin's latitude) before it reaches the server. Both functions
- * below answer with a cell and nothing finer, and neither registers a
- * request listener: components call them through $this->js() and receive
- * the answer as a browser event (the HasGuestLocation pattern).
- */
-
-/** Length of the cell a position is reduced to for a home-area hint. */
-const CELL_PRECISION = 5;
-
-/**
- * The cached guest location reduced to a home-area cell.
- *
- * Only a real browser fix counts: a typed browse city (source 'manual') is
- * a search filter, never a home hint. Shares getGuestLocation()'s 30-day
- * TTL, so a stale fix is not a hint either.
- *
- * @returns {Promise<{cell: string, source: string}|null>}
- *   Resolves { cell, source: 'browser' }, or null when there is no usable
- *   browser fix. Never rejects.
- */
-export async function getGuestCell() {
-    const location = await getGuestLocation();
-
-    if (!location || location.source !== 'browser') {
-        return null;
-    }
-
+export function clearGuestCell() {
     try {
-        return { cell: encodeGeohash(location.lat, location.lng, CELL_PRECISION), source: location.source };
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch (_e) {
-        // A cached fix outside the valid ranges cannot be a position.
-        return null;
+        // localStorage may be disabled — fail silently.
     }
 }
 
 /**
- * Ask the Geolocation API once and reduce the fix to a home-area cell.
+ * Ask the Geolocation API once and reduce the fix to a cell.
  *
- * Unlike requestBrowserLocation() this persists nothing: the precise fix
- * exists only inside the success callback and is dropped as soon as its
- * cell has been computed. Low accuracy is requested on purpose — a cell is
- * kilometres wide.
+ * Nothing is persisted here: the precise fix exists only inside the success
+ * callback and is dropped as soon as its cell has been computed. Low
+ * accuracy is requested on purpose — a cell is kilometres wide.
  *
  * @param {{ timeout?: number }} [options]
  * @returns {Promise<{cell: string}|null>}
@@ -214,13 +214,53 @@ export function requestBrowserCell({ timeout = 10000 } = {}) {
     });
 }
 
+/**
+ * Hand a cell to Livewire. The HasGuestLocation trait listens for this.
+ *
+ * @param {string} cell
+ * @param {string} source
+ */
+export function dispatchCellToLivewire(cell, source) {
+    window.dispatchEvent(
+        new CustomEvent('guest-location-updated', { detail: { cell, source } }),
+    );
+}
+
+/**
+ * Convenience: one Geolocation API call, its cell kept and sent, in one
+ * call. What the "use my location" buttons trigger.
+ *
+ * @returns {Promise<{cell: string}|null>} null when no fix was obtained
+ */
+export async function locateAndDispatch() {
+    const result = await requestBrowserCell();
+
+    if (result === null) {
+        return null;
+    }
+
+    setGuestCell(result.cell, 'browser');
+
+    // A fresh cell makes any pre-M086 precise copy moot: drop it now rather
+    // than at the next read.
+    try {
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch (_e) {
+        // localStorage may be disabled — the cell was already sent.
+    }
+
+    dispatchCellToLivewire(result.cell, 'browser');
+
+    return result;
+}
+
 // Expose on window for console / Blade script-tag usage.
 window.GuestLocation = {
-    getGuestLocation,
-    setGuestLocation,
-    requestBrowserLocation,
-    dispatchToLivewire,
-    locateAndDispatch,
+    getCachedCell,
     getGuestCell,
+    setGuestCell,
+    clearGuestCell,
     requestBrowserCell,
+    dispatchCellToLivewire,
+    locateAndDispatch,
 };

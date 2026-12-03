@@ -44,7 +44,7 @@ return [
     'content_sessions' => 'Runden',
     'content_count_sessions' => '{1} :count Runde|[2,*] :count Runden',
     'content_sessions_this_week' => '{1} Runde diese Woche|[2,*] Runden diese Woche',
-    'content_share_your_location_and_browse' => 'Teile Deinen Standort und entdecke Spielrunden, Kampagnen und Events in Deiner Umgebung. Filtere nach Spieltyp, Datum oder Erfahrungsstufe — passend zu Deinem Leben.',
+    'content_set_a_location_and_browse' => 'Lege einen Standort fest und entdecke Spielrunden, Kampagnen und Events in Deiner Umgebung. Filtere nach Spieltyp, Datum oder Erfahrungsstufe — passend zu Deinem Leben.',
     'content_show_me_sessions_near_me' => 'Zeige mir Runden in meiner Nähe',
     'content_start_a_recurring_campaign_sessions' => 'Starte eine wiederkehrende Kampagne — Runden werden aus Deinem Zeitplan erstellt.',
     'content_transparent_sessions' => 'Transparente Runden',

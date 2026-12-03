@@ -66,7 +66,6 @@ return [
     'label_event_type_other' => 'Sonstiges',
     'content_registration_window' => 'Anmeldezeitraum',
     'content_reject_this_registration' => 'Diese Anmeldung ablehnen?',
-    'content_select_the_games_you_enjoy' => 'Wähle die Spiele, die Dir gefallen — das nutzen wir, um Dir Runden und Events zu empfehlen.',
     'content_team' => 'Team',
     'content_ticket_payment' => 'Ticket-Zahlung',
     'content_ticket_payment_configured' => 'Die Online-Zahlung ist eingerichtet — die Anmeldegebühr wird bei der Anmeldung automatisch eingezogen.',

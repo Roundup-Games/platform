@@ -8,7 +8,6 @@ use App\Enums\Visibility;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\Location;
-use App\Services\GeocodingService;
 use App\Services\ProximityQuery;
 use App\Traits\HasGuestLocation;
 use Illuminate\Contracts\View\View;
@@ -23,9 +22,11 @@ use Livewire\Component;
  * Nearby sessions component with location gate.
  *
  * Flow:
- *   1. Renders location gate (geolocation button + manual city input) when no coordinates.
- *   2. When location arrives (via HasGuestLocation trait), queries ProximityQuery for
- *      nearby public game sessions and campaigns within the configured radius.
+ *   1. Renders the location gate (a device cell or a typed city) only when the
+ *      visitor has neither: a member with a home area never sees it (D351).
+ *   2. When a location is there (HasGuestLocation::searchOrigin()), queries
+ *      ProximityQuery for nearby public game sessions and campaigns within
+ *      the configured radius.
  *   3. Results are sorted by BGG rank (nulls last) then date.
  *   4. Renders proximity-sorted cards with distance badges, game system info, and join CTA.
  *   5. When no sessions in primary radius, falls back to wider radius and shows organizer CTA.
@@ -49,9 +50,6 @@ class NearbySessions extends Component
     /** Whether to include campaigns in results */
     public bool $includeCampaigns = true;
 
-    /** Manual city search query */
-    public ?string $cityQuery = null;
-
     /** Whether we've attempted the wider fallback */
     public bool $triedFallback = false;
 
@@ -69,28 +67,17 @@ class NearbySessions extends Component
     }
 
     /**
-     * When location is received, log conversion event for analytics.
-     * Overrides the trait method to add logging while keeping the same #[On] listener.
+     * When a location is accepted: forget what the previous one found, and
+     * log the conversion for analytics.
      *
-     * Throttled per session/IP via tooManyGuestLocationUpdates() (MEDIUM-4,
-     * M053/S1/T07) as defence-in-depth against coordinate brute-forcing. When
-     * throttled, the last accepted coordinates are silently retained (no
-     * visible error — an attacker gets no feedback) and no re-query or
-     * conversion log fires. The 5km distance grid-snap (T03) remains the
-     * primary trilateration defence; this limiter adds request-level braking.
+     * Overrides the trait's hook, not its listener — the listener's single
+     * #[On] registration, its cell validation and the MEDIUM-4 rate limit
+     * (M053/S1/T07) stay in one place. When throttled the trait never gets
+     * here: the last accepted cell is retained and no re-query fires.
      */
-    #[On('guest-location-updated')]
-    public function onGuestLocationUpdated(float $lat, float $lng, string $source = 'unknown'): void
+    protected function afterGuestLocationUpdated(): void
     {
-        if ($this->tooManyGuestLocationUpdates($source)) {
-            return;
-        }
-
-        $this->guestLat = $lat;
-        $this->guestLng = $lng;
-        $this->guestLocationSource = $source;
-
-        // Reset fallback state and cache when new location arrives
+        // Reset fallback state and cache when a new location arrives
         $this->triedFallback = false;
         $this->usingFallbackRadius = false;
         $this->cachedSessions = null;
@@ -98,62 +85,11 @@ class NearbySessions extends Component
         $sessions = $this->getSessions();
 
         Log::info('Location gate converted', [
-            'source' => $source,
+            'source' => $this->guestLocationSource ?? 'unknown',
             'result_count' => $sessions->count(),
             'is_fallback' => $this->usingFallbackRadius,
             'radius_km' => $this->usingFallbackRadius ? $this->fallbackRadius : $this->radius,
         ]);
-    }
-
-    /**
-     * Handle manual city search submission.
-     *
-     * Geocodes the city query and updates guest location coordinates.
-     */
-    public function searchCity(): void
-    {
-        $this->validate([
-            'cityQuery' => 'required|string|min:2|max:200',
-        ]);
-
-        try {
-            $geocodingService = app(GeocodingService::class);
-            $results = $geocodingService->geocode((string) $this->cityQuery);
-
-            if ($results !== null) {
-                $first = $results;
-                $this->guestLat = $first['lat'];
-                $this->guestLng = $first['lng'];
-                $this->guestLocationSource = 'manual';
-
-                $this->triedFallback = false;
-                $this->usingFallbackRadius = false;
-
-                // Persist to localStorage via JS
-                $this->js(<<<JS
-                    if (window.GuestLocation) {
-                        window.GuestLocation.setGuestLocation({$this->guestLat}, {$this->guestLng}, 'manual');
-                    }
-                JS);
-            }
-        } catch (\Throwable $e) {
-            Log::warning('City geocoding failed', [
-                'query' => $this->cityQuery,
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-
-    /**
-     * Trigger browser geolocation request.
-     */
-    public function locateMe(): void
-    {
-        $this->js(<<<'JS'
-            if (window.GuestLocation) {
-                window.GuestLocation.locateAndDispatch('nearby-sessions');
-            }
-        JS);
     }
 
     /**
@@ -170,7 +106,9 @@ class NearbySessions extends Component
             return $this->cachedSessions;
         }
 
-        if (! $this->hasGuestLocation()) {
+        $origin = $this->searchOrigin();
+
+        if ($origin === null) {
             return collect();
         }
 
@@ -179,8 +117,8 @@ class NearbySessions extends Component
 
         // Query games (sessions)
         $gameResults = $proximity->nearby(
-            (float) $this->guestLat,
-            (float) $this->guestLng,
+            $origin['lat'],
+            $origin['lng'],
             $radius,
             'game',
             ['limit' => $this->limit * 2, 'status_filter' => true, 'visibility' => [Visibility::Public->value]],
@@ -189,7 +127,7 @@ class NearbySessions extends Component
         // Query campaigns via their sessions if enabled
         $campaignResults = collect();
         if ($this->includeCampaigns) {
-            $campaignResults = $this->getNearbyCampaigns($proximity, $radius);
+            $campaignResults = $this->getNearbyCampaigns($proximity, $radius, $origin);
         }
 
         // Combine and format. loadCount batches the participant counts into
@@ -204,7 +142,10 @@ class NearbySessions extends Component
             ->filter(fn (mixed $entity): bool => $entity instanceof Game)
             ->values();
 
-        EloquentCollection::make($nearbyGames)->loadMissing('gameSystems');
+        // Both relations the card reads through LocationDisclosureService
+        // (the relationship check) and the chip: loaded here, in two queries
+        // for the whole list, never per card.
+        EloquentCollection::make($nearbyGames)->loadMissing(['gameSystems', 'owner']);
 
         $all = $gameResults->map(function (mixed $result) {
             if (! $result instanceof ProximityResult) {
@@ -241,14 +182,20 @@ class NearbySessions extends Component
 
             // Re-query with fallback radius
             $fallbackResults = $proximity->nearby(
-                (float) $this->guestLat,
-                (float) $this->guestLng,
+                $origin['lat'],
+                $origin['lng'],
                 $this->fallbackRadius,
                 'game',
                 ['limit' => $this->limit, 'status_filter' => true, 'visibility' => [Visibility::Public->value]],
             );
 
             $this->preloadParticipantCounts($fallbackResults);
+            EloquentCollection::make(
+                $fallbackResults
+                    ->map(fn (mixed $result): mixed => $result instanceof ProximityResult ? $result->entity : null)
+                    ->filter(fn (mixed $entity): bool => $entity instanceof Game)
+                    ->values(),
+            )->loadMissing(['gameSystems', 'owner']);
 
             $sorted = $fallbackResults->map(function (mixed $result) {
                 if (! $result instanceof ProximityResult) {
@@ -285,7 +232,7 @@ class NearbySessions extends Component
     #[Computed]
     public function getIsEmpty(): bool
     {
-        return $this->hasGuestLocation() && $this->getSessions()->isEmpty();
+        return $this->searchOrigin() !== null && $this->getSessions()->isEmpty();
     }
 
     /**
@@ -303,14 +250,16 @@ class NearbySessions extends Component
     /**
      * Get nearby campaigns through their scheduled sessions' locations.
      *
+     * @param  array{lat: float, lng: float, source: string}  $origin
+     * @param  array{lat: float, lng: float, source: string}  $origin  where the visitor stands (searchOrigin())
      * @return Collection<int, NearbySessionItem>
      */
-    protected function getNearbyCampaigns(ProximityQuery $proximity, float $radius): Collection
+    protected function getNearbyCampaigns(ProximityQuery $proximity, float $radius, array $origin): Collection
     {
         // Get public scheduled games that belong to campaigns within radius
         $gameResults = $proximity->nearby(
-            (float) $this->guestLat,
-            (float) $this->guestLng,
+            $origin['lat'],
+            $origin['lng'],
             $radius,
             'game',
             ['limit' => 50, 'status_filter' => true, 'visibility' => [Visibility::Public->value]],
@@ -333,7 +282,10 @@ class NearbySessions extends Component
             ->where('status', '!=', 'completed')
             ->get();
 
-        $campaigns->loadCount('participants');
+        // Both in one go: the participant counts, and the game systems the
+        // card lists — without the eager load, the first card's gameSystem
+        // accessor would lazy-load, and lazy loading is disabled.
+        $campaigns->loadCount('participants')->loadMissing(['gameSystems', 'owner']);
 
         return $campaigns->map(function ($campaign) use ($nearestByCampaign) {
             $gameResult = $nearestByCampaign->get($campaign->id);

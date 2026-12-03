@@ -7,6 +7,7 @@ use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use App\Services\ProximityQuery;
 use Illuminate\Support\Facades\Auth;
@@ -18,10 +19,12 @@ use Livewire\Livewire;
 |--------------------------------------------------------------------------
 |
 | Threat model: an unauthenticated attacker controls the "guest location" the
-| NearbySessions landing widget queries against. By submitting three sets of
-| spoofed coordinates from distinct vantage points, the attacker hopes to read
-| three precise target→vantage distances and intersect the three circles to
-| resolve a private host's exact home location (classic trilateration).
+| NearbySessions landing widget queries against. By submitting three spoofed
+| cells from distinct vantage points, the attacker hopes to read three precise
+| target→vantage distances and intersect the three circles to resolve a private
+| host's exact home location (classic trilateration). The vantage point itself
+| is already coarse: a browse location is a geohash-5 cell (D360), so every
+| distance is measured from a cell centre about 4.9 × 3.0 km wide.
 |
 | Defence (M053/S1): LocationDisclosureService grid-snaps every DISPLAYED
 | distance to a 5km bucket (D060) for any non-verified-commercial location,
@@ -56,11 +59,19 @@ const TARGET_LNG = 13.4117;
  */
 function tri_spoofVantagePoints(): array
 {
-    return [
+    // Each vantage point is reduced to its cell the way the browser reduces a
+    // fix (D360): the attacker can only stand at a cell centre.
+    $points = [
         'north_close' => ['lat' => 52.5489, 'lng' => 13.4117],   // ~3.0km N  → "In your area"
         'east_mid' => ['lat' => 52.5219, 'lng' => 13.5005],        // ~6.0km E  → "~5 km"
         'south_far' => ['lat' => 52.4408, 'lng' => 13.4117],       // ~9.0km S  → "~10 km"
     ];
+
+    return array_map(function (array $point): array {
+        $cell = Geohash::tilePrefix($point['lat'], $point['lng'], 5);
+
+        return ['cell' => $cell, ...Geohash::cellCentre($cell)];
+    }, $points);
 }
 
 /**
@@ -196,7 +207,7 @@ describe('spoofed-coordinate trilateration defence', function () {
 
         foreach (tri_spoofVantagePoints() as $label => $point) {
             $component = Livewire::test(NearbySessions::class, ['radius' => 50, 'limit' => 4])
-                ->call('onGuestLocationUpdated', $point['lat'], $point['lng'], 'browser');
+                ->call('onGuestLocationUpdated', $point['cell'], 'browser');
 
             // ProximityQuery DID compute a precise distance for retrieval —
             // the value an attacker needs. Confirm it is a real, distinct km.
@@ -350,18 +361,22 @@ describe('guest coordinate rate-limit (T07 defence-in-depth cross-check)', funct
         // is wired and active on the CRITICAL-1 guest-reachable surface.
         $component = Livewire::test(NearbySessions::class, ['radius' => 50, 'limit' => 4]);
 
-        // Exhaust the per-session cap with 10 accepted spoofed vantage points.
-        for ($i = 0; $i < 10; $i++) {
-            $component->call('onGuestLocationUpdated', 52.5 + ($i * 0.01), 13.4 + ($i * 0.01), 'browser');
-            $component->assertSet('guestLat', 52.5 + ($i * 0.01));
+        // Exhaust the per-session cap with 10 accepted spoofed cells, each a
+        // distinct one (0.05° apart, so every step lands in another cell).
+        $cells = array_map(fn (int $i): string => Geohash::tilePrefix(52.5 + ($i * 0.05), 13.4 + ($i * 0.05), 5), range(0, 9));
+        expect(array_unique($cells))->toHaveCount(10);
+
+        foreach ($cells as $cell) {
+            $component->call('onGuestLocationUpdated', $cell, 'browser');
+            $component->assertSet('guestCell', $cell);
         }
 
-        // The 11th spoofed coordinate is silently dropped — the last accepted
-        // value is retained (the attacker gets no feedback that they were
-        // throttled). This is the request-level brake layering on top of the
-        // 5km grid-snap yield cap.
-        $component->call('onGuestLocationUpdated', 52.45, 13.35, 'browser');
-        $component->assertSet('guestLat', 52.5 + (9 * 0.01))
-            ->assertSet('guestLng', 13.4 + (9 * 0.01));
+        // The 11th spoofed cell is silently dropped — the last accepted cell
+        // is retained (the attacker gets no feedback that they were throttled).
+        // This is the request-level brake layering on top of the 5km grid-snap
+        // yield cap.
+        $eleventh = Geohash::tilePrefix(52.5 + (10 * 0.05), 13.4 + (10 * 0.05), 5);
+        $component->call('onGuestLocationUpdated', $eleventh, 'browser');
+        $component->assertSet('guestCell', $cells[9]);
     });
 });

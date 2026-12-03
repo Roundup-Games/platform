@@ -2,11 +2,13 @@
 
 use App\Enums\VenueType;
 use App\Livewire\Venues\VenueDirectory;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\User;
 use App\Services\GeocodingService;
+use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -249,7 +251,7 @@ describe('VenueDirectory sort', function () {
     });
 
     it('sorts nearest-first when a guest location is set', function () {
-        // Two venues at different distances from the guest point (52.52, 13.405).
+        // Two venues at different distances from the visitor's cell (the cell of 52.52, 13.405).
         $near = createVerifiedVenue([
             'name' => 'Near Venue',
             'latitude' => '52.5210', 'longitude' => '13.4060',
@@ -260,8 +262,7 @@ describe('VenueDirectory sort', function () {
         ]);
 
         Livewire::test(VenueDirectory::class)
-            ->set('guestLat', 52.52)
-            ->set('guestLng', 13.405)
+            ->set('guestCell', Geohash::tilePrefix(52.52, 13.405, 5))
             ->set('sortBy', 'nearest')
             ->assertSeeInOrder(['Near Venue', 'Far Venue']);
     });
@@ -328,8 +329,7 @@ describe('VenueDirectory card content', function () {
         ]);
 
         Livewire::test(VenueDirectory::class)
-            ->set('guestLat', 52.52)
-            ->set('guestLng', 13.405)
+            ->set('guestCell', Geohash::tilePrefix(52.52, 13.405, 5))
             ->set('sortBy', 'nearest')
             ->assertSee(trans_choice('venues.content_directory_upcoming_sessions', 1));
     });
@@ -397,33 +397,51 @@ describe('VenueDirectory empty state', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
-// MANUAL CITY SEARCH (geocoding fallback)
+// TYPED CITY (the registry first, the geocoder as the fallback)
 // ═══════════════════════════════════════════════════════════
 
-describe('VenueDirectory manual city search', function () {
-    it('adopts the geocoded location on a successful city search', function () {
+describe('VenueDirectory typed city', function () {
+    it('adopts the registry city on a successful search, without asking the geocoder', function () {
         $geocoder = Mockery::mock(GeocodingService::class);
-        $geocoder->shouldReceive('geocode')->once()->with('Berlin')->andReturn([
-            'lat' => 52.5200,
-            'lng' => 13.4050,
-            'display_name' => 'Berlin, Germany',
-            'place_id' => 'berlin',
-            'raw' => [],
-        ]);
+        $geocoder->shouldReceive('searchCities')->never();
+        app()->instance(GeocodingService::class, $geocoder);
+        $city = City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin', 'latitude' => 52.52, 'longitude' => 13.405])->create();
+
+        Livewire::test(VenueDirectory::class)
+            ->set('cityQuery', 'Berlin')
+            ->call('searchCity')
+            ->assertSet('guestCell', Geohash::tilePrefix(52.52, 13.405, 5))
+            ->assertSet('guestLocationSource', 'manual')
+            // The registry's curated name, with its country to tell same-named cities apart.
+            ->assertSet('guestLocationLabel', 'Berlin ('.$city->country.')')
+            ->assertSet('cityQuery', null);
+    });
+
+    it('falls back to a city-level geocoder result when the registry does not know the text', function () {
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->once()->with('Berlin')->andReturn([[
+            'osm_type' => 'R',
+            'osm_id' => 62422,
+            'osm_class' => 'boundary',
+            'wikidata_id' => 'Q64',
+            'name' => 'Berlin',
+            'country_code' => 'DEU',
+            'latitude' => 52.52,
+            'longitude' => 13.405,
+        ]]);
         app()->instance(GeocodingService::class, $geocoder);
 
         Livewire::test(VenueDirectory::class)
             ->set('cityQuery', 'Berlin')
             ->call('searchCity')
-            ->assertSet('guestLat', 52.5200)
-            ->assertSet('guestLng', 13.4050)
+            ->assertSet('guestCell', Geohash::tilePrefix(52.52, 13.405, 5))
             ->assertSet('guestLocationSource', 'manual')
-            ->assertSet('cityQuery', null);
+            ->assertSet('guestLocationLabel', 'Berlin (DEU)');
     });
 
-    it('shows a city-not-found error when geocoding returns no result', function () {
+    it('shows a city-not-found error when neither the registry nor the geocoder knows the text', function () {
         $geocoder = Mockery::mock(GeocodingService::class);
-        $geocoder->shouldReceive('geocode')->once()->andReturn(null);
+        $geocoder->shouldReceive('searchCities')->once()->andReturn([]);
         app()->instance(GeocodingService::class, $geocoder);
 
         Livewire::test(VenueDirectory::class)
@@ -433,15 +451,15 @@ describe('VenueDirectory manual city search', function () {
             ->assertSee(__('location.error_city_not_found'));
     });
 
-    it('shows a geocoding-failed error when the geocoder throws', function () {
+    it('shows the same city-not-found error when the geocoder throws: an upstream failure is not the visitor\'s to act on', function () {
         $geocoder = Mockery::mock(GeocodingService::class);
-        $geocoder->shouldReceive('geocode')->once()->andThrow(new RuntimeException('upstream down'));
+        $geocoder->shouldReceive('searchCities')->once()->andThrow(new RuntimeException('upstream down'));
         app()->instance(GeocodingService::class, $geocoder);
 
         Livewire::test(VenueDirectory::class)
             ->set('cityQuery', 'Berlin')
             ->call('searchCity')
             ->assertHasErrors(['cityQuery'])
-            ->assertSee(__('location.error_geocoding_failed'));
+            ->assertSee(__('location.error_city_not_found'));
     });
 });

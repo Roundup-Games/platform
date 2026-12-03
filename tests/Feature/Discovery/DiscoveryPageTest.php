@@ -519,13 +519,13 @@ describe('DiscoveryPage', function () {
 
         actingAs($user);
 
-        // Simulate guest location being set (browser geolocation)
+        // A browse cell set now (the cell a browser sends for a Munich fix)
         $component = Livewire\Livewire::test(DiscoveryPage::class)
-            ->set('guestLat', 48.1351)
-            ->set('guestLng', 11.5820);
+            ->set('guestCell', 'u281z');
 
-        // hasLocation should be true from guest location, not the home area
-        $component->assertSet('guestLat', 48.1351);
+        // hasLocation is true from the browse cell, not the home area
+        $component->assertSet('guestCell', 'u281z');
+        expect($component->instance()->searchOrigin()['source'])->toBe('manual');
     });
 
     // ── Protected Visibility (Connections Only) ─────────
@@ -640,4 +640,50 @@ describe('DiscoveryPage', function () {
             ->assertDontSee('Guest Hidden Session');
     });
 
+});
+
+// ═══════════════════════════════════════════════════════════
+// THE LOCATION LINE: NAMED, NEVER COORDINATES
+// ═══════════════════════════════════════════════════════════
+
+describe('Location line', function () {
+    it('offers a real control and no coordinates to a member without a location', function () {
+        actingAs(User::factory()->create());
+
+        $html = Livewire\Livewire::test(DiscoveryPage::class)->html();
+
+        expect($html)->toContain(__('location.action_set_your_location'))
+            ->not->toContain('°');
+    });
+
+    it('names a device cell only as near the visitor, never as a position', function () {
+        actingAs(User::factory()->create());
+
+        $html = Livewire\Livewire::test(DiscoveryPage::class)
+            ->dispatch('guest-location-updated', cell: 'u33dc', source: 'browser')
+            ->html();
+
+        expect($html)->toContain(__('location.content_near_you'))
+            ->not->toContain('°')
+            ->not->toContain('52.5');
+    });
+
+    it('names a typed city', function () {
+        actingAs(User::factory()->create());
+
+        Livewire\Livewire::test(DiscoveryPage::class)
+            ->set('guestCell', 'u33dc')
+            ->set('guestLocationLabel', 'Berlin')
+            ->assertSee('Berlin')
+            ->assertSee(__('common.action_change'));
+    });
+
+    it('names the member\'s home area and links to it when they have no browse cell', function () {
+        $berlin = City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin'])->create();
+        actingAs(User::factory()->withHomeArea($berlin)->create());
+
+        Livewire\Livewire::test(DiscoveryPage::class)
+            ->assertSee(__('location.content_your_area', ['area' => 'Berlin']))
+            ->assertDontSee(__('location.action_set_your_location'));
+    });
 });

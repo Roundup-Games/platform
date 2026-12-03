@@ -156,6 +156,7 @@ class VenuePicker extends Component
         if ($this->locationInstructions !== '') {
             $this->dispatch('location-instructions-updated', instructions: $this->locationInstructions);
         }
+
     }
 
     // ── Rules ──────────────────────────────────────────
@@ -184,9 +185,10 @@ class VenuePicker extends Component
         $service = app(VenueSearchService::class);
 
         $trimmedQuery = trim($this->venueQuery);
+        $origin = $this->searchOrigin();
         $results = $service->search(
-            lat: $this->guestLat,
-            lng: $this->guestLng,
+            lat: $origin['lat'] ?? null,
+            lng: $origin['lng'] ?? null,
             query: $trimmedQuery !== '' ? $trimmedQuery : null,
             radiusKm: 50,
             limit: 20,
@@ -331,8 +333,8 @@ class VenuePicker extends Component
         $this->mode = self::MODE_VENUE;
         $this->discardResults();
 
-        // Auto-search venues if we have guest location
-        if ($this->hasGuestLocation()) {
+        // Auto-search venues when there is somewhere to search from
+        if ($this->searchOrigin() !== null) {
             $this->searchVenues();
         }
     }
@@ -352,35 +354,21 @@ class VenuePicker extends Component
         // The other mode's results are stale here; the typed text stays.
         $this->discardResults();
 
-        if ($this->mode === self::MODE_VENUE && $this->hasGuestLocation()) {
+        if ($this->mode === self::MODE_VENUE && $this->searchOrigin() !== null) {
             $this->searchVenues();
         }
     }
 
     // ── Guest Location Hook ────────────────────────────
 
-    // Override the trait listener to store guest location and auto-trigger a
-    // venue search once the browser reports coordinates. Defined directly (no
-    // trait-method alias) so there is a single #[On('guest-location-updated')]
-    // registration — aliasing the trait method carried its #[On] attribute and
-    // registered a second listener pointing at a private alias, which threw
-    // BadMethodCallException. Mirrors the NearbySessions override pattern.
-    //
-    // The rate-limit guard (tooManyGuestLocationUpdates) is applied here too —
-    // overriding the trait method shadows its body, so the M053/S1/T07
-    // coordinate throttle must be re-applied explicitly (the auto-merge of
-    // main's listener fix inherited main's body, which predated the limiter).
-    #[On('guest-location-updated')]
-    public function onGuestLocationUpdated(float $lat, float $lng, string $source = 'unknown'): void
+    // When a location is accepted, auto-trigger one venue search. This
+    // overrides the trait's HOOK, not its listener: the listener's single
+    // #[On('guest-location-updated')] registration, its cell validation and
+    // the MEDIUM-4 rate limit all stay in HasGuestLocation — an override of
+    // the listener would shadow them (aliasing it carried the #[On] along and
+    // registered a second listener, which threw BadMethodCallException).
+    protected function afterGuestLocationUpdated(): void
     {
-        if ($this->tooManyGuestLocationUpdates($source)) {
-            return;
-        }
-
-        $this->guestLat = $lat;
-        $this->guestLng = $lng;
-        $this->guestLocationSource = $source;
-
         // Auto-trigger venue search once location arrives
         if ($this->editing && $this->mode === self::MODE_VENUE && ! $this->venueSearchPerformed) {
             $this->searchVenues();

@@ -5,6 +5,7 @@ use App\Livewire\Components\VenuePicker;
 use App\Models\City;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\Geohash;
 use App\Services\VenueIntakeService;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
@@ -231,8 +232,7 @@ it('searches venues and returns results', function () {
     ]);
 
     Livewire::test(VenuePicker::class)
-        ->set('guestLat', 52.52)
-        ->set('guestLng', 13.41)
+        ->set('guestCell', Geohash::tilePrefix(52.52, 13.41, 5))
         ->call('startEditing')
         ->set('venueQuery', 'Board')
         ->call('searchVenues')
@@ -539,14 +539,13 @@ it('emits initial instructions on mount when non-empty', function () {
 it('stores guest location when guest-location-updated is dispatched without throwing BadMethodCallException', function () {
     // Regression for a trait-method alias that registered a second, private
     // #[On('guest-location-updated')] listener named syncGuestLocation, which
-    // threw BadMethodCallException when the event fired. Dispatching the event
-    // must now store the coordinates via the single override listener.
+    // threw BadMethodCallException when the event fired. The listener now
+    // lives once, on the trait; the picker overrides only its after-hook.
     Livewire::test(VenuePicker::class)
         ->call('startEditing')
-        ->dispatch('guest-location-updated', lat: 52.52, lng: 13.41, source: 'localStorage')
-        ->assertSet('guestLat', 52.52)
-        ->assertSet('guestLng', 13.41)
-        ->assertSet('guestLocationSource', 'localStorage')
+        ->dispatch('guest-location-updated', cell: 'u33dc', source: 'browser')
+        ->assertSet('guestCell', 'u33dc')
+        ->assertSet('guestLocationSource', 'browser')
         ->assertHasNoErrors();
 });
 
@@ -562,7 +561,7 @@ it('auto-triggers a venue search when guest location arrives while editing', fun
 
     Livewire::test(VenuePicker::class)
         ->call('startEditing')
-        ->dispatch('guest-location-updated', lat: 52.52, lng: 13.41, source: 'localStorage')
+        ->dispatch('guest-location-updated', cell: 'u33dc', source: 'browser')
         ->assertSet('venueSearchPerformed', true)
         ->assertSee('Nearby Cafe');
 });

@@ -66,7 +66,6 @@ return [
     'label_event_type_other' => 'Other',
     'content_registration_window' => 'Registration Window',
     'content_reject_this_registration' => 'Reject this registration?',
-    'content_select_the_games_you_enjoy' => 'Select the games you enjoy — we\'ll use this to recommend sessions and events.',
     'content_team' => 'Team',
     'content_ticket_payment' => 'Ticket Payment',
     'content_ticket_payment_configured' => 'Online payment is set up — the registration fee is collected automatically when participants register.',

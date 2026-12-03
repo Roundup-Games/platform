@@ -4,14 +4,12 @@ namespace App\Livewire\Components;
 
 use App\Dto\AreaHint;
 use App\Models\City;
-use App\Models\CityAlias;
 use App\Services\CityRegistryService;
 use App\Services\GeocodingService;
 use App\Services\Geohash;
 use App\Services\HomeAreaHint;
 use App\Services\HomeAreaService;
 use App\Services\PostHogAnalytics;
-use App\Support\CityNormalizer;
 use App\Support\GuestLocationRateLimiter;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -642,55 +640,15 @@ class AreaPicker extends Component
 
     /**
      * Cities by name over our own registry: the normalised exact match (and
-     * alias rules) first, then trigram similarity. Never the geocoder.
+     * alias rules) first, then trigram similarity. Never the geocoder. The
+     * search itself is CityRegistryService::searchByName() — the one name
+     * search every surface shares.
      *
      * @return Collection<int, City>
      */
     private function registryResults(): Collection
     {
-        $query = trim($this->search);
-
-        if (mb_strlen($query) < self::SEARCH_MIN_LENGTH) {
-            return new Collection;
-        }
-
-        // Tier 1 + 2: alias rules and the normalized-exact slug ("Muenchen" -> München).
-        $key = CityNormalizer::key($query);
-        $aliasIds = $key !== ''
-            ? CityAlias::query()->where('normalized_key', $key)->pluck('city_id')->filter(fn ($id): bool => is_string($id))->values()->all()
-            : [];
-
-        $exact = $key === ''
-            ? new Collection
-            : City::query()
-                ->where('hidden', false)
-                ->where(function ($builder) use ($key, $aliasIds): void {
-                    if ($aliasIds !== []) {
-                        $builder->whereKey($aliasIds);
-                    }
-
-                    $builder->orWhere('slug', $key);
-                })
-                ->orderBy('city')
-                ->limit(self::REGISTRY_LIMIT)
-                ->get();
-
-        if ($exact->count() >= self::REGISTRY_LIMIT) {
-            return $exact;
-        }
-
-        $similar = City::query()
-            ->select('cities.*')
-            ->selectRaw('similarity(city, ?) AS sim', [$query])
-            ->where('hidden', false)
-            ->whereRaw('city % ?', [$query])
-            ->whereRaw('similarity(city, ?) >= 0.35', [$query])
-            ->when($exact->isNotEmpty(), fn ($builder) => $builder->whereKeyNot($exact->modelKeys()))
-            ->orderByDesc('sim')
-            ->limit(self::REGISTRY_LIMIT - $exact->count())
-            ->get();
-
-        return $exact->concat($similar)->values();
+        return app(CityRegistryService::class)->searchByName($this->search, self::REGISTRY_LIMIT);
     }
 
     /**

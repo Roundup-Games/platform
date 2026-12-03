@@ -209,7 +209,7 @@
                            wire:navigate
                            class="inline-flex items-center gap-1.5 mt-3 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-on-primary hover:brightness-110 transition-colors">
                             <span class="material-symbols-outlined text-base">edit_location</span>
-                            {{ __('people.nearby_action_set_location') }}
+                            {{ __('people.nearby_action_set_area') }}
                         </a>
                     </div>
                 @elseif($pending)

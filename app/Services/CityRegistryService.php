@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Exceptions\CityIdentityConflict;
 use App\Models\City;
+use App\Models\CityAlias;
 use App\Models\CityCell;
 use App\Models\Location;
+use App\Support\CityNormalizer;
 use App\Support\Country;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -61,6 +64,9 @@ class CityRegistryService
 
     /** How often a resolution is retried after a unique violation (a lost race). */
     private const RESOLVE_ATTEMPTS = 3;
+
+    /** Shorter typed text is not a city search. */
+    private const SEARCH_MIN_LENGTH = 2;
 
     public function __construct(
         private readonly CityDirectoryService $cityDirectory,
@@ -121,6 +127,62 @@ class CityRegistryService
     public function findCanonical(array $lookup): ?City
     {
         return $this->findByTriple(self::identityOf($lookup));
+    }
+
+    /**
+     * Cities by name over our own registry: the normalised exact match (and
+     * alias rules) first, then trigram similarity — never the geocoder. The
+     * one name search every surface that turns typed text into a hub runs
+     * (the area screen's combobox, the guest browse city), so the tiers
+     * cannot drift apart. Read-only: nothing here writes a row.
+     *
+     * @return Collection<int, City> at most $limit rows, best match first; empty for a query under two characters
+     */
+    public function searchByName(string $query, int $limit = 8): Collection
+    {
+        $query = trim($query);
+
+        if (mb_strlen($query) < self::SEARCH_MIN_LENGTH) {
+            return new Collection;
+        }
+
+        // Tier 1 + 2: alias rules and the normalized-exact slug ("Muenchen" -> München).
+        $key = CityNormalizer::key($query);
+        $aliasIds = $key !== ''
+            ? CityAlias::query()->where('normalized_key', $key)->pluck('city_id')->filter(fn ($id): bool => is_string($id))->values()->all()
+            : [];
+
+        $exact = $key === ''
+            ? new Collection
+            : City::query()
+                ->where('hidden', false)
+                ->where(function ($builder) use ($key, $aliasIds): void {
+                    if ($aliasIds !== []) {
+                        $builder->whereKey($aliasIds);
+                    }
+
+                    $builder->orWhere('slug', $key);
+                })
+                ->orderBy('city')
+                ->limit($limit)
+                ->get();
+
+        if ($exact->count() >= $limit) {
+            return $exact->values();
+        }
+
+        $similar = City::query()
+            ->select('cities.*')
+            ->selectRaw('similarity(city, ?) AS sim', [$query])
+            ->where('hidden', false)
+            ->whereRaw('city % ?', [$query])
+            ->whereRaw('similarity(city, ?) >= 0.35', [$query])
+            ->when($exact->isNotEmpty(), fn ($builder) => $builder->whereKeyNot($exact->modelKeys()))
+            ->orderByDesc('sim')
+            ->limit($limit - $exact->count())
+            ->get();
+
+        return $exact->concat($similar)->values();
     }
 
     /**

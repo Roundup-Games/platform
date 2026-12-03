@@ -15,7 +15,7 @@
 
 ## {!! __('games.content_three_steps_to_your_next_game_night') !!}
 
-1. {!! __('campaigns.action_discover_sessions_near_you') !!} — {!! __('campaigns.content_share_your_location_and_browse') !!}
+1. {!! __('campaigns.action_discover_sessions_near_you') !!} — {!! __('campaigns.content_set_a_location_and_browse') !!}
 2. {!! __('games.action_find_your_kind_of_game') !!} — {!! __('games.content_love_epic_rpg_campaigns_quick') !!}
 3. {!! __('common.content_show_up_and_play') !!} — {!! __('auth.content_sign_up_for_a_session') !!}
 

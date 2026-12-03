@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
@@ -56,6 +57,26 @@ describe('Rendering', function () {
             ->assertSee(__('discovery.content_what_s_happening_near_you'))
             ->assertSee(__('campaigns.content_show_me_sessions_near_me'))
             ->assertSee(__('location.field_or_enter_your_city'));
+    });
+
+    it('never asks a member with a home area for a location the platform already has', function () {
+        $berlin = City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin'])->create();
+        actingAs(User::factory()->withHomeArea($berlin)->create());
+
+        get(route('home'))
+            ->assertOk()
+            ->assertSee(__('discovery.content_what_s_happening_near_you'))
+            ->assertDontSee(__('campaigns.content_show_me_sessions_near_me'))
+            ->assertDontSee(__('games.content_set_a_location_to_discover'));
+    });
+
+    it('asks for a location in the words the platform keeps', function () {
+        // The gate's copy is the keyed sentence, and nothing on the page
+        // carries a degree sign or a coordinate.
+        get(route('home'))
+            ->assertOk()
+            ->assertSee(__('games.content_set_a_location_to_see'))
+            ->assertDontSee('°');
     });
 
     it('does not show radius toggle on landing page without location', function () {

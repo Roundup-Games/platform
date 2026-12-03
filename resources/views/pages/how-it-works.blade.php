@@ -36,7 +36,7 @@
                     </div>
                     <h3 class="font-heading font-semibold text-on-surface text-xl mb-3">{{ __('campaigns.action_discover_sessions_near_you') }}</h3>
                     <p class="text-on-surface-variant leading-relaxed max-w-xs mx-auto">
-                        {{ __('campaigns.content_share_your_location_and_browse') }}
+                        {{ __('campaigns.content_set_a_location_and_browse') }}
                     </p>
                 </div>
 

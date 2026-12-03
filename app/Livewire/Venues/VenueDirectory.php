@@ -5,7 +5,6 @@ namespace App\Livewire\Venues;
 use App\Enums\VenueType;
 use App\Models\Game;
 use App\Models\Location;
-use App\Services\GeocodingService;
 use App\Services\ProximityQuery;
 use App\Traits\EscapesLikeWildcards;
 use App\Traits\HasGuestLocation;
@@ -90,19 +89,6 @@ class VenueDirectory extends Component
      */
     protected const MAX_DISPLAY_COUNT = 48;
 
-    // ── Manual city search ──────────────────────────────
-
-    public ?string $cityQuery = null;
-
-    /**
-     * Pull a cached location for returning visitors without prompting. New
-     * visitors use the "Use my location" button or a manual city search.
-     */
-    public function mount(): void
-    {
-        $this->requestGuestLocation();
-    }
-
     // ── Updating hooks (reset paging on filter change) ──
 
     public function updatingSearch(): void
@@ -179,58 +165,8 @@ class VenueDirectory extends Component
             || $this->has_upcoming;
     }
 
-    /**
-     * Prompt the browser for geolocation (user-initiated "Use my location").
-     */
-    public function locateMe(): void
+    protected function afterGuestLocationCleared(): void
     {
-        $this->js(<<<'JS'
-            if (window.GuestLocation) {
-                window.GuestLocation.locateAndDispatch('venue-directory');
-            }
-        JS);
-    }
-
-    /**
-     * Geocode a manually-entered city and adopt it as the guest location.
-     */
-    public function searchCity(): void
-    {
-        $this->validate([
-            'cityQuery' => 'required|string|min:2|max:200',
-        ]);
-
-        try {
-            $result = app(GeocodingService::class)->geocode((string) $this->cityQuery);
-
-            if ($result !== null) {
-                $this->guestLat = $result['lat'];
-                $this->guestLng = $result['lng'];
-                $this->guestLocationSource = 'manual';
-                $this->cityQuery = null;
-                $this->displayCount = 12;
-
-                // Persist to localStorage so the location survives navigation,
-                // matching NearbySessions — returning visits reuse it without
-                // re-prompting.
-                $lat = $this->guestLat;
-                $lng = $this->guestLng;
-                $this->js(<<<JS
-                    if (window.GuestLocation) {
-                        window.GuestLocation.setGuestLocation({$lat}, {$lng}, 'manual');
-                    }
-                JS);
-            } else {
-                $this->addError('cityQuery', __('location.error_city_not_found'));
-            }
-        } catch (\Throwable) {
-            $this->addError('cityQuery', __('location.error_geocoding_failed'));
-        }
-    }
-
-    public function clearLocation(): void
-    {
-        $this->clearGuestLocation();
         $this->displayCount = 12;
     }
 
@@ -243,7 +179,7 @@ class VenueDirectory extends Component
             description: __('venues.seo_directory_description'),
         ));
 
-        $hasLocation = $this->hasGuestLocation();
+        $hasLocation = $this->searchOrigin() !== null;
 
         $query = Location::whereNotNull('slug')->publicVenuePage();
 
@@ -279,12 +215,13 @@ class VenueDirectory extends Component
 
         // Attach a per-card distance for the chip. Nearest sort already carries
         // distance_km from the SQL select; every other sort computes it in PHP
-        // from the guest location. The chip renders through <x-distance-display>
-        // (the disclosure authority), so this value is a raw input to display,
-        // never rendered directly.
-        if ($hasLocation && ! $sortedNearest && $this->guestLat !== null && $this->guestLng !== null) {
-            $lat = $this->guestLat;
-            $lng = $this->guestLng;
+        // from where the visitor stands (searchOrigin()). The chip renders
+        // through <x-distance-display> (the disclosure authority), so this value
+        // is a raw input to display, never rendered directly.
+        $origin = $this->searchOrigin();
+        if ($origin !== null && ! $sortedNearest) {
+            $lat = $origin['lat'];
+            $lng = $origin['lng'];
             foreach ($results->getCollection() as $venue) {
                 // Skip venues without coordinates: casting null to float yields
                 // 0.0, which would compute a bogus distance to (0, 0). Leaving
@@ -363,13 +300,14 @@ class VenueDirectory extends Component
     }
 
     /**
-     * Resolve the sort actually in effect: "nearest" requires a guest location,
-     * so without one it degrades to "most active" (the next-most-useful default
-     * for a directory whose value is liveness).
+     * Resolve the sort actually in effect: "nearest" needs somewhere to stand
+     * (a browse cell, else the member's home area), so without one it degrades
+     * to "most active" (the next-most-useful default for a directory whose
+     * value is liveness).
      */
     private function effectiveSort(): string
     {
-        if ($this->sortBy === 'nearest' && ! $this->hasGuestLocation()) {
+        if ($this->sortBy === 'nearest' && $this->searchOrigin() === null) {
             return 'active';
         }
 
@@ -386,17 +324,19 @@ class VenueDirectory extends Component
      */
     private function applyNearestSort(Builder $query): void
     {
-        if ($this->guestLat === null || $this->guestLng === null) {
+        $origin = $this->searchOrigin();
+
+        if ($origin === null) {
             // Defensive: only reached when effectiveSort() === 'nearest',
-            // which already requires a guest location. Kept for type safety.
+            // which already requires somewhere to stand. Kept for type safety.
             return;
         }
 
         [$sql, $bindings] = ProximityQuery::haversineSelectExpression(
             'locations.latitude',
             'locations.longitude',
-            $this->guestLat,
-            $this->guestLng,
+            $origin['lat'],
+            $origin['lng'],
         );
 
         /** @var literal-string $rawSql */

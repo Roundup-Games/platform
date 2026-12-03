@@ -1,8 +1,12 @@
 <?php
 return [
     'action_change_location' => 'Standort ändern',
+    'action_change_your_area' => 'Gegend ändern',
+    'action_set_your_area' => 'Gegend festlegen',
     'action_set_your_location' => 'Standort festlegen',
-    'action_share_your_location' => 'Teile Deinen Standort',
+    'action_use_my_location' => 'Meinen Standort nutzen',
+    'content_near_you' => 'In Deiner Nähe',
+    'content_your_area' => 'Deine Gegend: :area',
     'content_all_venue_fields_are_optional' => 'Alle Ortsangaben sind optional — fülle aus, was Du weißt.',
     'content_venue_details' => 'Veranstaltungsort-Details',
     'field_address' => 'Adresse',
@@ -19,7 +23,6 @@ return [
     'field_postal_code' => 'Postleitzahl',
     'field_venue_name' => 'Name des Veranstaltungsorts',
     'error_city_not_found' => 'Diese Stadt wurde nicht gefunden. Bitte versuche einen anderen Namen.',
-    'error_geocoding_failed' => 'Standortsuche fehlgeschlagen. Bitte versuche es später erneut.',
     'placeholder_street_address_neighborhood' => 'Straße, Hausnummer, Stadtteil',
     'field_address_optional' => 'Adresse (optional)',
     // ── Venue Proposals ──────────────────────────────────────────

@@ -112,7 +112,7 @@
                 <a href="{{ route('profile.edit') }}" wire:navigate
                    class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors">
                     <span aria-hidden="true" class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1">edit_location</span>
-                    {{ __('location.action_set_your_location') }}
+                    {{ __('location.action_set_your_area') }}
                 </a>
             @endcan
         </div>

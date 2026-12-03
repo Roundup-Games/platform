@@ -79,15 +79,9 @@
                 {{ __('safety.tool_session_zero_title') }}
             </button>
 
-            {{-- Location line --}}
-            <div class="flex items-center gap-1.5 text-sm text-on-surface-variant sm:ml-auto">
-                <span class="material-symbols-outlined text-base" aria-hidden="true">location_on</span>
-                @if($guestLat && $guestLng)
-                    <span>{{ round($guestLat, 1) }}°, {{ round($guestLng, 1) }}°</span>
-                @else
-                    <span>{{ __('location.action_set_your_location') }}</span>
-                @endif
-                <button wire:click="requestGuestLocation" type="button" class="text-primary hover:underline text-xs font-medium py-1 px-1 cursor-pointer relative z-10">{{ __('common.action_change') }}</button>
+            {{-- Location line: where the visitor stands, named --}}
+            <div class="sm:ml-auto">
+                @include('livewire.components.partials.location-line')
             </div>
         </div>
 

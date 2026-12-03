@@ -44,7 +44,7 @@
                     {{ __("discovery.content_what_s_happening_near_you") }}
                 </h2>
                 <p class="mt-3 text-on-surface-variant max-w-xl mx-auto">
-                    {{ __('games.content_share_your_location_to_see') }}
+                    {{ __('games.content_set_a_location_to_see') }}
                 </p>
             </div>
             <div id="nearby-sessions" class="min-h-[420px]">

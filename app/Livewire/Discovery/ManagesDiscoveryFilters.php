@@ -250,10 +250,11 @@ trait ManagesDiscoveryFilters
     // ── Search origin ─────────────────────────────────
 
     /**
-     * Resolve the proximity-search origin: the browser guest location when
+     * Resolve the proximity-search origin from where the visitor stands
+     * (HasGuestLocation::searchOrigin()): the browser's coarse cell when
      * present, else the logged-in member's home area. One implementation
-     * shared by all three discovery pages (was a 9-line copy-paste per
-     * render(); GuestLocationTest covers the DiscoveryPage path).
+     * shared by all three discovery pages and with every other surface that
+     * searches from a location; GuestLocationTest covers the DiscoveryPage path.
      *
      * Requires HasGuestLocation on the consuming component.
      *
@@ -261,19 +262,9 @@ trait ManagesDiscoveryFilters
      */
     protected function resolveSearchOrigin(): array
     {
-        $hasLocation = $this->hasGuestLocation();
-        $lat = $this->guestLat;
-        $lng = $this->guestLng;
+        $origin = $this->searchOrigin();
 
-        // Fallback to the logged-in member's home area when browser geolocation is unavailable
-        $home = Auth::user()?->homeCoordinates();
-        if (! $hasLocation && $home !== null) {
-            $lat = $home['lat'];
-            $lng = $home['lng'];
-            $hasLocation = true;
-        }
-
-        return [$lat, $lng, $hasLocation];
+        return [$origin['lat'] ?? null, $origin['lng'] ?? null, $origin !== null];
     }
 
     // ── Shared actions ─────────────────────────────────

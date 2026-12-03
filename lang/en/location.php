@@ -1,8 +1,12 @@
 <?php
 return [
     'action_change_location' => 'Change Location',
+    'action_change_your_area' => 'Change your area',
+    'action_set_your_area' => 'Set your area',
     'action_set_your_location' => 'Set your location',
-    'action_share_your_location' => 'Share your location',
+    'action_use_my_location' => 'Use my location',
+    'content_near_you' => 'Near you',
+    'content_your_area' => 'Your area: :area',
     'content_all_venue_fields_are_optional' => 'All venue fields are optional — fill in what you know.',
     'content_venue_details' => 'Venue Details',
     'field_address' => 'Address',
@@ -19,7 +23,6 @@ return [
     'field_postal_code' => 'Postal Code',
     'field_venue_name' => 'Venue Name',
     'error_city_not_found' => 'Couldn\'t find that city. Please try another name.',
-    'error_geocoding_failed' => 'Location lookup failed. Please try again later.',
     'placeholder_street_address_neighborhood' => 'Street address, neighborhood',
     'field_address_optional' => 'Address (optional)',
     // ── Venue Proposals ──────────────────────────────────────────

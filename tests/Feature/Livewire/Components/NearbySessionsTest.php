@@ -2,11 +2,18 @@
 
 use App\Livewire\Components\NearbySessions;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
+use App\Models\User;
+use App\Services\GeocodingService;
+use App\Services\Geohash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
+
+use function Pest\Laravel\actingAs;
 
 // ── Berlin Alexanderplatz — reference point
 beforeEach(function () {
@@ -22,6 +29,16 @@ beforeEach(function () {
     // this (services.proximity.slow_ms).
     config(['services.proximity.slow_ms' => 60000]);
 });
+
+/**
+ * The cell a browser sends for a position (D360): a fix is reduced to a
+ * geohash-5 cell before it leaves the browser, so this is how a test stands
+ * the visitor at a point.
+ */
+function nearby_cell(float $lat, float $lng): string
+{
+    return Geohash::tilePrefix($lat, $lng, 5);
+}
 
 // ═══════════════════════════════════════════════════════════
 // RENDERING
@@ -47,7 +64,7 @@ describe('Rendering', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         // Just verify the component renders and has sessions
         $sessions = $component->instance()->getSessions();
@@ -59,7 +76,7 @@ describe('Rendering', function () {
     it('shows empty state when no sessions nearby', function () {
         // Set location in the middle of nowhere
         Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', 0.0, 0.0, 'browser')
+            ->call('onGuestLocationUpdated', nearby_cell(0.0, 0.0), 'browser')
             ->assertSeeHtml(__('campaigns.content_no_sessions_near_you_yet', [], 'en'));
     });
 
@@ -106,7 +123,7 @@ describe('Rendering', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         $names = $sessions->map(fn ($s) => $s->entity->name)->toArray();
@@ -137,7 +154,7 @@ describe('Rendering', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         expect($sessions)->toHaveCount(1);
@@ -157,7 +174,7 @@ describe('Rendering', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         expect($sessions)->toHaveCount(0);
@@ -176,7 +193,7 @@ describe('Rendering', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class, ['limit' => 2])
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         expect($sessions)->toHaveCount(2);
@@ -211,7 +228,7 @@ describe('Campaign inclusion', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         $campaignResults = $sessions->filter(fn ($s) => $s->type === 'campaign');
@@ -237,7 +254,7 @@ describe('Campaign inclusion', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class, ['includeCampaigns' => false])
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         $campaignResults = $sessions->filter(fn ($s) => $s->type === 'campaign');
@@ -263,12 +280,15 @@ describe('Distance formatting', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         $sessions = $component->instance()->getSessions();
         expect($sessions)->toHaveCount(1);
+        // The distance is measured from the visitor's cell centre (D360: a fix
+        // is reduced to a cell about 4.9 × 3.0 km before it is sent), so a game
+        // around the corner reads as up to one cell away — never as metres.
         expect($sessions->first()->distance_km)->toBeGreaterThan(0);
-        expect($sessions->first()->distance_km)->toBeLessThan(1);
+        expect($sessions->first()->distance_km)->toBeLessThan(5);
     });
 });
 
@@ -294,7 +314,7 @@ describe('BGG rank badge', function () {
         ]);
 
         Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser')
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser')
             ->assertSeeHtml('#1');
     });
 });
@@ -318,7 +338,7 @@ describe('Fallback radius', function () {
         ]);
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
         // Check that fallback was triggered
         expect($component->get('triedFallback'))->toBeTrue('Fallback should have been tried');
@@ -357,11 +377,10 @@ describe('Observability', function () {
             );
 
         $component = Livewire::test(NearbySessions::class)
-            ->call('onGuestLocationUpdated', $this->centerLat, $this->centerLng, 'browser');
+            ->call('onGuestLocationUpdated', nearby_cell($this->centerLat, $this->centerLng), 'browser');
 
-        // Behavioral backstop: the guest coordinates were actually applied.
-        expect($component->get('guestLat'))->toBe($this->centerLat)
-            ->and($component->get('guestLng'))->toBe($this->centerLng);
+        // Behavioral backstop: the guest cell was actually applied.
+        expect($component->get('guestCell'))->toBe(nearby_cell($this->centerLat, $this->centerLng));
     });
 });
 
@@ -373,18 +392,21 @@ describe('Guest coordinate rate-limiting (T07 defence-in-depth)', function () {
     it('allows up to 10 guest coordinate updates per minute then silently retains the last accepted coordinates', function () {
         $component = Livewire::test(NearbySessions::class);
 
-        // 10 rapid updates from one session are accepted (per-session/IP cap = 10/min)
-        for ($i = 1; $i <= 10; $i++) {
-            $component->call('onGuestLocationUpdated', 52.50 + ($i * 0.001), 13.40 + ($i * 0.001), 'browser');
-            expect($component->get('guestLat'))->toBe(52.50 + ($i * 0.001), "update #{$i} should be accepted");
+        // 10 rapid updates from one session are accepted (per-session/IP cap = 10/min).
+        // 0.05° apart, so every update is another cell and each is visible.
+        $cells = array_map(fn (int $i): string => nearby_cell(52.50 + ($i * 0.05), 13.40 + ($i * 0.05)), range(1, 10));
+        expect(array_unique($cells))->toHaveCount(10);
+
+        foreach ($cells as $i => $cell) {
+            $component->call('onGuestLocationUpdated', $cell, 'browser');
+            expect($component->get('guestCell'))->toBe($cell, 'update #'.($i + 1).' should be accepted');
         }
 
-        // The 11th update is silently throttled — coordinates stay at the last
+        // The 11th update is silently throttled — the cell stays at the last
         // accepted value (no visible error; an attacker gets no feedback).
-        $component->call('onGuestLocationUpdated', 89.999, -179.999, 'browser');
+        $component->call('onGuestLocationUpdated', nearby_cell(89.999, -179.999), 'browser');
 
-        expect($component->get('guestLat'))->toBe(52.50 + (10 * 0.001))
-            ->and($component->get('guestLng'))->toBe(13.40 + (10 * 0.001))
+        expect($component->get('guestCell'))->toBe($cells[9])
             ->and($component->get('guestLocationSource'))->toBe('browser');
     });
 
@@ -405,7 +427,7 @@ describe('Guest coordinate rate-limiting (T07 defence-in-depth)', function () {
 
         $component = Livewire::test(NearbySessions::class);
         for ($i = 1; $i <= 15; $i++) {
-            $component->call('onGuestLocationUpdated', 52.50 + ($i * 0.001), 13.40 + ($i * 0.001), 'browser');
+            $component->call('onGuestLocationUpdated', nearby_cell(52.50 + ($i * 0.05), 13.40 + ($i * 0.05)), 'browser');
         }
 
         expect($conversionCount)->toBe(10, 'Only the 10 accepted updates emit a conversion log')
@@ -423,7 +445,7 @@ describe('Guest coordinate rate-limiting (T07 defence-in-depth)', function () {
 
         $component = Livewire::test(NearbySessions::class);
         for ($i = 1; $i <= 11; $i++) {
-            $component->call('onGuestLocationUpdated', 52.50 + ($i * 0.001), 13.40 + ($i * 0.001), 'browser');
+            $component->call('onGuestLocationUpdated', nearby_cell(52.50 + ($i * 0.05), 13.40 + ($i * 0.05)), 'browser');
         }
 
         expect($rateLimitContexts)->toHaveCount(1, 'the 11th update triggers exactly one rate-limit log');
@@ -438,5 +460,128 @@ describe('Guest coordinate rate-limiting (T07 defence-in-depth)', function () {
         if ($rawIp !== null) {
             expect($ctx['ip_hash'])->not->toBe($rawIp);
         }
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// WHERE THE VISITOR STANDS: A MEMBER'S HOME AREA, OR A TYPED CITY
+describe('A member with a home area', function () {
+    it('sees nearby sessions from their area, never the location gate', function () {
+        $location = Location::factory()->create(['latitude' => 52.5230, 'longitude' => 13.4120]);
+        Game::factory()->create([
+            'location_id' => $location->id,
+            'status' => 'scheduled',
+            'visibility' => 'public',
+            'name' => ['en' => 'Friday Night D&D'],
+            'date_time' => now()->addDays(3),
+        ]);
+        $berlin = City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin', 'latitude' => 52.5219, 'longitude' => 13.4117])->create();
+        actingAs(User::factory()->withHomeArea($berlin)->create());
+
+        $component = Livewire::test(NearbySessions::class);
+
+        expect($component->instance()->getSessions())->toHaveCount(1)
+            ->and($component->instance()->searchOrigin()['source'])->toBe('home');
+
+        // The gate's copy is not on the page: there is somewhere to stand.
+        $component->assertDontSee(__('campaigns.content_show_me_sessions_near_me'))
+            ->assertSee('Friday Night D&D');
+    });
+
+    it('loads the game systems of every nearby campaign in one query', function () {
+        // A member with an area never saw the gate, so the campaign leg of the
+        // widget had never run for them — and it read each campaign's system
+        // lazily (a strict-mode 500 on a dev box, an N+1 in production). The
+        // suite allows lazy loading, so the query count is what is pinned.
+        $location = Location::factory()->create(['latitude' => 52.5230, 'longitude' => 13.4120]);
+        foreach (['Weekly D&D Campaign', 'Bi-weekly Pathfinder'] as $name) {
+            // The factory attaches a game system of its own; the component
+            // re-reads the rows, so what it loads is what is pinned here.
+            $campaign = Campaign::factory()->create([
+                'visibility' => 'public',
+                'status' => 'active',
+                'name' => ['en' => $name],
+            ]);
+            Game::factory()->create([
+                'location_id' => $location->id,
+                'campaign_id' => $campaign->id,
+                'status' => 'scheduled',
+                'visibility' => 'public',
+                'date_time' => now()->addDays(5),
+            ]);
+        }
+        $berlin = City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin', 'latitude' => 52.5219, 'longitude' => 13.4117])->create();
+        actingAs(User::factory()->withHomeArea($berlin)->create());
+
+        $component = Livewire::test(NearbySessions::class);
+
+        $component->assertOk()->assertSee('Weekly D&D Campaign')->assertSee('Bi-weekly Pathfinder');
+
+        $items = $component->instance()->getSessions()->filter(fn ($s) => $s->type === 'campaign');
+        expect($items)->toHaveCount(2)
+            ->and($items->every(fn ($s) => $s->entity->relationLoaded('gameSystems')))->toBeTrue();
+
+        // Reading both cards' systems costs one query, not one per campaign.
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $items->each(fn ($s) => $s->entity->gameSystems->first()?->name);
+        $systemQueries = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'game_systems'));
+        DB::disableQueryLog();
+
+        expect($systemQueries)->toHaveCount(0);
+    });
+
+    it('still gets the gate when they have no area and no browse cell', function () {
+        actingAs(User::factory()->create());
+
+        Livewire::test(NearbySessions::class)
+            ->assertSee(__('campaigns.content_show_me_sessions_near_me'));
+    });
+});
+
+describe('A typed city', function () {
+    it('is resolved through the registry first, without the geocoder, and kept as a cell', function () {
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->never();
+        app()->instance(GeocodingService::class, $geocoder);
+        City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin', 'latitude' => 52.5219, 'longitude' => 13.4117])->create();
+
+        $component = Livewire::test(NearbySessions::class)
+            ->set('cityQuery', 'Berlin')
+            ->call('searchCity');
+
+        expect($component->get('guestCell'))->toBe(nearby_cell(52.5219, 13.4117))
+            ->and($component->get('guestLocationSource'))->toBe('manual')
+            ->and($component->get('guestLocationLabel'))->toBe('Berlin (DEU)')
+            ->and($component->instance()->searchOrigin()['source'])->toBe('manual');
+    });
+
+    it('falls back to the geocoder for a city the registry does not know', function () {
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->once()->with('Nowhere-on-Sea')->andReturn([[
+            'osm_type' => 'R', 'osm_id' => 1, 'osm_class' => 'boundary', 'wikidata_id' => null,
+            'name' => 'Nowhere-on-Sea', 'country_code' => 'GBR', 'latitude' => 52.5219, 'longitude' => 13.4117,
+        ]]);
+        app()->instance(GeocodingService::class, $geocoder);
+
+        $component = Livewire::test(NearbySessions::class)
+            ->set('cityQuery', 'Nowhere-on-Sea')
+            ->call('searchCity');
+
+        expect($component->get('guestCell'))->toBe(nearby_cell(52.5219, 13.4117))
+            ->and($component->get('guestLocationLabel'))->toBe('Nowhere-on-Sea (GBR)');
+    });
+
+    it('is refused with one message when neither knows it, and nothing is adopted', function () {
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->once()->andReturn([]);
+        app()->instance(GeocodingService::class, $geocoder);
+
+        Livewire::test(NearbySessions::class)
+            ->set('cityQuery', 'Nowhereville')
+            ->call('searchCity')
+            ->assertHasErrors(['cityQuery'])
+            ->assertSee(__('location.error_city_not_found'))
+            ->assertSet('guestCell', null);
     });
 });

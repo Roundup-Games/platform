@@ -3,13 +3,14 @@
 <div id="nearby-sessions"
      x-data="{
          loading: false,
-         hasLocation: {{ $this->hasGuestLocation() ? 'true' : 'false' }},
+         hasLocation: {{ $this->searchOrigin() !== null ? 'true' : 'false' }},
      }"
      x-on:guest-location-updated.window="hasLocation = true; loading = false; $wire.$refresh()"
      class="w-full">
 
-    {{-- Location Gate: shown when no coordinates --}}
-    @unless($this->hasGuestLocation())
+    {{-- Location gate: only without any location — a member with a home
+         area stands in it already (searchOrigin()) and never sees this --}}
+    @unless($this->searchOrigin() !== null)
         @include('livewire.components.partials.location-gate')
     @else
 
@@ -66,11 +67,22 @@
                             {{ __('auth.content_sign_up_to_host') }}
                         </a>
                     @endauth
-                    <button wire:click="clearGuestLocation"
-                            class="inline-flex items-center px-5 py-2.5 bg-surface-container text-on-surface rounded-xl font-semibold hover:bg-surface-container-high transition-colors text-sm">
-                        <span class="material-symbols-outlined mr-2 text-lg" aria-hidden="true">edit_location</span>
-                        {{ __('location.action_change_location') }}
-                    </button>
+                    @php $origin = $this->searchOrigin(); @endphp
+                    @if($origin !== null && $origin['source'] === 'home')
+                        {{-- Standing in the member's home area: the area itself is changed in the profile --}}
+                        <a href="{{ route('profile.edit', ['locale' => app()->getLocale()]) }}" wire:navigate
+                           class="inline-flex items-center px-5 py-2.5 bg-surface-container text-on-surface rounded-xl font-semibold hover:bg-surface-container-high transition-colors text-sm">
+                            <span class="material-symbols-outlined mr-2 text-lg" aria-hidden="true">edit_location</span>
+                            {{ __('location.action_change_your_area') }}
+                        </a>
+                    @else
+                        {{-- A browse cell: forget it and choose again --}}
+                        <button wire:click="clearGuestLocation"
+                                class="inline-flex items-center px-5 py-2.5 bg-surface-container text-on-surface rounded-xl font-semibold hover:bg-surface-container-high transition-colors text-sm">
+                            <span class="material-symbols-outlined mr-2 text-lg" aria-hidden="true">edit_location</span>
+                            {{ __('location.action_change_location') }}
+                        </button>
+                    @endif
                 </div>
             </div>
         @endif

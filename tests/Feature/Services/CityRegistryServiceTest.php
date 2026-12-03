@@ -218,6 +218,48 @@ describe('findOrCreateCanonical', function () {
     ]);
 });
 
+describe('searchByName', function () {
+    it('finds a registry city by its normalised name, and writes nothing', function () {
+        $city = City::factory()->canonical(['city' => 'München', 'slug' => 'munchen'])->create();
+        $before = City::count();
+
+        $found = app(CityRegistryService::class)->searchByName('Muenchen');
+
+        expect($found->first()?->is($city))->toBeTrue()
+            ->and(City::count())->toBe($before);
+    });
+
+    it('answers a close match by similarity when no name matches exactly', function () {
+        City::factory()->canonical(['city' => 'Braunschweig', 'slug' => 'braunschweig'])->create();
+
+        // A typo is no exact match; the trigram tier still finds the city.
+        $found = app(CityRegistryService::class)->searchByName('Braunschwig');
+
+        expect($found->pluck('city')->all())->toContain('Braunschweig');
+    });
+    it('never lists a hidden city', function () {
+        City::factory()->canonical(['city' => 'Geheimstadt', 'slug' => 'geheimstadt', 'hidden' => true])->create();
+
+        expect(app(CityRegistryService::class)->searchByName('Geheimstadt'))->toBeEmpty();
+    });
+
+    it('answers nothing for a query under two characters, before any query runs', function () {
+        City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin'])->create();
+
+        expect(app(CityRegistryService::class)->searchByName('B'))->toBeEmpty();
+    });
+
+    it('respects its limit, best match first', function () {
+        City::factory()->canonical(['city' => 'Berlin', 'slug' => 'berlin'])->create();
+        City::factory()->canonical(['city' => 'Bern', 'slug' => 'bern'])->create();
+
+        $found = app(CityRegistryService::class)->searchByName('Berlin', 1);
+
+        expect($found)->toHaveCount(1)
+            ->and($found->first()->city)->toBe('Berlin');
+    });
+});
+
 describe('resolveForCell', function () {
     it('asks the geocoder once per cell, for the cell centre, and keeps the answer', function () {
         canonicalFakeReverse(canonicalNominatimBody('Berlin', 'de', 62422, '52.5173885', '13.3951309'));

@@ -44,13 +44,6 @@ class HomeAreaHint
     /** How many hubs the list offers. */
     public const HUB_LIMIT = 8;
 
-    /**
-     * `D` pins `$` to the very end of the value: without it PCRE also lets
-     * `$` match before a trailing newline, and "u33d9\n" — six characters —
-     * would pass for a cell.
-     */
-    private const CELL_PATTERN = '/^[0-9bcdefghjkmnpqrstuvwxyz]{5}$/D';
-
     public function __construct(
         private readonly CityRegistryService $registry,
     ) {}
@@ -88,11 +81,13 @@ class HomeAreaHint
      * Whether a value is a geohash-5 cell: exactly five characters of the
      * base-32 alphabet (no a, i, l, o), lower case, and nothing else — not
      * even a trailing newline. Anything else is not a cell, is never looked
-     * up and never spends the rate-limit budget.
+     * up and never spends the rate-limit budget. The pattern itself lives in
+     * Geohash (the single home of the tile math) and is shared with the guest
+     * browse bridge, which takes a browser-supplied cell too.
      */
     public static function isValidCell(string $cell): bool
     {
-        return preg_match(self::CELL_PATTERN, $cell) === 1;
+        return Geohash::isValidCell($cell);
     }
 
     /** The cell when it is one, else null: an absent or malformed value is no input. */
