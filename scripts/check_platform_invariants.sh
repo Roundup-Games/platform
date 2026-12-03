@@ -255,9 +255,16 @@ fi
 # registry). Deriving clusters by Str::slug()-matching raw city strings
 # outside CityRegistryService (the single write authority) reintroduces
 # the geocoder-variant data split the registry cured.
-hits=$(grep -rnE "Str::slug\(.{0,30}\$city" app/ --include='*.php' 2>/dev/null | grep -v "Services/CityRegistryService.php" | sort)
+#
+# The dollar must be escaped for the shell AND for grep: "\\\$city" hands grep
+# a literal "$city". A bare "\$city" hands it a mid-pattern end-anchor that
+# can never match, on GNU and BSD grep alike, and the check passes vacuously
+# (found in the M086 round-2 validation). app/Console/Dev is scope-excluded
+# for the same reason INV-15 excludes it: the demo seeder builds canonical
+# hubs from pinned identities and never clusters locations by a typed city.
+hits=$(grep -rnE "Str::slug\(.{0,30}\\\$city" app/ --include='*.php' 2>/dev/null | grep -v "Services/CityRegistryService.php" | grep -v '^app/Console/Dev/' | sort)
 if [ -z "$hits" ]; then
-    pass "INV-12 no string-matched city clustering outside CityRegistryService (registry FK only)"
+    pass "INV-12 no string-matched city clustering outside CityRegistryService (registry FK only; dev seeder excluded)"
 else
     fail "INV-12 Str::slug() applied to a location city value outside CityRegistryService: $(echo "$hits" | tr '\n' ' ')"
 fi

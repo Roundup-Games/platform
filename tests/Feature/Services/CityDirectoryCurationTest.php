@@ -29,16 +29,19 @@ use Illuminate\Support\Facades\Cache;
 // Helpers carry a curation- prefix: CityDirectoryServiceTest defines the
 // same shapes unprefixed in this namespace, and two same-named functions
 // in one Pest process fatal ("cannot redeclare function").
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366), so curation edits the row the fixture
+// made — never one a location save would have provisioned.
 
 beforeEach(function () {
     Cache::flush();
 });
 
-function curationLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+function curationLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -55,7 +58,7 @@ function curationUpcomingGame(?Location $location, array $overrides = []): Game
 /** Berlin cluster with $games upcoming public games (1 by default — below both thresholds). */
 function curationBerlin(int $games = 1): Location
 {
-    $berlin = curationLocation('Berlin', 52.5200, 13.4050);
+    $berlin = curationLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
     for ($i = 0; $i < $games; $i++) {
         curationUpcomingGame($berlin);
@@ -64,7 +67,11 @@ function curationBerlin(int $games = 1): Location
     return $berlin;
 }
 
-/** Curate the registry row for a cluster — mirrors the product flow: discovered rows are edited, never duplicated. */
+/**
+ * Curate the registry row for a cluster — mirrors the product flow: discovered rows are edited, never duplicated.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
 function curationCurate(string $slug, array $attributes): City
 {
     return City::updateOrCreate(['slug' => $slug], $attributes);
@@ -236,12 +243,16 @@ describe('summary cache round-trip', function () {
 // ═══════════════════════════════════════════════════════════
 
 describe('registry identity (D171)', function () {
-    it('provisions same-name clusters as two hubs and curation affects only the curated one', function () {
-        $berlinArea = curationLocation('Neustadt', 52.5200, 13.4050); // u33, created first: keeps bare slug
+    it('serves same-name clusters as two hubs and curation affects only the curated one', function () {
+        // Two canonical objects of one name are two rows: the bare slug and
+        // the suffixed one (D359). Each location links to its own row.
+        $berlinHub = createHubCity('Neustadt', 52.5200, 13.4050); // u33: bare slug
+        $berlinArea = curationLocation($berlinHub, 52.5200, 13.4050);
         curationUpcomingGame($berlinArea);
         curationUpcomingGame($berlinArea);
 
-        $hamburgArea = curationLocation('Neustadt', 53.5511, 9.9937); // u1x: suffixed slug
+        $hamburgHub = createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']); // u1x
+        $hamburgArea = curationLocation($hamburgHub, 53.5511, 9.9937);
         curationUpcomingGame($hamburgArea);
         curationUpcomingGame($hamburgArea);
         curationUpcomingGame($hamburgArea);
@@ -268,8 +279,8 @@ describe('registry identity (D171)', function () {
     });
 
     it('treats region_prefix as descriptive identity — editing it never moves cluster membership', function () {
-        curationLocation('Neustadt', 52.5200, 13.4050); // u33
-        curationLocation('Neustadt', 53.5511, 9.9937);  // u1x
+        curationLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33
+        curationLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x
 
         $service = app(CityDirectoryService::class);
 
@@ -333,8 +344,8 @@ describe('db-backed thresholds', function () {
 describe('forgetAll', function () {
     it('flushes every known city slug and returns the count', function () {
         curationBerlin(3);
-        curationLocation('Hamburg', 53.5511, 9.9937);
-        // berlin + hamburg registry rows already auto-provisioned above.
+        curationLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
+        // berlin + hamburg registry rows exist from the fixtures above.
 
         $service = app(CityDirectoryService::class);
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\System\CityHubSettingsPage;
+use App\Models\City;
 use App\Models\CityHubSetting;
 use App\Models\Game;
 use App\Models\Location;
@@ -35,11 +36,13 @@ use function Pest\Laravel\get;
 // Helpers carry a cityHubSettings prefix: CityHubPageTest, CityResourceTest,
 // and the service tests define the same shapes under other prefixes —
 // same-named globals in one Pest process fatal ("cannot redeclare function").
-function cityHubSettingsLocation(string $city, float $lat, float $lng): Location
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity() (D366 — a Location save links
+// nothing).
+function cityHubSettingsLocation(City $city, float $lat, float $lng): Location
 {
-    return Location::factory()->create([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create([
         'latitude' => $lat,
         'longitude' => $lng,
     ]);
@@ -116,8 +119,9 @@ describe('CityHubSettingsPage — initial form state', function () {
 
 describe('CityHubSettingsPage — save', function () {
     test('persists both city_hub_settings rows and flushes every re-rated cache', function () {
-        // A Berlin location makes 'berlin' a known slug for forgetAll().
-        cityHubSettingsLocation('Berlin', 52.5200, 13.4050);
+        // The Berlin registry row is what makes 'berlin' a known slug for
+        // forgetAll(); its location gives the row a resolution to cache.
+        cityHubSettingsLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         // Warm every cache the save path must invalidate: the per-city
         // resolution (positive or negative — both cache), the cities
@@ -153,7 +157,7 @@ describe('CityHubSettingsPage — save', function () {
     test('re-rates a borderline city from 404 to 200 in the same process after a save', function () {
         // Two upcoming games, plain (unslugged, unverified) locations:
         // qualifies on neither path at the 3/2 config defaults.
-        $berlin = cityHubSettingsLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubSettingsLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         cityHubSettingsUpcomingGame($berlin);
         cityHubSettingsUpcomingGame($berlin);
 

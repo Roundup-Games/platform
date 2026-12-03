@@ -5,6 +5,7 @@ namespace Tests\Feature\Discovery;
 use App\Livewire\Discovery\AdventuresDiscovery;
 use App\Livewire\Discovery\BoardGamesDiscovery;
 use App\Livewire\Discovery\DiscoveryPage;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\Location;
 use Illuminate\Support\Facades\Cache;
@@ -35,11 +36,13 @@ use function Pest\Laravel\get;
 // Helpers carry a cityFilter prefix: CityHubPageTest defines the same shapes
 // under a cityHub prefix and CityDirectoryServiceTest unprefixed — two
 // same-named globals in one Pest process fatal ("cannot redeclare function").
-function cityFilterLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// (D366), so an "away" location gets its own row too.
+function cityFilterLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -60,7 +63,7 @@ function cityFilterUpcomingGame(?Location $location, array $overrides = []): Gam
 /** Qualifying Koeln cluster: 3 upcoming public games (min_upcoming_sessions). */
 function cityFilterQualifyingKoeln(): Location
 {
-    $koeln = cityFilterLocation('Koeln', 50.9375, 6.9603);
+    $koeln = cityFilterLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
     // Cards render the translatable name for the request locale, so seeded
     // names carry both app locales — assertions stay locale-independent.
     cityFilterUpcomingGame($koeln, ['name' => ['en' => 'Koeln Qualifier 01', 'de' => 'Koeln Qualifier 01']]);
@@ -82,7 +85,7 @@ beforeEach(function () {
 describe('CityFilter board-games results', function () {
     it('filters games to the city cluster via ?city=', function () {
         cityFilterQualifyingKoeln();
-        $berlin = cityFilterLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityFilterLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         cityFilterUpcomingGame($berlin, ['name' => ['en' => 'Berlin Away Game', 'de' => 'Berlin Away Game']]);
 
         get(route('discover.board-games', 'de').'?city=koeln')
@@ -154,7 +157,7 @@ describe('CityFilter canonical + hreflang', function () {
 describe('CityFilter inert slugs', function () {
     it('leaves an unknown city slug unfiltered with the path-derived canonical', function () {
         cityFilterQualifyingKoeln();
-        $berlin = cityFilterLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityFilterLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         cityFilterUpcomingGame($berlin, ['name' => ['en' => 'Berlin Away Game', 'de' => 'Berlin Away Game']]);
 
         $plainPath = route('discover.board-games', 'de');
@@ -177,17 +180,18 @@ describe('CityFilter inert slugs', function () {
     });
 
     it('leaves a resolvable but non-qualifying city slug inert', function () {
-        $bonn = cityFilterLocation('Bonn', 50.7375, 7.0984);
+        $bonn = cityFilterLocation(createHubCity('Bonn', 50.7375, 7.0984), 50.7375, 7.0984);
         cityFilterUpcomingGame($bonn, ['name' => ['en' => 'Bonn Only Game', 'de' => 'Bonn Only Game']]);
-        $berlin = cityFilterLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityFilterLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         cityFilterUpcomingGame($berlin, ['name' => ['en' => 'Berlin Away Game', 'de' => 'Berlin Away Game']]);
 
         $plainPath = route('discover.board-games', 'de');
 
         $response = get(route('discover.board-games', 'de').'?city=bonn')->assertOk();
 
-        // 1 session < min_upcoming_sessions and 0 venues: no hub exists, so no
-        // filtering (Berlin's game stays listed) and no hub canonical.
+        // 1 session < min_upcoming_sessions and 0 venues: the Bonn registry row
+        // resolves but does not qualify, so no filtering (Berlin's game stays
+        // listed) and no hub canonical.
         $response->assertSee('Bonn Only Game')
             ->assertSee('Berlin Away Game');
         $response->assertSee('<link rel="canonical" href="'.$plainPath.'">', false);

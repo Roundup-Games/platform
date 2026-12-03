@@ -7,6 +7,7 @@ use App\Dto\ProximityResult;
 use App\Enums\GameType;
 use App\Enums\ParticipantStatus;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -37,11 +38,9 @@ use Mockery\MockInterface;
 // Fixed DACH coordinates pin cluster regions (same convention as
 // CityFilterTest): Koeln 50.9375/6.9603 (u1j), Berlin 52.5200/13.4050 (u33).
 
-function seamCityLocation(string $city, float $lat, float $lng): Location
+function seamCityLocation(City $city, float $lat, float $lng): Location
 {
-    return Location::factory()->create([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create([
         'latitude' => $lat,
         'longitude' => $lng,
     ]);
@@ -58,7 +57,7 @@ function seamCityUpcomingGame(?Location $location, array $overrides = []): Game
 /** Qualifying Koeln cluster: 3 upcoming public games (min_upcoming_sessions). */
 function seamCityQualifyingKoeln(): Location
 {
-    $koeln = seamCityLocation('Koeln', 50.9375, 6.9603);
+    $koeln = seamCityLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
     seamCityUpcomingGame($koeln);
     seamCityUpcomingGame($koeln);
     seamCityUpcomingGame($koeln);
@@ -212,7 +211,7 @@ describe('results() city filter', function () {
     it('filters the games feed to a qualifying city cluster via the DTO city slug', function () {
         $koeln = seamCityQualifyingKoeln();
         $koelnGame = seamCityUpcomingGame($koeln);
-        $awayGame = seamCityUpcomingGame(seamCityLocation('Berlin', 52.5200, 13.4050));
+        $awayGame = seamCityUpcomingGame(seamCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050));
 
         $feed = app(DiscoveryQueryService::class)->results(
             DiscoveryQueryService::MODE_GAMES,
@@ -228,7 +227,7 @@ describe('results() city filter', function () {
     it('leaves an unresolvable city slug inert', function () {
         $koeln = seamCityQualifyingKoeln();
         $koelnGame = seamCityUpcomingGame($koeln);
-        $awayGame = seamCityUpcomingGame(seamCityLocation('Berlin', 52.5200, 13.4050));
+        $awayGame = seamCityUpcomingGame(seamCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050));
 
         $feed = app(DiscoveryQueryService::class)->results(
             DiscoveryQueryService::MODE_GAMES,
@@ -256,7 +255,7 @@ describe('results() city filter', function () {
         $berlinCampaign = Campaign::factory()->create([
             'visibility' => 'public', 'status' => 'active', 'game_system_id' => $ttrpg->id,
         ]);
-        seamCityUpcomingGame(seamCityLocation('Berlin', 52.5200, 13.4050), [
+        seamCityUpcomingGame(seamCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050), [
             'campaign_id' => $berlinCampaign->id, 'game_system_id' => $ttrpg->id,
         ]);
 

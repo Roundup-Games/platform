@@ -22,6 +22,10 @@ use Illuminate\Support\Facades\Cache;
  * attached tables present) lives at tests/Feature/Discord/
  * DiscordPublisherTest.php, and the full ordinary-game Discord suites at
  * tests/Feature/Services/Discord/*PublisherTest.php.
+ *
+ * A hub is a registry row (D359): the fixtures create it with
+ * createHubCity() and attach their locations with inCity(). Saving a
+ * Location links nothing and writes no registry row (D366).
  */
 
 beforeEach(function () {
@@ -34,9 +38,7 @@ beforeEach(function () {
 
 describe('CityDirectoryService feed with event tables', function () {
     it('keeps the hub event feed intact when an event hosts tables', function () {
-        $berlin = Location::factory()->create([
-            'city' => 'Berlin',
-            'country' => 'DEU',
+        $berlin = Location::factory()->inCity(createHubCity('Berlin', 52.5200, 13.4050))->create([
             'latitude' => 52.5200,
             'longitude' => 13.4050,
         ]);
@@ -80,9 +82,7 @@ describe('CityDirectoryService feed with event tables', function () {
     });
 
     it('does not let non-public tables alter the event feed', function () {
-        $berlin = Location::factory()->create([
-            'city' => 'Berlin',
-            'country' => 'DEU',
+        $berlin = Location::factory()->inCity(createHubCity('Berlin', 52.5200, 13.4050))->create([
             'latitude' => 52.5200,
             'longitude' => 13.4050,
         ]);

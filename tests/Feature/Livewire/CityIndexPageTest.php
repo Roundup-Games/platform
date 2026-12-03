@@ -27,11 +27,14 @@ use function Pest\Laravel\get;
 // DiscoveryPortalFeaturedRailTest define the same shapes under their own
 // prefixes, and two same-named globals in one Pest process fatal
 // ("cannot redeclare function") — see the createVerifiedVenue note in Pest.php.
-function cityIndexLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366), so curation (City::updateOrCreate)
+// edits the row the fixture made.
+function cityIndexLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -48,7 +51,7 @@ function cityIndexUpcomingGame(?Location $location, array $overrides = []): Game
 /** Berlin cluster with $games upcoming public games (3 by default — qualifies via sessions). */
 function cityIndexQualifyingBerlin(int $games = 3): Location
 {
-    $berlin = cityIndexLocation('Berlin', 52.5200, 13.4050);
+    $berlin = cityIndexLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
     for ($i = 0; $i < $games; $i++) {
         cityIndexUpcomingGame($berlin);
@@ -82,8 +85,9 @@ describe('CityIndexPage render', function () {
 
     it('renders live counts from the guarded summaries', function () {
         cityIndexQualifyingBerlin(); // 3 upcoming sessions, 0 venues
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]); // venue-qualified
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam); // venue-qualified
 
         get(route('city-hubs.index'))
             ->assertOk()
@@ -94,7 +98,7 @@ describe('CityIndexPage render', function () {
     it('lists a curated featured city below both thresholds, featured first', function () {
         cityIndexQualifyingBerlin(); // qualifies naturally, uncurated
 
-        $hamburg = cityIndexLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = cityIndexLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         cityIndexUpcomingGame($hamburg); // 1 session < 3, 0 venues < 2
         City::updateOrCreate(['slug' => 'hamburg'], ['city' => 'Hamburg', 'featured' => true]);
 
@@ -112,7 +116,7 @@ describe('CityIndexPage render', function () {
     it('excludes a city below both thresholds', function () {
         cityIndexQualifyingBerlin();
 
-        $hamburg = cityIndexLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = cityIndexLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         cityIndexUpcomingGame($hamburg); // 1 session < 3, 0 venues < 2, no curation
 
         get(route('city-hubs.index'))
@@ -124,7 +128,7 @@ describe('CityIndexPage render', function () {
     it('excludes a curated-hidden city even when featured', function () {
         cityIndexQualifyingBerlin();
 
-        $hamburg = cityIndexLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = cityIndexLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         for ($i = 0; $i < 3; $i++) {
             cityIndexUpcomingGame($hamburg); // would qualify on its own
         }

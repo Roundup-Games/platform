@@ -4,6 +4,7 @@ use App\Enums\GameStatus;
 use App\Enums\Visibility;
 use App\Http\Controllers\MarkdownAlternateController;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
@@ -36,12 +37,14 @@ beforeEach(function () {
 // Helpers carry an llmsTxt prefix: same-shape helpers exist unprefixed in
 // CitySitemapTest, and two same-named globals in one Pest process fatal
 // ("cannot redeclare function") under --parallel — see Pest.php.
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366).
 
-function llmsTxtLocation(string $city, float $lat, float $lng): Location
+function llmsTxtLocation(City $city, float $lat, float $lng): Location
 {
-    return Location::factory()->create([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create([
         'latitude' => $lat,
         'longitude' => $lng,
     ]);
@@ -144,9 +147,9 @@ describe('LlmsTxtService — markdown alternates appendix', function () {
 
 describe('LlmsTxtService — live stats', function () {
     it('counts only upcoming public games, active public campaigns, canonical systems, and qualifying cities', function () {
-        // One qualifying city cluster (threshold: 3 upcoming sessions) whose
+        // One qualifying city hub (threshold: 3 upcoming sessions) whose
         // games are also the 3 upcoming public games.
-        $cologne = llmsTxtLocation('Koeln', 50.9375, 6.9603);
+        $cologne = llmsTxtLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
         llmsTxtUpcomingGame($cologne);
         llmsTxtUpcomingGame($cologne);
         llmsTxtUpcomingGame($cologne);
@@ -171,7 +174,7 @@ describe('LlmsTxtService — live stats', function () {
             ['canonical_game_system_id' => $canonicalSystem->id]
         )->save();
 
-        // City resolutions cache per slug — drop anything provisioning
+        // City resolutions cache per slug — drop anything the fixtures
         // cached so stats() computes fresh over the seeded rows.
         Cache::flush();
 

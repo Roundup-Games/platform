@@ -2,212 +2,443 @@
 
 namespace App\Services;
 
+use App\Exceptions\CityIdentityConflict;
 use App\Models\City;
-use App\Models\CityAlias;
+use App\Models\CityCell;
 use App\Models\Location;
-use App\Support\CityNormalizer;
-use Illuminate\Database\QueryException;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
+use App\Support\Country;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Throwable;
 
 /**
- * The single write authority for city registry identity (D171).
+ * The single write authority for city registry identity (D171, D359).
  *
- * One registry row per resolved cluster: same Str::slug(city) AND same
- * 3-char geohash region. Every location save flows through
- * syncLocation(), which deterministically derives the cluster from the
- * row's own city string + geohash_4 and links it — never from admin
- * input. Registry rows are therefore pure functions of location data:
- * they appear when a cluster first exists, move when their locations
- * move, and can never be hand-created or hand-pointed.
+ * A hub is one canonical city: the OpenStreetMap administrative object a
+ * reverse lookup resolves to, identified by its OSM triple and carrying its
+ * Wikidata id and centroid. Typed text is only the search query that leads
+ * to such an object — nothing here derives a city from a string.
  *
- * Slug rules (frozen once created — public URL contract, D170
- * discipline): the first cluster for a slug takes the bare slug; a
- * same-name cluster in a different region gets slug-{region}. A
- * pre-existing curated row that already owns a slug keeps it and is
- * reused (curation is never overwritten by provisioning).
+ * Three entry points, each an explicit call. No model event reaches this
+ * service or the geocoder (D366):
+ *
+ *  - findOrCreateCanonical() — the registry row of one resolved object;
+ *  - resolveForCell() — the cell-to-city cache in front of the geocoder;
+ *  - linkToCity() — what an intake flow calls to link a Location.
+ *
+ * findOrCreateCanonical() resolves an object in this order:
+ *
+ *  1. a row with the same OSM triple is that city;
+ *  2. a legacy row (no identity) whose slug is the slug of the lookup name
+ *     and whose country is the lookup's country is claimed: identity and
+ *     centroid are filled in, slug and curation stay;
+ *  3. otherwise a row is created. Its slug comes from SlugService::unique():
+ *     the bare slug of the name while no row holds it, else the bare slug
+ *     plus the OSM id — never a counter that depends on arrival order.
+ *
+ * Two processes resolving one object at once both end on one row: a unique
+ * violation re-reads the survivor. Never two rows for one OSM object.
+ *
+ * adoptCanonical() is the one claim that matches nothing: the caller has
+ * settled which row is the lookup's city (the one-time rebuild command,
+ * D359), so the row's country is corrected rather than respected. The
+ * interactive claim above and this one fill a row through the same filler.
+ *
+ * @phpstan-type CanonicalIdentity array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, country_code: string|null, latitude: float, longitude: float, slug: string}
  */
 class CityRegistryService
 {
+    /** Length of the region prefix recorded on a city: the start of its centroid's geohash_4. */
     public const CLUSTER_GEOHASH_PREFIX_LENGTH = 3;
+
+    /** Length of a cell of the cell-to-city cache (city_cells.geohash). */
+    private const CELL_LENGTH = 5;
+
+    /** Length of the geohash recorded on a city: its centroid's cell. */
+    private const CENTROID_GEOHASH_LENGTH = 4;
+
+    /** How often a resolution is retried after a unique violation (a lost race). */
+    private const RESOLVE_ATTEMPTS = 3;
 
     public function __construct(
         private readonly CityDirectoryService $cityDirectory,
+        private readonly GeocodingService $geocoding,
+        private readonly SeoCacheService $seoCache,
     ) {}
 
     /**
-     * Relink a location to its cluster. Runs from Location::saved — after
-     * the geohash_4 saving hook, so the region is always derivable for
-     * geocoded rows. Idempotent: exits without writing when the link is
-     * already correct. Uses a mass update (no model events) so it cannot
-     * recurse and cannot disturb other dirty state; the affected hub
-     * caches are flushed explicitly for both the old and new cluster.
+     * The registry row of the city a lookup resolved to: found by its OSM
+     * triple, a legacy row claimed, or a new row — in that order.
      *
-     * Retries the whole resolution on Postgres deadlock (40P01): the
-     * UPDATE-locations -> INSERT-cities sequence on a shared slug can
-     * form a lock cycle under concurrent writers (parallel test workers,
-     * concurrent requests) — deadlocks are transient by definition, and
-     * the operation is idempotent so a retry is always safe.
+     * @param  array<string, mixed>  $lookup  one element of what GeocodingService::reverseCity() or GeocodingService::searchCities() returns
+     *
+     * @throws InvalidArgumentException when the lookup carries no identifiable, locatable object
      */
-    public function syncLocation(Location $location): void
+    public function findOrCreateCanonical(array $lookup): City
     {
-        for ($attempt = 0; $attempt < 3; $attempt++) {
-            try {
-                $this->doSyncLocation($location);
+        $city = self::identityOf($lookup);
 
-                return;
-            } catch (QueryException $e) {
-                $sqlstate = (string) ($e->errorInfo[0] ?? '');
-                if ($sqlstate !== '40001' && $sqlstate !== '40P01') {
-                    throw $e;
-                }
-
-                // Deadlock: back off briefly and retry.
-                usleep(50000 * ($attempt + 1));
-            }
-        }
-    }
-
-    private function doSyncLocation(Location $location): void
-    {
-        $city = is_string($location->city) ? trim($location->city) : null;
-        $geohash = is_string($location->geohash_4) ? $location->geohash_4 : null;
-
-        if ($city === null || $city === '' || $geohash === null) {
-            return;
-        }
-
-        $slug = Str::slug($city);
-        $region = substr($geohash, 0, self::CLUSTER_GEOHASH_PREFIX_LENGTH);
-
-        if ($slug === '') {
-            return;
-        }
-
-        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['city-registry:'.$slug]);
-
-        $registry = $this->registryFor($slug, $region, $city, $location->country);
-
-        if ($registry === null) {
-            return;
-        }
-
-        // DB truth for the previous link — the in-memory city_id can be
-        // stale (this hook itself writes it via mass update, which never
-        // hydrates the instance).
-        $previousId = Location::query()->whereKey($location->getKey())->value('city_id');
-
-        if ($previousId === $registry->id) {
-            return;
-        }
-
-        Location::query()
-            ->whereKey($location->getKey())
-            ->update(['city_id' => $registry->id]);
-
-        $this->flushCaches(is_string($previousId) ? $previousId : null, $registry->id);
-    }
-
-    /**
-     * Find (or provision) the registry row for one cluster. Reuses an
-     * existing row — curated or discovered — whenever its slug matches,
-     * so curation and backfill results are never duplicated.
-     */
-    private function registryFor(string $slug, string $region, string $city, ?string $country): ?City
-    {
-        // Alias rules first (D174): a confirmed merge means this spelling
-        // IS an existing hub — link it, never provision a duplicate.
-        $aliasKey = CityNormalizer::key($city);
-
-        // Unconditional: a merged spelling often slugs to itself ('munchin' ->
-        // key 'munchin') — the guard must not skip exactly that case.
-        if ($aliasKey !== '') {
-            $alias = CityAlias::query()
-                ->where('normalized_key', $aliasKey)
-                ->first();
-
-            if ($alias !== null) {
-                return $alias->city()->first();
-            }
-        }
-
-        // Deterministic normalized match (D174): same key AND same region
-        // is the same cluster by definition — 'Muenchen' joins 'München'
-        // with no admin action and no fuzzy risk.
-        $normalized = City::query()
-            ->where('slug', $aliasKey)
-            ->where('region_prefix', $region)
-            ->first();
-
-        if ($normalized !== null) {
-            return $normalized;
-        }
-
-        foreach ($this->candidateSlugs($slug, $region) as $candidate) {
-            $existing = City::query()->where('slug', $candidate)->first();
+        // Each attempt is a sequence of plain statements. A failed INSERT
+        // aborts a Postgres transaction, so the re-read after a lost race
+        // must not sit inside one.
+        for ($attempt = 1; ; $attempt++) {
+            $existing = $this->findByTriple($city);
 
             if ($existing !== null) {
-                if ($existing->region_prefix === null || $existing->region_prefix === $region) {
-                    if ($existing->region_prefix === null) {
-                        City::query()->whereKey($existing->getKey())->update(['region_prefix' => $region]);
-                    }
+                return $existing;
+            }
 
-                    return $existing;
+            try {
+                $legacy = $this->claimableLegacyRow($city);
+
+                if ($legacy !== null) {
+                    return $this->adoptIdentity($legacy, $city);
                 }
 
-                // Same slug, different region — try the next candidate.
-                continue;
+                return $this->createCanonical($this->slugFor($city), $city);
+            } catch (UniqueConstraintViolationException $e) {
+                // Another process gave this object a row (or took this slug)
+                // between the read and the write: read again, with a slug
+                // recomputed against whatever now exists.
+                if ($attempt >= self::RESOLVE_ATTEMPTS) {
+                    throw $e;
+                }
             }
-
-            return $this->createRegistryRow($candidate, $region, $city, $country);
         }
-
-        return null;
     }
 
     /**
-     * Deterministic slug candidates for a cluster: the bare slug first
-     * (first-come keeps it), then the region-suffixed slug.
+     * The registry row that carries the identity of a lookup, or null when
+     * no row does — the read behind any claim, so a caller can tell what
+     * stands in the way of one before it writes anything.
      *
-     * @return Collection<int, string>
+     * @param  array<string, mixed>  $lookup  one element of what GeocodingService::reverseCity() or GeocodingService::searchCities() returns
+     *
+     * @throws InvalidArgumentException when the lookup carries no identifiable, locatable object
      */
-    private function candidateSlugs(string $slug, string $region): Collection
+    public function findCanonical(array $lookup): ?City
     {
-        return collect([$slug, "{$slug}-{$region}"])->unique()->values();
+        return $this->findByTriple(self::identityOf($lookup));
     }
 
     /**
-     * Create the registry row; on a unique-slug race (two concurrent
-     * first-saves of the same cluster) the loser's retry finds the
-     * winner's row and reuses it. No wrapping transaction: a failed
-     * INSERT aborts a Postgres transaction, so the retry lookup must run
-     * outside it — City::create is a single atomic statement anyway.
+     * Give a registry row that carries no identity yet the identity of a
+     * lookup — the rebuild command's claim (D359). Unlike the interactive
+     * claim in findOrCreateCanonical() nothing is matched here: the caller
+     * has settled that this row IS the city the lookup resolved to, so the
+     * row's country — wrong on every production row that was keyed on a
+     * region — is corrected rather than respected. Identity, country,
+     * centroid, geohash_4 and region_prefix are filled exactly as the
+     * interactive claim fills them; slug, name, curation and SEO stay.
+     *
+     * Refused, and nothing written, when the row already carries an
+     * identity or another row owns the lookup's OSM triple: the registry
+     * never holds two rows for one object.
+     *
+     * @param  array<string, mixed>  $lookup  one element of what GeocodingService::reverseCity() or GeocodingService::searchCities() returns
+     *
+     * @throws CityIdentityConflict when the row already carries an identity or another row owns the lookup's OSM triple
+     * @throws InvalidArgumentException when the lookup carries no identifiable, locatable object or the row was deleted
      */
-    private function createRegistryRow(string $slug, string $region, string $city, ?string $country): ?City
+    public function adoptCanonical(City $legacy, array $lookup): City
     {
-        try {
-            return City::create([
-                'slug' => $slug,
-                'city' => $city,
-                'country' => $country,
-                'region_prefix' => $region,
-                'curation_state' => 'discovered',
-            ]);
-        } catch (QueryException $e) {
-            if ((int) ($e->errorInfo[1] ?? 0) !== 23505) {
-                throw $e;
-            }
+        $city = self::identityOf($lookup);
 
-            return City::query()->where('slug', $slug)->first();
+        // Database truth on both counts: the caller's instance can be
+        // stale (a merge re-points rows with a mass update).
+        $row = $legacy->fresh() ?? throw new InvalidArgumentException('Only a saved city row can be given a canonical identity.');
+
+        if ($row->hasCanonicalIdentity()) {
+            throw CityIdentityConflict::rowAlreadyCanonical($row->slug);
         }
+
+        $owner = $this->findByTriple($city);
+
+        if ($owner !== null) {
+            throw CityIdentityConflict::objectOwnedBy($owner->slug);
+        }
+
+        return $this->adoptIdentity($row, $city);
     }
 
     /**
-     * Flush the summary caches of both affected clusters — a location
-     * moving between hubs invalidates the old and the new one.
+     * The canonical city of a geohash-5 cell, or null when the cell could
+     * not be resolved.
+     *
+     * city_cells answers first: a cell that was resolved once never costs
+     * another request. On a miss the cell's centre — coarse by
+     * construction, never a precise position (D360) — is reverse-geocoded
+     * to one OSM object, findOrCreateCanonical() maps that object to a row,
+     * and the mapping is stored.
+     *
+     * Soft-fail: when the geocoder answers nothing or throws, the cell is
+     * logged as cityhub.resolve_failed — the cell string is the only
+     * location data in the line — and nothing is stored. The caller links
+     * nothing; the next attempt tries again.
+     *
+     * @throws InvalidArgumentException when the cell is not five base-32 characters
      */
-    private function flushCaches(?string $previousId, string $currentId): void
+    public function resolveForCell(string $cell): ?City
+    {
+        if (strlen($cell) !== self::CELL_LENGTH) {
+            throw new InvalidArgumentException('A cell of the city cache is a 5-character geohash.');
+        }
+
+        $mapped = CityCell::query()->find($cell)?->city;
+
+        if ($mapped !== null) {
+            return $mapped;
+        }
+
+        $centre = Geohash::cellCentre($cell);
+
+        try {
+            $lookup = $this->geocoding->reverseCity($centre['lat'], $centre['lng']);
+        } catch (Throwable $e) {
+            $this->logResolveFailed($cell, 'exception', $e);
+
+            return null;
+        }
+
+        if ($lookup === null) {
+            $this->logResolveFailed($cell, 'no_result');
+
+            return null;
+        }
+
+        $city = $this->findOrCreateCanonical($lookup);
+
+        // Through the relation, and createOrFirst: two processes resolving
+        // one cell at once both land on the same row.
+        $city->cells()->createOrFirst(['geohash' => $cell]);
+
+        return $city;
+    }
+
+    /**
+     * Link a location to the canonical city of the cell its coordinates lie
+     * in — the call an intake flow makes (D366). Besides a merge, this is
+     * the only writer of locations.city_id.
+     *
+     * Without coordinates there is nothing to resolve from: no request, no
+     * write. A cell that does not resolve links nothing (the failure is
+     * logged by resolveForCell()). A link that is already correct writes
+     * nothing. Otherwise exactly the foreign key changes — a mass update,
+     * so no model event runs — and the in-memory instance is kept in step.
+     * The caches a location moving between hubs invalidates are flushed:
+     * both hub summaries (as the old relink did) and the cities sitemap,
+     * which a Location save would have flushed through CityHubCacheObserver.
+     *
+     * Returns the hub the location is linked to now, or null when there was
+     * nothing to resolve from (no coordinates) or the cell did not resolve —
+     * so a caller can report an unresolved link even on a location that was
+     * already linked and stays as it is.
+     *
+     * @throws InvalidArgumentException when the location was never saved
+     */
+    public function linkToCity(Location $location): ?City
+    {
+        if (! $location->exists) {
+            throw new InvalidArgumentException('Only a saved location can be linked to a city.');
+        }
+
+        if ($location->latitude === null || $location->longitude === null) {
+            return null;
+        }
+
+        $cell = Geohash::tilePrefix((float) $location->latitude, (float) $location->longitude, self::CELL_LENGTH);
+        $city = $this->resolveForCell($cell);
+
+        if ($city === null) {
+            return null;
+        }
+
+        // Database truth: the in-memory city_id can be stale (a merge
+        // re-points rows with a mass update).
+        $previousId = Location::query()->whereKey($location->id)->value('city_id');
+
+        $location->setAttribute('city_id', $city->id);
+        $location->syncOriginalAttributes('city_id');
+        $location->unsetRelation('city');
+
+        if ($previousId === $city->id) {
+            return $city;
+        }
+
+        Location::query()->whereKey($location->id)->update(['city_id' => $city->id]);
+
+        $this->flushHubCaches(is_string($previousId) ? $previousId : null, $city->id);
+
+        return $city;
+    }
+
+    /**
+     * A lookup reduced to what the registry stores: the OSM triple in its
+     * stored form (one letter for the type), the name, the country, the
+     * centroid and the name's slug.
+     *
+     * @param  array<string, mixed>  $lookup
+     * @return CanonicalIdentity
+     *
+     * @throws InvalidArgumentException when the lookup carries no identifiable, locatable object
+     */
+    private static function identityOf(array $lookup): array
+    {
+        $osmType = $lookup['osm_type'] ?? null;
+        $osmId = $lookup['osm_id'] ?? null;
+        $osmClass = $lookup['osm_class'] ?? null;
+        $name = $lookup['name'] ?? null;
+        $latitude = $lookup['latitude'] ?? null;
+        $longitude = $lookup['longitude'] ?? null;
+        $wikidataId = $lookup['wikidata_id'] ?? null;
+        $countryCode = $lookup['country_code'] ?? null;
+
+        if (! is_string($osmType) || $osmType === ''
+            || ! (is_int($osmId) || (is_string($osmId) && ctype_digit($osmId)))
+            || ! is_string($osmClass)
+            || ! is_string($name)
+            || ! is_numeric($latitude)
+            || ! is_numeric($longitude)) {
+            throw new InvalidArgumentException('A canonical lookup needs an OSM type, id and class, a name and coordinates.');
+        }
+
+        return [
+            'osm_type' => Str::upper(Str::substr($osmType, 0, 1)),
+            'osm_id' => (int) $osmId,
+            'osm_class' => $osmClass,
+            'wikidata_id' => is_string($wikidataId) && $wikidataId !== '' && mb_strlen($wikidataId) <= 16 ? $wikidataId : null,
+            'name' => $name,
+            'country_code' => Country::upgradeToAlpha3(is_string($countryCode) ? $countryCode : null),
+            'latitude' => (float) $latitude,
+            'longitude' => (float) $longitude,
+            'slug' => SlugService::generate($name),
+        ];
+    }
+
+    /**
+     * The registry row that already carries the lookup's OSM identity.
+     *
+     * @param  CanonicalIdentity  $city
+     */
+    private function findByTriple(array $city): ?City
+    {
+        return City::query()
+            ->where('osm_type', $city['osm_type'])
+            ->where('osm_id', $city['osm_id'])
+            ->where('osm_class', $city['osm_class'])
+            ->first();
+    }
+
+    /**
+     * The legacy row a lookup may claim: it holds the slug of the lookup's
+     * name, carries no identity yet, and is in the lookup's country. The
+     * country check is what keeps a same-named city elsewhere from taking
+     * the row: correcting a wrong country is the rebuild command's job, and
+     * an interactive claim must not guess.
+     *
+     * @param  CanonicalIdentity  $city
+     */
+    private function claimableLegacyRow(array $city): ?City
+    {
+        if ($city['slug'] === '' || $city['country_code'] === null) {
+            return null;
+        }
+
+        return City::query()
+            ->where('slug', $city['slug'])
+            ->whereNull('osm_id')
+            ->where('country', $city['country_code'])
+            ->first();
+    }
+
+    /**
+     * The slug of a new row, through SlugService::unique(): the bare slug
+     * of the name while no row holds it. Once a row holds it, that row is
+     * another city — the lookup did not claim it, so it has another
+     * identity or another country — and the slug becomes the bare slug
+     * plus the OSM id: the same for the object every time.
+     *
+     * @param  CanonicalIdentity  $city
+     */
+    private function slugFor(array $city): string
+    {
+        $taken = $city['slug'] !== '' && City::query()->where('slug', $city['slug'])->exists();
+
+        return SlugService::unique(City::query(), 'slug', $taken ? "{$city['slug']}-{$city['osm_id']}" : $city['name'], 'city');
+    }
+
+    /**
+     * Give a row that carries no identity yet the lookup's identity,
+     * country and centroid. Slug, name, curation and SEO are not touched:
+     * a claimed hub keeps its URL and everything an admin curated on it.
+     *
+     * @param  CanonicalIdentity  $city
+     */
+    private function adoptIdentity(City $row, array $city): City
+    {
+        $row->forceFill(self::identityAttributes($city))->save();
+
+        return $row;
+    }
+
+    /**
+     * The columns a lookup fixes on a row: the identity, the country, the
+     * centroid, and the geohash_4 and region_prefix derived from it.
+     *
+     * @param  CanonicalIdentity  $city
+     * @return array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, country: string|null, latitude: float, longitude: float, geohash_4: string, region_prefix: string}
+     */
+    private static function identityAttributes(array $city): array
+    {
+        $geohash = Geohash::tilePrefix($city['latitude'], $city['longitude'], self::CENTROID_GEOHASH_LENGTH);
+
+        return [
+            'osm_type' => $city['osm_type'],
+            'osm_id' => $city['osm_id'],
+            'osm_class' => $city['osm_class'],
+            'wikidata_id' => $city['wikidata_id'],
+            'country' => $city['country_code'],
+            'latitude' => $city['latitude'],
+            'longitude' => $city['longitude'],
+            'geohash_4' => $geohash,
+            'region_prefix' => substr($geohash, 0, self::CLUSTER_GEOHASH_PREFIX_LENGTH),
+        ];
+    }
+
+    /**
+     * @param  CanonicalIdentity  $city
+     */
+    private function createCanonical(string $slug, array $city): City
+    {
+        return City::create([
+            ...self::identityAttributes($city),
+            'slug' => $slug,
+            'city' => $city['name'],
+            'curation_state' => 'discovered',
+        ]);
+    }
+
+    /**
+     * A cell that could not be resolved. The cell string is the only
+     * location data in the line — never a coordinate or a city name (D360).
+     */
+    private function logResolveFailed(string $cell, string $reason, ?Throwable $exception = null): void
+    {
+        Log::warning('cityhub.resolve_failed', [
+            'cell' => $cell,
+            'reason' => $reason,
+            'exception' => $exception === null ? null : $exception::class,
+        ]);
+    }
+
+    /**
+     * Flush the summary caches of both affected hubs — a location moving
+     * between hubs invalidates the old and the new one — and the cities
+     * sitemap, whose qualifying set the move can change.
+     */
+    private function flushHubCaches(?string $previousId, string $currentId): void
     {
         $slugs = City::query()
             ->whereKey(array_filter([$previousId, $currentId], fn (?string $id): bool => $id !== null))
@@ -218,5 +449,8 @@ class CityRegistryService
                 $this->cityDirectory->forget($slug);
             }
         }
+
+        $this->seoCache->forgetSitemap('cities');
+        $this->seoCache->forgetIndex();
     }
 }

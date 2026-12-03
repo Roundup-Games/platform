@@ -3,10 +3,12 @@
 namespace App\Filament\Resources;
 
 use App\Enums\VenueType;
+use App\Filament\Components\CanonicalIdentityPlaceholders;
 use App\Filament\Components\CountrySelect;
 use App\Filament\Resources\LocationResource\Pages;
 use App\Models\City;
 use App\Models\Location;
+use App\Services\CityRegistryService;
 use App\Services\LocationMergeService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -31,6 +33,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 
 class LocationResource extends Resource
@@ -59,41 +62,46 @@ class LocationResource extends Resource
                                 TextInput::make('address')
                                     ->maxLength(255)
                                     ->columnSpanFull(),
-                                // City hub combobox (D171/D173): pick an existing
-                                // registry cluster (canonical label) or create a new
-                                // city name — the Location save provisions/links the
-                                // registry row either way, so this can never produce a
-                                // duplicate cluster from a stray variant spelling.
+                                // The label of an existing registry row, and nothing
+                                // else (D173, D359): no create option, so typed text
+                                // never makes a hub. The label is display text, not
+                                // the link — locations.city_id is written only by
+                                // CityRegistryService::linkToCity() (the list action
+                                // below) and a merge. Saving links nothing (D366).
                                 Select::make('city')
                                     ->options(fn (): array => static::registryCityOptions())
                                     ->searchable()
-                                    ->createOptionForm([
-                                        TextInput::make('name')
-                                            ->label('New city name')
-                                            ->required()
-                                            ->maxLength(255),
-                                    ])
-                                    ->createOptionUsing(function (array $data): string {
-                                        return trim((string) ($data['name'] ?? ''));
-                                    })
-                                    ->helperText('Existing city hubs (registry) — or add a new city. The location links to its hub on save.'),
+                                    ->helperText('The label of an existing city hub (registry). Saving never creates a hub or changes the link: use "Link hub from coordinates" in the list.'),
                                 TextInput::make('postal_code')
                                     ->maxLength(20),
                                 CountrySelect::make(),
                                 Placeholder::make('linked_hub')
                                     ->label('Linked city hub')
                                     ->content(function (?Location $record): string {
-                                        if ($record?->city_id === null) {
-                                            return $record === null
-                                                ? 'Links automatically on save.'
-                                                : 'None yet — links automatically on save.';
+                                        $city = self::linkedCityOf($record);
+
+                                        if ($city !== null) {
+                                            return "{$city->city} — /cities/{$city->slug} ({$city->curation_state})";
                                         }
 
-                                        $city = City::query()->find($record->city_id);
+                                        if ($record === null) {
+                                            return 'Not linked yet. Once saved, use "Link hub from coordinates" in the list.';
+                                        }
 
-                                        return $city === null ? 'None' : "/cities/{$city->slug} ({$city->curation_state})";
+                                        return $record->latitude !== null && $record->longitude !== null
+                                            ? 'Not linked — use "Link hub from coordinates" in the list.'
+                                            : 'Not linked — add coordinates, then use "Link hub from coordinates" in the list.';
                                     })
                                     ->columnSpanFull(),
+                                ...array_map(
+                                    fn (Placeholder $placeholder): Placeholder => $placeholder->visible(
+                                        fn (?Location $record): bool => self::linkedCityOf($record) !== null
+                                    ),
+                                    CanonicalIdentityPlaceholders::make(
+                                        fn (?Model $record): ?City => $record instanceof Location ? self::linkedCityOf($record) : null,
+                                        'Hub',
+                                    ),
+                                ),
                                 TextInput::make('latitude')
                                     ->numeric()
                                     ->step(0.0000001),
@@ -316,6 +324,49 @@ class LocationResource extends Resource
                             ->send();
                     }),
 
+                // The one admin path to the geocoder (D366): an explicit call
+                // on the registry, per location, never a side effect of a save.
+                Action::make('linkHub')
+                    ->label('Link hub from coordinates')
+                    ->icon(Heroicon::OutlinedMap)
+                    ->color('gray')
+                    ->visible(fn (Location $record): bool => $record->latitude !== null && $record->longitude !== null)
+                    ->requiresConfirmation()
+                    ->modalHeading('Link city hub from coordinates')
+                    ->modalDescription('Resolves the area of these coordinates to one canonical city through the registry — one request to the geocoder unless the area is already known — and links this location to that hub. The typed city label is not changed.')
+                    ->action(function (Location $record): void {
+                        $city = app(CityRegistryService::class)->linkToCity($record);
+
+                        if ($city === null) {
+                            // Why the cell did not resolve is logged by the registry
+                            // (cityhub.resolve_failed); this line adds who asked.
+                            Log::info('Location hub link unresolved via admin panel', [
+                                'location_id' => $record->id,
+                                'attempted_by' => auth()->id(),
+                            ]);
+
+                            Notification::make()
+                                ->title('No city hub resolved')
+                                ->body('The geocoder returned no city for the area of these coordinates. The link was not changed and nothing was created.')
+                                ->warning()
+                                ->send();
+
+                            return;
+                        }
+
+                        Log::info('Location linked to city hub via admin panel', [
+                            'location_id' => $record->id,
+                            'city_id' => $city->id,
+                            'linked_by' => auth()->id(),
+                        ]);
+
+                        Notification::make()
+                            ->title('City hub linked')
+                            ->body("{$city->city} — /cities/{$city->slug} ({$city->curation_state})")
+                            ->success()
+                            ->send();
+                    }),
+
                 Action::make('merge')
                     ->label('Merge into…')
                     ->icon(Heroicon::OutlinedArrowRightCircle)
@@ -461,9 +512,11 @@ class LocationResource extends Resource
     }
 
     /**
-     * Canonical registry city labels as combobox options — the curated
-     * universe of existing clusters. Ordered by label for typing; the
-     * createOption path handles names not yet in the registry.
+     * The registry rows' labels as the city Select's options — the whole
+     * universe the admin picks a label from, ordered by label for typing.
+     * There is no create option: a name that is not a registry row is
+     * rejected on save, so typed text never makes a hub (D359, D366). The
+     * label is display text, never the link.
      *
      * @return array<string, string>
      */
@@ -474,5 +527,23 @@ class LocationResource extends Resource
             ->get(['city'])
             ->mapWithKeys(fn (City $city): array => [$city->city => $city->city])
             ->all();
+    }
+
+    /**
+     * The registry row a location is linked to, or null when it is not.
+     * Loaded through the relation, so the hub entries of a form read cost
+     * one query between them.
+     */
+    private static function linkedCityOf(?Location $location): ?City
+    {
+        if ($location === null || $location->city_id === null) {
+            return null;
+        }
+
+        $location->loadMissing('city');
+
+        $city = $location->getRelation('city');
+
+        return $city instanceof City ? $city : null;
     }
 }

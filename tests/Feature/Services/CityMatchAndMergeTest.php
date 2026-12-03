@@ -2,9 +2,12 @@
 
 use App\Models\City;
 use App\Models\CityAlias;
+use App\Models\CityCell;
 use App\Models\Location;
 use App\Models\User;
 use App\Services\CityMergeService;
+use App\Services\CityRegistryService;
+use App\Services\Geohash;
 use App\Support\CityNormalizer;
 use Illuminate\Support\Facades\Cache;
 
@@ -12,9 +15,13 @@ use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
 
 //
-// City matching + merges (D174): confirmed merges create alias rules;
-// free-text intake resolves aliases to the surviving entity before
-// provisioning anything new. Trigram stays suggestions-only.
+// City matching + merges (D174): confirmed merges create alias rules; the
+// city suggest endpoint resolves aliases and transliterations to the
+// surviving entity. Saving a Location links nothing (D366): a merged or
+// transliterated spelling is stored as typed, with no hub, is still
+// suggested against the surviving hub, and joins a hub only when an intake
+// flow calls CityRegistryService::linkToCity(). Trigram stays
+// suggestions-only.
 //
 // Coordinates pin regions (test convention): Berlin 52.52/13.405 -> u33,
 // Munich 48.1351/11.582 -> u28, Hamburg 53.5511/9.9937 -> u1x.
@@ -28,6 +35,25 @@ function aliasLocation(string $city, float $lat, float $lng, array $overrides = 
     ], $overrides));
 }
 
+/** The München hub (slug munchen, u28) — a registry row the test creates explicitly (D359). */
+function aliasMunichHub(): City
+{
+    return createHubCity('München', 48.1351, 11.582);
+}
+
+/**
+ * Map the geohash-5 cell of a point onto a city, the way a resolved cell
+ * is cached: linkToCity() then resolves the cell from city_cells and
+ * makes no geocoder request (stray requests are blocked in tests).
+ */
+function aliasSeedCell(float $lat, float $lng, City $city): void
+{
+    CityCell::query()->createOrFirst(
+        ['geohash' => Geohash::tilePrefix($lat, $lng, 5)],
+        ['city_id' => $city->id],
+    );
+}
+
 describe('CityNormalizer', function () {
     it('folds umlauts and transliterations into one key', function () {
         expect(CityNormalizer::key('München'))->toBe('munchen')
@@ -39,31 +65,54 @@ describe('CityNormalizer', function () {
 });
 
 describe('alias resolution on the write path', function () {
-    it('links a merged spelling to the surviving hub instead of provisioning a duplicate', function () {
-        // The real München cluster.
-        $muc = aliasLocation('München', 48.1351, 11.582);
-        $mucCity = City::query()->where('slug', 'munchen')->firstOrFail();
+    it('stores a merged spelling unlinked when a location is saved, suggests the surviving hub, and links it only on an explicit call', function () {
+        // The real München hub, with its evidence.
+        $mucCity = aliasMunichHub();
+        Location::factory()->inCity($mucCity)->create(['latitude' => 48.1351, 'longitude' => 11.582]);
+        $registryRows = City::query()->count();
 
         // Admin merged a "munchin" duplicate into München once.
         $munchin = City::create(['slug' => 'munchin', 'city' => 'munchin', 'country' => 'DEU', 'region_prefix' => 'u28', 'curation_state' => 'discovered']);
         app(CityMergeService::class)->merge($munchin, $mucCity->fresh());
 
-        // Next user types the merged spelling: stored as a LINK to
-        // München, never as free-text or a new cluster.
+        // Next user types the merged spelling: saving the location writes
+        // no link and no registry row (D366). The alias is what the
+        // suggest endpoint offers — not something a save acts on.
         $next = aliasLocation('munchin', 48.1500, 11.5900);
 
-        expect($next->fresh()->city_id)->toBe($mucCity->id)
+        expect($next->fresh()->city_id)->toBeNull()
             ->and(City::query()->where('slug', 'munchin')->doesntExist())
+            ->and(City::query()->count())->toBe($registryRows)
             ->and(CityAlias::query()->where('normalized_key', 'munchin')->where('city_id', $mucCity->id)->exists())->toBeTrue();
+
+        // The merged spelling is still suggested against the surviving hub.
+        get('/api/v1/cities/suggest?q=munchin')
+            ->assertOk()
+            ->assertJsonPath('suggestions.0.slug', 'munchen');
+
+        // An intake flow links it explicitly: the cell resolves to the
+        // surviving hub, and only then does the location join it.
+        aliasSeedCell(48.1500, 11.5900, $mucCity);
+        app(CityRegistryService::class)->linkToCity($next);
+
+        expect($next->fresh()->city_id)->toBe($mucCity->id)
+            ->and(City::query()->count())->toBe($registryRows); // still no duplicate
     });
 
-    it('auto-links ue-transliterations without any admin action (normalized slug tier)', function () {
-        aliasLocation('München', 48.1351, 11.582);
+    it('leaves a ue-transliteration unlinked on save and still suggests the hub it names (normalized slug tier)', function () {
+        $mucCity = aliasMunichHub();
 
         $variant = aliasLocation('Muenchen', 48.1500, 11.5900);
 
-        expect($variant->fresh()->city_id)
-            ->toBe(City::query()->where('slug', 'munchen')->first()->id);
+        // No admin action and no save-time matching: the spelling is
+        // stored as typed, unlinked, with no second registry row.
+        expect($variant->fresh()->city_id)->toBeNull()
+            ->and(City::query()->where('slug', 'muenchen')->doesntExist());
+
+        // The normalized-exact tier still guides intake toward the hub.
+        get('/api/v1/cities/suggest?q=Muenchen')
+            ->assertOk()
+            ->assertJsonPath('suggestions.0.slug', 'munchen');
     });
 });
 
@@ -85,9 +134,15 @@ describe('CityMergeService', function () {
             ->and(CityAlias::query()->where('city_id', $target->id)->where('normalized_key', 'berlin-oh')->exists())->toBeTrue()
             ->and(Cache::get('city-hubs:summary:berlin-oh'))->toBeNull();
 
-        // The alias now resolves future free input.
+        // The alias now surfaces future typed input at the surviving hub —
+        // through the suggest endpoint, not through a save: the location
+        // is stored as typed and unlinked (D366).
         $later = aliasLocation('Berlin Oh', 52.53, 13.41);
-        expect($later->fresh()->city_id)->toBe($target->id);
+        expect($later->fresh()->city_id)->toBeNull();
+
+        get('/api/v1/cities/suggest?q=Berlin Oh')
+            ->assertOk()
+            ->assertJsonPath('suggestions.0.slug', 'berlin');
     });
 
     it('refuses to merge a hub into itself', function () {
@@ -105,7 +160,7 @@ describe('suggest endpoint', function () {
         $admin->assignRole('Platform Admin');
         actingAs($admin);
 
-        aliasLocation('München', 48.1351, 11.582); // munchen cluster
+        aliasMunichHub(); // munchen hub
 
         // "Muenchen": normalized-exact tier — suggests the München hub.
         $response = get('/api/v1/cities/suggest?q=Muenchen');

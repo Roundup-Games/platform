@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Components\CanonicalIdentityPlaceholders;
 use App\Filament\Resources\CityResource\Pages;
 use App\Filament\Resources\CityResource\RelationManagers;
 use App\Models\City;
@@ -27,13 +28,15 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
 
 /**
- * City hub registry (D171). Rows are auto-provisioned from location
- * clusters — never hand-created — so this resource has no create flow:
- * curation is triage (edit a discovered row), not row creation. The
- * triage queue (discovered rows) surfaces as the navigation badge.
+ * City hub registry (D171, D359). A row is one canonical city — the
+ * OpenStreetMap object the registry resolves once — so this resource has
+ * no create flow: curation is triage on top of identity, never row
+ * creation. The triage queue (discovered rows) surfaces as the navigation
+ * badge.
  */
 class CityResource extends Resource
 {
@@ -63,8 +66,8 @@ class CityResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Discovered Hub')
-                    ->description('Identity is derived from linked locations. Curation steers visibility and copy only — identity fields never change here.')
+                Section::make('Canonical identity')
+                    ->description('The OpenStreetMap city the registry resolved once (D359). Curation steers visibility and copy only — identity never changes here.')
                     ->schema([
                         Grid::make(2)
                             ->schema([
@@ -77,6 +80,9 @@ class CityResource extends Resource
                                 Placeholder::make('slug')
                                     ->label('Hub URL')
                                     ->content(fn (?City $record): string => $record !== null ? "/cities/{$record->slug} (frozen at discovery)" : ''),
+                                ...CanonicalIdentityPlaceholders::make(
+                                    fn (?Model $record): ?City => $record instanceof City ? $record : null,
+                                ),
                                 Placeholder::make('region_prefix')
                                     ->label('Region cell')
                                     ->content(fn (?City $record): string => (string) $record?->region_prefix),
@@ -176,7 +182,7 @@ class CityResource extends Resource
             ])
             ->defaultSort('city', 'asc')
             ->emptyStateHeading('No city hubs discovered yet')
-            ->emptyStateDescription('Hubs appear here automatically as geocoded locations form clusters — nothing to create by hand. Check the Locations resource if you expected some.')
+            ->emptyStateDescription('City hubs appear here when the registry resolves one for a location\'s area — nothing to create by hand. Check the Locations resource if you expected some.')
             ->recordActions([
                 Action::make('mergeInto')
                     ->label('Merge into…')

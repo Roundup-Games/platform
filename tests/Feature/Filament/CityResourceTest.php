@@ -33,11 +33,14 @@ use function Pest\Laravel\get;
 //
 // Helpers carry a cityResource prefix — same-named globals in one Pest
 // process fatal ("cannot redeclare function").
-function cityResourceLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366), so curation (City::updateOrCreate)
+// edits the row the fixture made.
+function cityResourceLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -47,6 +50,20 @@ function cityResourceLocation(string $city, float $lat, float $lng, array $overr
 function cityResourceCurate(string $slug, array $attributes): City
 {
     return City::updateOrCreate(['slug' => $slug], $attributes);
+}
+
+/**
+ * Berlin as the registry leaves it once resolved (D359): one OSM relation
+ * with a Wikidata id and a pinned centroid.
+ */
+function cityResourceResolvedBerlin(): City
+{
+    return createHubCity('Berlin', 52.5200, 13.4050, [
+        'osm_type' => 'R',
+        'osm_id' => 62422,
+        'osm_class' => 'boundary',
+        'wikidata_id' => 'Q64',
+    ]);
 }
 
 beforeEach(function () {
@@ -99,10 +116,10 @@ describe('CityResource — registry surfacing', function () {
     test('lists auto-provisioned hubs with the triage badge counting discovered rows', function () {
         expect(CityResource::getNavigationBadge())->toBeNull(); // empty registry: no badge
 
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
-        cityResourceLocation('Hamburg', 53.5511, 9.9937);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
 
-        // Both clusters auto-provisioned as discovered — triage queue is 2.
+        // Both registry rows are discovered — triage queue is 2.
         expect(City::query()->where('curation_state', 'discovered')->count())->toBe(2)
             ->and(CityResource::getNavigationBadge())->toBe('2');
 
@@ -134,7 +151,7 @@ describe('CityResource — curation', function () {
     });
 
     test('saves SEO overrides per locale across an active-locale switch', function () {
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         $city = City::query()->where('slug', 'berlin')->firstOrFail();
 
         actingAs($this->platformAdmin);
@@ -156,7 +173,7 @@ describe('CityResource — curation', function () {
     });
 
     test('promotes a discovered row to curated on first curation and never demotes', function () {
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         $city = City::query()->where('slug', 'berlin')->firstOrFail();
         expect($city->curation_state)->toBe('discovered');
@@ -180,7 +197,7 @@ describe('CityResource — curation', function () {
     });
 
     test('cannot delete a hub that still has linked locations (FK RESTRICT)', function () {
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         $city = City::query()->where('slug', 'berlin')->firstOrFail();
 
@@ -193,7 +210,7 @@ describe('CityResource — curation', function () {
 
 describe('CityResource — cache invalidation', function () {
     test('a City save flushes a previously-warmed summary cache', function () {
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         app(CityDirectoryService::class)->resolveCity('berlin'); // warm (positive or negative — both cache)
         expect(Cache::has('city-hubs:summary:berlin'))->toBeTrue();
@@ -204,7 +221,7 @@ describe('CityResource — cache invalidation', function () {
     });
 
     test('a City save also flushes the cities sitemap and sitemap index', function () {
-        cityResourceLocation('Berlin', 52.5200, 13.4050);
+        cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         Cache::set('seo:sitemap:cities', '<test>xml</test>');
         Cache::set('seo:sitemap:index', '<sitemapindex>test</sitemapindex>');
 
@@ -212,5 +229,59 @@ describe('CityResource — cache invalidation', function () {
 
         expect(Cache::get('seo:sitemap:cities'))->toBeNull()
             ->and(Cache::get('seo:sitemap:index'))->toBeNull();
+    });
+});
+
+// ── Canonical identity ───────────────────────────────
+
+// A hub is one canonical OSM city (D359). The edit form shows that identity
+// read-only: entries never reach the form data, so curation cannot write it.
+describe('CityResource — canonical identity', function () {
+    test('edit page shows the canonical identity of a resolved hub', function () {
+        $city = cityResourceResolvedBerlin();
+
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditCity::class, ['record' => $city->getKey()])
+            ->assertSee('OSM type')
+            ->assertSee('relation')
+            ->assertSee('OSM id')
+            ->assertSee('62422')
+            ->assertSee('boundary')
+            ->assertSee('Q64')
+            ->assertSee('52.5200000, 13.4050000');
+    });
+
+    test('edit page says a legacy row is not resolved yet', function () {
+        $city = City::factory()->create(['slug' => 'berlin', 'city' => 'Berlin']);
+
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditCity::class, ['record' => $city->getKey()])
+            ->assertSee('Not resolved to an OpenStreetMap city yet')
+            ->assertDontSee('relation');
+    });
+
+    test('saving curation leaves the canonical identity untouched', function () {
+        $city = cityResourceResolvedBerlin();
+
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditCity::class, ['record' => $city->getKey()])
+            ->fillForm(['featured' => true, 'intro' => 'Board game nights in Berlin.'])
+            ->call('save')
+            ->assertHasNoErrors();
+
+        assertDatabaseHas('cities', [
+            'id' => $city->id,
+            'osm_type' => 'R',
+            'osm_id' => 62422,
+            'osm_class' => 'boundary',
+            'wikidata_id' => 'Q64',
+            'latitude' => '52.5200000',
+            'longitude' => '13.4050000',
+            'featured' => true,
+            'curation_state' => 'curated',
+        ]);
     });
 });

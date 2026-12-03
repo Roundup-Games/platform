@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\City;
 use App\Models\CityAlias;
+use App\Models\CityCell;
 use App\Models\Location;
 use App\Support\CityNormalizer;
 use Illuminate\Support\Facades\DB;
@@ -11,11 +12,12 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Admin-confirmed city merges (D174): moves every location of the source
- * hub to the target hub, absorbs the source's aliases, records the
- * source's name (plus its raw variants) as aliases of the target, and
- * deletes the now-empty source row. The alias rules mean any future
- * free-text input of the merged spelling resolves straight to the
- * surviving entity — merges are learned from, not just performed once.
+ * hub to the target hub, re-points the source's cached cells, absorbs the
+ * source's aliases, records the source's name (plus its raw variants) as
+ * aliases of the target, and deletes the now-empty source row. The alias
+ * rules mean the merged spelling keeps resolving to the surviving entity
+ * through the city suggest endpoint — merges are learned from, not just
+ * performed once.
  *
  * Identity of the TARGET never changes: its slug, curation, and SEO stay
  * as they are. The merge is one transaction; caches for both slugs and
@@ -63,9 +65,14 @@ class CityMergeService
                 ->update(['city_id' => $target->getKey()]);
 
             // Move the evidence: locations re-point, mass update (no
-            // events — CityRegistryService relinking here would recurse
-            // into provisioning decisions the merge just settled).
+            // events). locations.city_id is written only here and by
+            // CityRegistryService::linkToCity().
             $moved = Location::query()->where('city_id', $source->getKey())
+                ->update(['city_id' => $target->getKey()]);
+
+            // The cell cache follows the hub, so a merged spelling never
+            // costs a fresh upstream lookup per cell (D359).
+            CityCell::query()->where('city_id', $source->getKey())
                 ->update(['city_id' => $target->getKey()]);
 
             // The source row is now empty by definition — delete it.

@@ -26,11 +26,14 @@ use function Pest\Laravel\get;
 // shapes under a city-hub prefix in this namespace, and two same-named
 // functions in one Pest process fatal ("cannot redeclare function") — see
 // the createVerifiedVenue note in Pest.php.
-function discoveryRailLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366), so curation (City::updateOrCreate)
+// edits the row the fixture made.
+function discoveryRailLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -47,7 +50,7 @@ function discoveryRailUpcomingGame(?Location $location, array $overrides = []): 
 /** Berlin cluster with $games upcoming public games (3 by default — qualifies via sessions). */
 function discoveryRailBerlin(int $games = 3): Location
 {
-    $berlin = discoveryRailLocation('Berlin', 52.5200, 13.4050);
+    $berlin = discoveryRailLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
     for ($i = 0; $i < $games; $i++) {
         discoveryRailUpcomingGame($berlin);

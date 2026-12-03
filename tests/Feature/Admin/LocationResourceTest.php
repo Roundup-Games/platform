@@ -5,16 +5,24 @@ use App\Filament\Resources\LocationResource\Pages\CreateLocation;
 use App\Filament\Resources\LocationResource\Pages\EditLocation;
 use App\Filament\Resources\LocationResource\Pages\ListLocations;
 use App\Models\City;
+use App\Models\CityCell;
 use App\Models\Game;
 use App\Models\Location;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Traits\CapturesLogRecords;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertDatabaseHas;
 use function Pest\Laravel\assertDatabaseMissing;
 use function Pest\Laravel\get;
+
+uses(CapturesLogRecords::class);
 
 beforeEach(function () {
     seedRoles();
@@ -31,6 +39,61 @@ beforeEach(function () {
     // Set the Filament panel context for Livewire component testing
     Filament::setCurrentPanel('admin');
 });
+
+/**
+ * A location an admin edits through the form, linked to its hub (D359).
+ *
+ * The edit form's city combobox accepts registry labels only, and a
+ * Location save links nothing by itself (D366) — so a fixture that must
+ * survive a form save carries the link and the hub's label from the start.
+ * Springfield mirrors the registry row the create test seeds.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function locationResourceHubLocation(array $attributes = []): Location
+{
+    $springfield = createHubCity('Springfield', 39.7817, -89.6501, ['country' => 'USA']);
+
+    return Location::factory()->inCity($springfield)->create($attributes);
+}
+
+/**
+ * The Nominatim /reverse body for one city-level object: the shape
+ * GeocodingService::reverseCity() reduces to a registry lookup.
+ */
+function locationResourceNominatimBody(string $name, string $countryCode, int $osmId): array
+{
+    return [
+        'osm_type' => 'relation',
+        'osm_id' => $osmId,
+        'lat' => '39.78',
+        'lon' => '-89.65',
+        'name' => $name,
+        'display_name' => $name.', United States',
+        'address' => ['city' => $name, 'country_code' => $countryCode],
+        'addresstype' => 'city',
+        'category' => 'boundary',
+        'type' => 'administrative',
+        'extratags' => ['wikidata' => 'Q16557'],
+    ];
+}
+
+/**
+ * Answer every /reverse lookup with the body, and throw on any other
+ * request, so an unexpected call fails the test (one callback per test:
+ * callbacks stack, KNOWLEDGE L417).
+ */
+function locationResourceFakeReverse(array $body): void
+{
+    // No return type: Http::response() answers with a promise.
+    Http::fake(function (HttpRequest $request) use ($body) {
+        if (str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/reverse')) {
+            return Http::response($body, 200);
+        }
+
+        throw new RuntimeException('Unexpected request while linking a location: '.$request->method().' '.$request->uri());
+    });
+}
 
 // ── Access Control ──────────────────────────────────
 
@@ -84,7 +147,7 @@ describe('CRUD operations', function () {
     });
 
     test('Platform Admin can edit a location via Filament', function () {
-        $location = Location::factory()->create(['name' => 'Original Name']);
+        $location = locationResourceHubLocation(['name' => 'Original Name']);
         actingAs($this->platformAdmin);
 
         Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
@@ -140,7 +203,7 @@ describe('Operational Parameters', function () {
     });
 
     test('edit form hydrates operational parameters from venue_metadata', function () {
-        $location = Location::factory()->create([
+        $location = locationResourceHubLocation([
             'venue_metadata' => [
                 'overlap_guidance' => 'Existing overlap guidance.',
                 'fee_display' => 'Existing fee.',
@@ -159,7 +222,7 @@ describe('Operational Parameters', function () {
     });
 
     test('saving operational parameters preserves other venue_metadata keys', function () {
-        $location = Location::factory()->create([
+        $location = locationResourceHubLocation([
             'venue_metadata' => [
                 'approved_from_ticket' => 'TICKET-ABC',
                 'proposed_by_user_id' => 'uuid-123',
@@ -186,7 +249,7 @@ describe('Operational Parameters', function () {
     });
 
     test('saving with unchanged values round-trips operational parameters', function () {
-        $location = Location::factory()->create([
+        $location = locationResourceHubLocation([
             'venue_metadata' => [
                 'overlap_guidance' => 'Stable overlap.',
                 'fee_display' => 'Stable fee.',
@@ -211,7 +274,7 @@ describe('Operational Parameters', function () {
     });
 
     test('clearing operational parameters persists null and preserves other keys', function () {
-        $location = Location::factory()->create([
+        $location = locationResourceHubLocation([
             'venue_metadata' => [
                 'overlap_guidance' => 'Was set.',
                 'fee_display' => 'Was set.',
@@ -339,5 +402,198 @@ describe('Merge action', function () {
 
         // Location should still exist
         assertDatabaseHas('locations', ['id' => $location->id]);
+    });
+});
+
+// ── City Select ────────────────────────────────────
+
+// The label comes from the registry and nowhere else (D173, D359): the
+// Select offers registry labels, has no create option, and may be empty.
+// The label is display text — the hub link (locations.city_id) is written
+// only by CityRegistryService::linkToCity() and a merge (D366).
+describe('City select', function () {
+    test('city select has no create option', function () {
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->assertFormFieldExists('city', function (Select $select): bool {
+                return ! $select->hasCreateOptionActionFormSchema()
+                    && $select->getCreateOptionUsing() === null
+                    && $select->getCreateOptionAction() === null;
+            });
+    });
+
+    test('a city label that is not a registry row is rejected on save and makes no hub', function () {
+        createHubCity('Springfield', 39.7817, -89.6501, ['country' => 'USA']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->fillForm([
+                'name' => 'Off-registry Venue',
+                'city' => 'Shelbyville',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['city' => 'in']);
+
+        expect(Location::query()->where('name', 'Off-registry Venue')->exists())->toBeFalse()
+            ->and(City::count())->toBe(1);
+
+        Http::assertNothingSent();
+    });
+
+    test('a location saves with an empty city label and keeps its hub link', function () {
+        $location = locationResourceHubLocation(['name' => 'Labelless Venue']);
+        $hub = City::query()->where('slug', 'springfield')->firstOrFail();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+            ->fillForm(['city' => null])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($location->fresh()->city)->toBeNull()
+            ->and($location->fresh()->city_id)->toBe($hub->id);
+    });
+
+    test('edit form shows the linked hub and its canonical identity', function () {
+        $hub = createHubCity('Springfield', 39.7817, -89.6501, [
+            'country' => 'USA',
+            'osm_type' => 'R',
+            'osm_id' => 62422,
+            'osm_class' => 'boundary',
+            'wikidata_id' => 'Q16557',
+        ]);
+        $location = Location::factory()->inCity($hub)->create(['name' => 'Linked Venue']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+            ->assertSee('Springfield — /cities/springfield (discovered)')
+            ->assertSee('Hub OSM type')
+            ->assertSee('relation')
+            ->assertSee('62422')
+            ->assertSee('boundary')
+            ->assertSee('Q16557')
+            ->assertSee('39.7817000, -89.6501000');
+
+        expect($hub->fresh()->osm_id)->toBe(62422);
+    });
+
+    test('edit form hides the hub identity of an unlinked location', function () {
+        $location = Location::factory()->create(['city' => 'Springfield']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+            ->assertSee('Not linked — use "Link hub from coordinates" in the list.')
+            ->assertDontSee('Hub OSM type');
+    });
+});
+
+// ── Link Hub Action ────────────────────────────────
+
+// The one admin path to the geocoder (D366): an explicit, per-location call
+// on CityRegistryService::linkToCity(). It reports the linked hub, and a
+// geocoder that returns nothing is a warning, never an error.
+describe('Link hub action', function () {
+    test('links the location to the city the geocoder resolves for its coordinates', function () {
+        locationResourceFakeReverse(locationResourceNominatimBody('Springfield', 'us', 62422));
+        $location = Location::factory()->create([
+            'city' => 'Some typed label',
+            'country' => 'USA',
+            'latitude' => 39.7817,
+            'longitude' => -89.6501,
+        ]);
+        $this->captureLogRecords();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callTableAction('linkHub', $location)
+            ->assertHasNoTableActionErrors()
+            ->assertNotified(
+                Notification::make()
+                    ->title('City hub linked')
+                    ->body('Springfield — /cities/springfield (discovered)')
+                    ->success()
+            );
+
+        $city = City::query()->where('osm_id', 62422)->firstOrFail();
+
+        expect($location->fresh()->city_id)->toBe($city->id)
+            ->and($location->fresh()->city)->toBe('Some typed label')
+            ->and($city->city)->toBe('Springfield')
+            ->and($city->country)->toBe('USA')
+            ->and($city->osm_type)->toBe('R')
+            ->and($city->osm_class)->toBe('boundary')
+            ->and($city->wikidata_id)->toBe('Q16557')
+            ->and(City::count())->toBe(1)
+            ->and(CityCell::query()->where('city_id', $city->id)->count())->toBe(1)
+            ->and($this->logRecord('Location linked to city hub via admin panel')['context']['city_id'])->toBe($city->id);
+
+        Http::assertSentCount(1);
+    });
+
+    test('warns and changes nothing when the geocoder returns no city', function () {
+        locationResourceFakeReverse(['error' => 'Unable to geocode']);
+        $location = Location::factory()->create([
+            'latitude' => 39.7817,
+            'longitude' => -89.6501,
+        ]);
+        $this->captureLogRecords();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callTableAction('linkHub', $location)
+            ->assertHasNoTableActionErrors()
+            ->assertNotified(
+                Notification::make()
+                    ->title('No city hub resolved')
+                    ->body('The geocoder returned no city for the area of these coordinates. The link was not changed and nothing was created.')
+                    ->warning()
+            );
+
+        expect($location->fresh()->city_id)->toBeNull()
+            ->and(City::count())->toBe(0)
+            ->and(CityCell::count())->toBe(0)
+            ->and($this->logRecord('cityhub.resolve_failed')['context']['reason'])->toBe('no_result');
+
+        Http::assertSentCount(1);
+    });
+
+    test('warns and keeps the current hub when the geocoder returns no city for a linked location', function () {
+        locationResourceFakeReverse(['error' => 'Unable to geocode']);
+        $hub = createHubCity('Springfield', 39.7817, -89.6501, ['country' => 'USA']);
+        $location = Location::factory()->inCity($hub)->create([
+            'latitude' => 39.7817,
+            'longitude' => -89.6501,
+        ]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callTableAction('linkHub', $location)
+            ->assertNotified(
+                Notification::make()
+                    ->title('No city hub resolved')
+                    ->body('The geocoder returned no city for the area of these coordinates. The link was not changed and nothing was created.')
+                    ->warning()
+            )
+            ->assertNotNotified(
+                Notification::make()
+                    ->title('City hub linked')
+                    ->success()
+            );
+
+        expect($location->fresh()->city_id)->toBe($hub->id)
+            ->and(City::count())->toBe(1);
+
+        Http::assertSentCount(1);
+    });
+
+    test('is offered only for a location with coordinates', function () {
+        $placed = Location::factory()->create(['latitude' => 39.7817, 'longitude' => -89.6501]);
+        $unplaced = Location::factory()->create(['latitude' => null, 'longitude' => null]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->assertTableActionVisible('linkHub', record: $placed)
+            ->assertTableActionHidden('linkHub', record: $unplaced);
     });
 });

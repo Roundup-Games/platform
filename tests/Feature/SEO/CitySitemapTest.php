@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\City;
 use App\Models\Game;
 use App\Models\Location;
 use Illuminate\Support\Facades\Cache;
@@ -28,17 +29,19 @@ use function Pest\Laravel\get;
 // same shapes unprefixed, and two same-named globals in one Pest process
 // fatal ("cannot redeclare function") — see the createVerifiedVenue note in
 // Pest.php.
+//
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// and writes no registry row (D366).
 
 beforeEach(function () {
     // Each test builds fresh entries; never serve a stale cached sitemap.
     Cache::flush();
 });
 
-function citySitemapLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+function citySitemapLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -54,7 +57,7 @@ function citySitemapUpcomingGame(?Location $location, array $overrides = []): Ga
 
 describe('Cities Sitemap — inclusion', function () {
     it('includes a sessions-qualified city with both locale URLs, correct flags, and per-city lastmod', function () {
-        $cologne = citySitemapLocation('Koeln', 50.9375, 6.9603);
+        $cologne = citySitemapLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
         $games = collect([
             citySitemapUpcomingGame($cologne),
             citySitemapUpcomingGame($cologne),
@@ -87,8 +90,9 @@ describe('Cities Sitemap — inclusion', function () {
 
     it('includes a venue-qualified city with no sessions (OR threshold)', function () {
         // Two verified slug-bearing venues, zero games — enough on the venue arm.
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]);
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam);
 
         $baseUrl = config('app.url');
         $content = get('/sitemap-cities.xml')->content();
@@ -100,7 +104,7 @@ describe('Cities Sitemap — inclusion', function () {
 
 describe('Cities Sitemap — exclusion', function () {
     it('excludes a non-qualifying city (activity below both thresholds)', function () {
-        $hamburg = citySitemapLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = citySitemapLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         citySitemapUpcomingGame($hamburg); // 1 session < 3, 0 venues < 2
 
         $content = get('/sitemap-cities.xml')->content();
@@ -108,11 +112,12 @@ describe('Cities Sitemap — exclusion', function () {
         expect($content)->not->toContain('/cities/hamburg');
     });
 
-    it('indexes same-name clusters as two distinct hub URLs (D171 registry)', function () {
+    it('indexes same-name cities as two distinct hub URLs (D171 registry)', function () {
         // Two German Neustadts, ~290km apart, both independently qualify —
-        // each gets its own indexable URL instead of the pre-D171 404.
-        $berlinArea = citySitemapLocation('Neustadt', 52.5200, 13.4050); // u33, first: bare slug
-        $hamburgArea = citySitemapLocation('Neustadt', 53.5511, 9.9937); // u1x: suffixed
+        // each gets its own indexable URL instead of the pre-D171 404. They
+        // are two canonical objects: the bare slug and the suffixed one.
+        $berlinArea = citySitemapLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33: bare slug
+        $hamburgArea = citySitemapLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x: suffixed
         for ($i = 0; $i < 3; $i++) {
             citySitemapUpcomingGame($berlinArea);
             citySitemapUpcomingGame($hamburgArea);
@@ -139,7 +144,7 @@ describe('Cities Sitemap — index registration', function () {
 
 describe('Cities Sitemap — caching', function () {
     it('returns byte-identical content on the second fetch (cache round-trip)', function () {
-        $cologne = citySitemapLocation('Koeln', 50.9375, 6.9603);
+        $cologne = citySitemapLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
         citySitemapUpcomingGame($cologne);
         citySitemapUpcomingGame($cologne);
         citySitemapUpcomingGame($cologne);

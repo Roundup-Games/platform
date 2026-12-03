@@ -3,9 +3,9 @@
 namespace Database\Factories;
 
 use App\Enums\VenueType;
+use App\Models\City;
 use App\Models\Location;
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Support\Str;
 
 /**
  * @extends Factory<Location>
@@ -16,19 +16,15 @@ class LocationFactory extends Factory
 
     public function definition(): array
     {
-        // Generate coordinates roughly in the DACH region (Germany/Austria/Switzerland)
-        //
-        // City is unique per row (Str::random, not fake()->city): parallel
-        // CI workers share one database, and every location save provisions
-        // the city registry (D171) — shared default city names serialize all
-        // workers on the same registry slug and can deadlock (same rationale
-        // as GameSystemFactory/CityFactory unique names). Tests that mean a
-        // specific city pass it explicitly.
+        // City is a plain label here: saving a location never writes the
+        // city registry (D366), so the default needs no unique name. Tests
+        // that mean a specific hub create the City and attach the location
+        // with inCity().
         return [
             'name' => fake()->company().' '.fake()->randomElement(['Spielhalle', 'Café', 'Community Center', 'Games Store']),
             'description' => fake()->optional()->sentence(),
             'address' => fake()->streetAddress(),
-            'city' => 'City '.Str::upper(Str::random(6)),
+            'city' => fake()->city(),
             'postal_code' => fake()->postcode(),
             'country' => fake()->randomElement(['DEU', 'AUT', 'CHE']),
             'latitude' => fake()->latitude(47.0, 54.0),
@@ -37,6 +33,20 @@ class LocationFactory extends Factory
             'source' => fake()->randomElement(['google', 'manual', 'geocode']),
             'metadata' => null,
         ];
+    }
+
+    /**
+     * A location that belongs to one hub (D359): linked to the city, and
+     * carrying its name and country as labels. Saving links nothing by
+     * itself — this state is how a fixture joins a hub.
+     */
+    public function inCity(City $city): static
+    {
+        return $this->state(fn (): array => [
+            'city_id' => $city->getKey(),
+            'city' => $city->city,
+            'country' => $city->country,
+        ]);
     }
 
     /**

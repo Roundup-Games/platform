@@ -3,6 +3,7 @@
 use App\Console\Dev\DemoSeedCommand;
 use App\Enums\ParticipantStatus;
 use App\Enums\VenueType;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
@@ -384,9 +385,15 @@ function gameTestCreateUserWithPermission(string $permission = 'create game', bo
  * VenueReviewsTest both call it; defining it in only one of those files broke
  * the other under --parallel (cross-file global function lookup is per-process).
  */
-function createVerifiedVenue(array $overrides = []): Location
+function createVerifiedVenue(array $overrides = [], ?City $city = null): Location
 {
-    return Location::factory()->verifiedVenue()->create(array_merge([
+    // With a hub the venue joins it explicitly (D359): inCity() sets the
+    // link and the hub's name and country as the venue's labels.
+    $factory = $city === null
+        ? Location::factory()->verifiedVenue()
+        : Location::factory()->verifiedVenue()->inCity($city);
+
+    return $factory->create(array_merge([
         'venue_type' => VenueType::Cafe,
         // Str::random (not uniqid) because the slug column is UNIQUE: uniqid()
         // is microtime-based with no entropy, so two parallel Pest workers
@@ -396,9 +403,41 @@ function createVerifiedVenue(array $overrides = []): Location
         'name' => 'Test Venue '.Str::random(8),
         'address' => '123 Test Street',
         'postal_code' => '10115',
-        'city' => 'Berlin',
-        'country' => 'DEU',
+        'city' => $city?->city ?? 'Berlin',
+        'country' => $city?->country ?? 'DEU',
     ], $overrides));
+}
+
+/**
+ * The registry row of one hub (D359): a canonical city — an OSM identity
+ * and a centroid — that locations link to through locations.city_id.
+ *
+ * Saving a Location links nothing and writes no registry row (D366), so a
+ * test that means a hub creates the row here and attaches its locations
+ * with Location::factory()->inCity(). Nothing is looked up: a second call
+ * for the same slug is a unique violation, not a silent reuse — two hubs
+ * of one name are two rows with two slugs ('neustadt' and 'neustadt-u1x'),
+ * and the test says so by naming each slug.
+ *
+ * The slug is the Str::slug of the name unless $overrides names one. Pass
+ * the cluster's coordinates: CityFactory::canonical() derives the row's
+ * geohash_4 and region_prefix from the centroid, so a hub pins its region
+ * the way its locations do.
+ *
+ * Defined here (not in a per-file test helper) so it is available in every
+ * Pest process, including --parallel workers (see createVerifiedVenue).
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function createHubCity(string $city, float $latitude, float $longitude, array $overrides = []): City
+{
+    return City::factory()->canonical(array_merge([
+        'slug' => Str::slug($city),
+        'city' => $city,
+        'country' => 'DEU',
+        'latitude' => $latitude,
+        'longitude' => $longitude,
+    ], $overrides))->create();
 }
 
 /**

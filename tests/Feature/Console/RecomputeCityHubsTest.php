@@ -18,15 +18,17 @@ use Illuminate\Support\Facades\Cache;
  * share the global namespace, so names must not collide with
  * seedDriftSweepFixtures() etc. (LocationDriftSweepTest's convention).
  *
+ * A hub is a registry row (D359): the test creates it with createHubCity()
+ * and attaches its locations with inCity(). Saving a Location links nothing
+ * and writes no registry row (D366).
+ *
  * Coordinates pin geohash regions deterministically (same map as
- * CityDirectoryServiceTest): Berlin 52.5200/13.4050 -> u33,
+ * CityDirectoryServiceTest): Berlin 52.5200/13.4050 -> u33 (cell u33d),
  * Hamburg 53.5511/9.9937 -> u1x.
  */
-function recomputeCityLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+function recomputeCityLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -46,7 +48,7 @@ beforeEach(function () {
 
 describe('cityhubs:recompute command', function () {
     it('re-warms a stale summary cache with current data in both directions', function () {
-        $berlin = recomputeCityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = recomputeCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
@@ -81,15 +83,16 @@ describe('cityhubs:recompute command', function () {
     });
 
     it('updates curated city snapshot columns from the recomputed summary, surgically', function () {
-        $berlin = recomputeCityLocation('Berlin', 52.5200, 13.4050);
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        $berlin = recomputeCityLocation($berlinCity, 52.5200, 13.4050);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
 
-        createVerifiedVenue(['city' => 'Berlin', 'latitude' => 52.5250, 'longitude' => 13.4100]);
-        createVerifiedVenue(['city' => 'Berlin', 'latitude' => 52.5300, 'longitude' => 13.4200]);
+        createVerifiedVenue(['latitude' => 52.5250, 'longitude' => 13.4100], $berlinCity);
+        createVerifiedVenue(['latitude' => 52.5300, 'longitude' => 13.4200], $berlinCity);
 
-        // Curate the auto-provisioned registry row (D171: rows are edited,
+        // Curate the discovered registry row (D171: rows are edited,
         // never created) and plant stale sentinel values proving the run
         // overwrites them.
         $city = City::query()->where('slug', 'berlin')->firstOrFail();
@@ -116,14 +119,14 @@ describe('cityhubs:recompute command', function () {
     });
 
     it('drops a hidden city from the post-run qualifying set while a visible one stays', function () {
-        $berlin = recomputeCityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = recomputeCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
         recomputeUpcomingGame($berlin);
 
         // Naturally qualifying on sessions, but curated hidden — hidden
         // beats every other flag on every public surface (62-04).
-        $hamburg = recomputeCityLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = recomputeCityLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         recomputeUpcomingGame($hamburg);
         recomputeUpcomingGame($hamburg);
         recomputeUpcomingGame($hamburg);
@@ -147,8 +150,7 @@ describe('cityhubs:recompute command', function () {
         // Fixtures first: Location/Game saves flush the cities sitemap and
         // index via CityHubCacheObserver (62-03-T04), so the pre-warm below
         // must come after seeding or it never survives to the assertion.
-        recomputeCityLocation('Berlin', 52.5200, 13.4050);
-        recomputeUpcomingGame(recomputeCityLocation('Berlin', 52.5250, 13.4100));
+        recomputeUpcomingGame(recomputeCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050));
 
         $seo = app(SeoCacheService::class);
 
@@ -169,5 +171,61 @@ describe('cityhubs:recompute command', function () {
         $this->artisan('cityhubs:recompute')
             ->assertSuccessful()
             ->expectsOutputToContain('0 city summary cache(s)');
+    });
+
+    // The canonical object is the truth (D359). Typed labels on linked
+    // locations are not evidence about it — on a legacy row they are
+    // exactly the wrong countries the rebuild command corrects.
+
+    it('never overwrites a canonical city\'s name and country with the typed labels of its locations', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        recomputeCityLocation($berlinCity, 52.5200, 13.4050, ['city' => 'Westberlin', 'country' => 'FRA']);
+        recomputeCityLocation($berlinCity, 52.5250, 13.4100, ['city' => 'Westberlin', 'country' => 'FRA']);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        $fresh = $berlinCity->fresh();
+
+        expect($fresh->city)->toBe('Berlin')
+            ->and($fresh->country)->toBe('DEU')
+            // The snapshot columns still move — only the labels are protected.
+            ->and($fresh->recomputed_at)->not->toBeNull();
+    });
+
+    it('refreshes geohash_4 and region_prefix from the centroid', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        recomputeCityLocation($berlinCity, 52.5200, 13.4050);
+
+        // A stale region on the row: the centroid says u33d / u33.
+        City::query()->whereKey($berlinCity->getKey())->update(['geohash_4' => 'zzzz', 'region_prefix' => 'zzz']);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        $fresh = $berlinCity->fresh();
+
+        expect($fresh->geohash_4)->toBe('u33d')
+            ->and($fresh->region_prefix)->toBe('u33');
+    });
+
+    it('still takes the labels of a legacy row from its linked locations and leaves its region alone', function () {
+        // A legacy row: typed text and a region, no identity and no centroid.
+        $legacy = City::factory()->create([
+            'slug' => 'bremen',
+            'city' => 'Bremenia',
+            'country' => 'NLD',
+            'region_prefix' => 'u1q',
+        ]);
+        recomputeCityLocation($legacy, 53.0793, 8.8017, ['city' => 'Bremen', 'country' => 'DEU']);
+        recomputeCityLocation($legacy, 53.0793, 8.8017, ['city' => 'Bremen', 'country' => 'DEU']);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        $fresh = $legacy->fresh();
+
+        expect($fresh->city)->toBe('Bremen')
+            ->and($fresh->country)->toBe('DEU')
+            // Nothing to derive a region from: the row keeps what it has.
+            ->and($fresh->geohash_4)->toBeNull()
+            ->and($fresh->region_prefix)->toBe('u1q');
     });
 });

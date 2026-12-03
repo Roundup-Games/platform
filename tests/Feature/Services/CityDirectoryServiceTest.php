@@ -6,6 +6,7 @@ use App\Enums\EventStatus;
 use App\Enums\GameStatus;
 use App\Enums\VenueType;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\Location;
@@ -19,9 +20,10 @@ use Illuminate\Support\Str;
 //
 // geohash_4 is recomputed from lat/lng on save (model saving hook), so tests
 // always control coordinates and never set geohash_4 directly. Fixed DACH
-// coordinates pin the cluster regions deterministically:
+// coordinates pin the cluster regions deterministically. A hub is a registry
+// row (D359): the test creates it with createHubCity() and attaches its
+// locations with inCity() — saving a Location links nothing (D366).
 //   Berlin  52.5200/13.4050  -> u33d (region u33)
-//   Berlin  52.5100/13.6200  -> u33d (same region, merges)
 //   Hamburg 53.5511/9.9937   -> u1x0 (region u1x)
 //   Munich  48.1351/11.5820  -> u281 (region u28)
 //   Cologne 50.9375/6.9603   -> u1hc (region u1h)
@@ -30,11 +32,9 @@ beforeEach(function () {
     Cache::flush();
 });
 
-function cityLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+function cityLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
@@ -54,7 +54,7 @@ function upcomingGame(?Location $location, array $overrides = []): Game
 
 describe('resolveCity cluster resolution', function () {
     it('resolves a city by slug with upcoming public game count', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin);
         upcomingGame($berlin);
@@ -72,7 +72,7 @@ describe('resolveCity cluster resolution', function () {
     });
 
     it('normalizes non-ascii input slugs via Str::slug', function () {
-        cityLocation('München', 48.1351, 11.5820);
+        cityLocation(createHubCity('München', 48.1351, 11.5820), 48.1351, 11.5820);
 
         $service = app(CityDirectoryService::class);
 
@@ -83,8 +83,10 @@ describe('resolveCity cluster resolution', function () {
     });
 
     it('merges same-city locations in one region into a single cluster', function () {
-        $west = cityLocation('Berlin', 52.5200, 13.4050);
-        $east = cityLocation('Berlin', 52.5100, 13.6200);
+        // One registry row, two linked locations: the link is the membership.
+        $berlin = createHubCity('Berlin', 52.5200, 13.4050);
+        $west = cityLocation($berlin, 52.5200, 13.4050);
+        $east = cityLocation($berlin, 52.5100, 13.6200);
         upcomingGame($west);
         upcomingGame($east);
 
@@ -100,7 +102,7 @@ describe('resolveCity cluster resolution', function () {
     });
 
     it('returns null with not_found for an unknown slug', function () {
-        cityLocation('Berlin', 52.5200, 13.4050);
+        cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         $service = app(CityDirectoryService::class);
 
@@ -109,16 +111,18 @@ describe('resolveCity cluster resolution', function () {
     });
 
     it('resolves same-name cities in different regions as two distinct hubs', function () {
-        // Two German Neustadts, ~290km apart: distinct geohash regions.
-        // D171 registry: never merge, never 404 — the larger cluster keeps
-        // the bare slug, the other is addressable under slug-{region}.
-        cityLocation('Neustadt', 52.5200, 13.4050); // u33 (Berlin area)
-        cityLocation('Neustadt', 53.5511, 9.9937);  // u1x (Hamburg area)
-        upcomingGame(cityLocation('Neustadt', 52.5300, 13.4100)); // u33 again
+        // Two German Neustadts, ~290km apart: distinct geohash regions and
+        // two registry rows. D171 registry: never merge, never 404 — the u33
+        // row holds the bare slug, the u1x row is addressable under
+        // neustadt-u1x.
+        $berlinArea = createHubCity('Neustadt', 52.5200, 13.4050); // u33 (Berlin area)
+        cityLocation($berlinArea, 52.5200, 13.4050);
+        cityLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937);  // u1x (Hamburg area)
+        upcomingGame(cityLocation($berlinArea, 52.5300, 13.4100)); // u33 again
 
         $service = app(CityDirectoryService::class);
 
-        // The u33 cluster is larger (2 locations vs 1), so it owns 'neustadt'.
+        // The u33 cluster (2 locations vs 1) holds 'neustadt'.
         $primary = $service->resolveCity('neustadt');
         expect($primary)->not->toBeNull()
             ->and($primary->regionPrefix)->toBe('u33')
@@ -134,7 +138,7 @@ describe('resolveCity cluster resolution', function () {
     });
 
     it('resolves an umlaut city under exactly its Str::slug output, keeping ASCII spellings distinct', function () {
-        cityLocation('München', 48.1351, 11.5820); // u28 (Munich region)
+        cityLocation(createHubCity('München', 48.1351, 11.5820), 48.1351, 11.5820); // u28 (Munich region)
 
         $service = app(CityDirectoryService::class);
         $slug = Str::slug('München');
@@ -163,8 +167,8 @@ describe('resolveCity cluster resolution', function () {
         // Two Neustadts, each with enough activity to qualify alone. A
         // merge (or pick-the-active-cluster) regression would produce one
         // 6-session cluster — the registry must keep two 3-session hubs.
-        $berlinArea = cityLocation('Neustadt', 52.5200, 13.4050); // u33
-        $hamburgArea = cityLocation('Neustadt', 53.5511, 9.9937); // u1x
+        $berlinArea = cityLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33: bare slug
+        $hamburgArea = cityLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x
         for ($i = 0; $i < 3; $i++) {
             upcomingGame($berlinArea);
             upcomingGame($hamburgArea);
@@ -172,9 +176,8 @@ describe('resolveCity cluster resolution', function () {
 
         $service = app(CityDirectoryService::class);
 
-        // Runtime provisioning is first-come: the u33 cluster was created
-        // first, so it keeps the bare slug; the u1x cluster gets the
-        // region-suffixed slug.
+        // The registry fixes the slugs: the u33 row holds the bare slug,
+        // the u1x row the suffixed one.
         $primary = $service->resolveCity('neustadt');
         $secondary = $service->resolveCity('neustadt-u1x');
 
@@ -205,7 +208,7 @@ describe('resolveCity cluster resolution', function () {
 
 describe('upcoming activity counts', function () {
     it('counts only future scheduled public games inside the window', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         upcomingGame($berlin); // valid: default public/scheduled/+3d
         upcomingGame($berlin, ['date_time' => now()->addDays(29)]); // valid: inside 30d window
@@ -220,8 +223,8 @@ describe('upcoming activity counts', function () {
     });
 
     it('does not count games at locations in other cities', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
-        $hamburg = cityLocation('Hamburg', 53.5511, 9.9937);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
+        $hamburg = cityLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
 
         upcomingGame($berlin);
         upcomingGame($hamburg);
@@ -233,8 +236,8 @@ describe('upcoming activity counts', function () {
     });
 
     it('counts campaigns once when they have an upcoming session in the cluster', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
-        $hamburg = cityLocation('Hamburg', 53.5511, 9.9937);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
+        $hamburg = cityLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
 
         $inCity = Campaign::factory()->create(); // default: public + active
         upcomingGame($berlin, ['campaign_id' => $inCity->id]);
@@ -252,7 +255,7 @@ describe('upcoming activity counts', function () {
     });
 
     it('counts public upcoming events at cluster locations only', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         Event::factory()->create([ // valid: default is_public + registration_open
             'location_id' => $berlin->id,
@@ -290,14 +293,14 @@ describe('upcoming activity counts', function () {
 describe('verified venue count', function () {
     it('counts slug-bearing public-venue-page locations only', function () {
         // Counted: verified commercial venue.
+        $berlin = createHubCity('Berlin', 52.5200, 13.4050);
         createVerifiedVenue([
-            'city' => 'Berlin',
             'latitude' => 52.5200,
             'longitude' => 13.4050,
-        ]);
+        ], $berlin);
 
         // Counted: admin-managed commercial venue (unverified).
-        cityLocation('Berlin', 52.5250, 13.4100, [
+        cityLocation($berlin, 52.5250, 13.4100, [
             'is_verified' => false,
             'venue_type' => VenueType::Flgs,
             'managed_by' => User::factory()->create()->id,
@@ -305,15 +308,14 @@ describe('verified venue count', function () {
         ]);
 
         // Excluded: unverified, no venue profile.
-        cityLocation('Berlin', 52.5300, 13.4200);
+        cityLocation($berlin, 52.5300, 13.4200);
 
         // Excluded: verified but non-commercial type.
         createVerifiedVenue([
-            'city' => 'Berlin',
             'latitude' => 52.5350,
             'longitude' => 13.4250,
             'venue_type' => VenueType::Other,
-        ]);
+        ], $berlin);
 
         $summary = app(CityDirectoryService::class)->resolveCity('berlin');
 
@@ -322,8 +324,9 @@ describe('verified venue count', function () {
 
     it('qualifies a city with no sessions through the venue threshold', function () {
         // No games at all — two verified venues is enough (min_verified_venues = 2).
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]);
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam);
 
         $service = app(CityDirectoryService::class);
         $summary = $service->resolveCity('potsdam');
@@ -341,15 +344,15 @@ describe('verified venue count', function () {
 
 describe('qualification guard', function () {
     it('rejects a city below both thresholds', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation($berlinCity, 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin); // 2 < min_upcoming_sessions (3)
 
         createVerifiedVenue([ // 1 < min_verified_venues (2)
-            'city' => 'Berlin',
             'latitude' => 52.5250,
             'longitude' => 13.4100,
-        ]);
+        ], $berlinCity);
 
         $service = app(CityDirectoryService::class);
         $summary = $service->resolveCity('berlin');
@@ -358,10 +361,11 @@ describe('qualification guard', function () {
     });
 
     it('reads thresholds from config', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation($berlinCity, 52.5200, 13.4050);
         upcomingGame($berlin);
 
-        createVerifiedVenue(['city' => 'Berlin', 'latitude' => 52.5250, 'longitude' => 13.4100]);
+        createVerifiedVenue(['latitude' => 52.5250, 'longitude' => 13.4100], $berlinCity);
 
         $service = app(CityDirectoryService::class);
         $summary = $service->resolveCity('berlin');
@@ -384,18 +388,19 @@ describe('qualification guard', function () {
 describe('qualifyingCities', function () {
     it('returns only cities meeting a threshold', function () {
         // Berlin: 3 upcoming games → qualifies via sessions.
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin);
         upcomingGame($berlin);
 
         // Hamburg: 1 game → below both thresholds.
-        $hamburg = cityLocation('Hamburg', 53.5511, 9.9937);
+        $hamburg = cityLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
         upcomingGame($hamburg);
 
         // Cologne: no games, 2 verified venues → qualifies via venues.
-        createVerifiedVenue(['city' => 'Cologne', 'latitude' => 50.9375, 'longitude' => 6.9603]);
-        createVerifiedVenue(['city' => 'Cologne', 'latitude' => 50.9400, 'longitude' => 6.9650]);
+        $cologne = createHubCity('Cologne', 50.9375, 6.9603);
+        createVerifiedVenue(['latitude' => 50.9375, 'longitude' => 6.9603], $cologne);
+        createVerifiedVenue(['latitude' => 50.9400, 'longitude' => 6.9650], $cologne);
 
         $slugs = app(CityDirectoryService::class)
             ->qualifyingCities()
@@ -414,7 +419,7 @@ describe('qualifyingCities', function () {
 
 describe('per-city summary caching', function () {
     it('serves repeat resolutions from the cache until invalidated', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin);
         upcomingGame($berlin);
@@ -444,10 +449,11 @@ describe('per-city summary caching', function () {
         expect($service->resolveCity('kiel'))->toBeNull()
             ->and($service->resolveStatus('kiel'))->toBe(CityDirectoryService::STATUS_NOT_FOUND);
 
-        // The city springs into existence after the miss was cached. The
-        // Location/Game saves flush the negative entry (62-03-T04), so the
-        // city surfaces immediately instead of lingering until the TTL.
-        $kiel = cityLocation('Kiel', 54.3233, 10.1394);
+        // The hub's registry row and its locations are created after the miss
+        // was cached. The Location/Game saves flush the negative entry
+        // (62-03-T04), so the city surfaces immediately instead of lingering
+        // until the TTL.
+        $kiel = cityLocation(createHubCity('Kiel', 54.3233, 10.1394), 54.3233, 10.1394);
         upcomingGame($kiel);
         upcomingGame($kiel);
         upcomingGame($kiel);
@@ -457,7 +463,7 @@ describe('per-city summary caching', function () {
     });
 
     it('returns an identical summary across repeated resolutions', function () {
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin);
         upcomingGame($berlin);
@@ -476,7 +482,7 @@ describe('per-city summary caching', function () {
     it('expires the per-city summary after the configured TTL and recomputes', function () {
         config(['cityhubs.cache_ttl' => 60]);
 
-        $berlin = cityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         upcomingGame($berlin);
         upcomingGame($berlin);
         upcomingGame($berlin);

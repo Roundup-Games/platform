@@ -1,133 +1,427 @@
 <?php
 
 use App\Models\City;
+use App\Models\CityCell;
 use App\Models\Location;
+use App\Services\CityMergeService;
 use App\Services\CityRegistryService;
+use App\Services\SeoCacheService;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\Traits\CapturesLogRecords;
+
+uses(CapturesLogRecords::class);
 
 //
-// CityRegistryService (D171): the single write authority mapping locations
-// to registry clusters. Deterministic from the location's own data —
-// Str::slug(city) + 3-char geohash region — never from admin input.
+// CityRegistryService (D359, D366): the single write authority for city
+// registry identity. A hub is one canonical city — the OpenStreetMap object
+// a reverse lookup resolves to — never a cluster of typed text. Saving a
+// Location writes nothing here and never calls the geocoder; an intake flow
+// links a location through linkToCity(), which resolves the location's cell
+// once and keeps the answer in city_cells.
 //
-// Coordinates pin regions deterministically (shared test convention):
-//   Berlin  52.5200/13.4050 -> u33     Hamburg 53.5511/9.9937 -> u1x
-//   Munich  48.1351/11.5820 -> u28
+// Geohashes are pinned literals (Geohash::tilePrefix at authoring time):
+//   Berlin centroid 52.5173885/13.3951309 -> u33d
+//   Berlin venue 52.52/13.405             -> cell u33dc, centre 52.54/13.43
+//   Munich venue 48.1351/11.582           -> cell u281z
 //
-// The migration 2026_10_09_160000 duplicated this logic self-contained;
-// its backfill parity harness (tests/Feature/Migrations/
-// CityRegistryBackfillMigrationTest.php) was removed when the migration
-// file was squashed into the schema baseline (#28) — this service test is
-// the durable coverage for the cluster logic.
+// One Http::fake callback per test: callbacks stack, a second one never
+// replaces the first (KNOWLEDGE L417).
 beforeEach(function () {
     Cache::flush();
+    $this->captureLogRecords();
 });
 
-function registryLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+/**
+ * One element of what GeocodingService::reverseCity() returns: Berlin.
+ */
+function canonicalLookup(array $overrides = []): array
+{
+    return array_merge([
+        'osm_type' => 'relation',
+        'osm_id' => 62422,
+        'osm_class' => 'boundary',
+        'wikidata_id' => 'Q64',
+        'name' => 'Berlin',
+        'country_code' => 'DEU',
+        'latitude' => 52.5173885,
+        'longitude' => 13.3951309,
+    ], $overrides);
+}
+
+/**
+ * The Nominatim /reverse body for one city-level object.
+ */
+function canonicalNominatimBody(string $name, string $countryCode, int $osmId, string $lat, string $lon): array
+{
+    return [
+        'osm_type' => 'relation',
+        'osm_id' => $osmId,
+        'lat' => $lat,
+        'lon' => $lon,
+        'name' => $name,
+        'display_name' => $name.', Deutschland',
+        'address' => ['city' => $name, 'country_code' => $countryCode],
+        'addresstype' => 'city',
+        'category' => 'boundary',
+        'type' => 'administrative',
+        'extratags' => ['wikidata' => 'Q64'],
+    ];
+}
+
+/**
+ * Answer each /reverse lookup with the next body, in call order, and throw
+ * on any other request, so an unexpected call fails the test.
+ */
+function canonicalFakeReverse(array ...$bodies): void
+{
+    // No return type: Http::response() answers with a promise.
+    Http::fake(function (HttpRequest $request) use (&$bodies) {
+        if (str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/reverse') && $bodies !== []) {
+            return Http::response(array_shift($bodies), 200);
+        }
+
+        throw new RuntimeException('Unexpected request while resolving a city: '.$request->method().' '.$request->uri());
+    });
+}
+
+/**
+ * Fail the test on any request at all: the code under test must stay offline.
+ */
+function canonicalFakeRefusesEveryRequest(string $reason): void
+{
+    Http::fake(function (HttpRequest $request) use ($reason) {
+        throw new RuntimeException($reason.' (still requested: '.$request->method().' '.$request->uri().')');
+    });
+}
+
+function canonicalLocation(float $latitude, float $longitude, array $overrides = []): Location
 {
     return Location::factory()->create(array_merge([
-        'city' => $city,
+        'city' => 'Berlin',
         'country' => 'DEU',
-        'latitude' => $lat,
-        'longitude' => $lng,
+        'latitude' => $latitude,
+        'longitude' => $longitude,
     ], $overrides));
 }
 
-describe('CityRegistryService provisioning', function () {
-    it('provisions a registry row on first location save and links it', function () {
-        expect(City::count())->toBe(0);
+describe('a saved Location', function () {
+    it('creates no hub and makes no request, when it is created and when it moves', function () {
+        canonicalFakeRefusesEveryRequest('Saving a Location must not call the geocoder.');
 
-        $berlin = registryLocation('Berlin', 52.5200, 13.4050);
+        $location = canonicalLocation(52.5200, 13.4050);
+        $location->update(['city' => 'Hamburg', 'latitude' => 53.5511, 'longitude' => 9.9937]);
 
-        $city = City::query()->where('slug', 'berlin')->first();
+        expect(City::count())->toBe(0)
+            ->and(CityCell::count())->toBe(0)
+            ->and($location->fresh()->city_id)->toBeNull();
 
-        expect($city)->not->toBeNull()
-            ->and($city->city)->toBe('Berlin')
-            ->and($city->region_prefix)->toBe('u33')
-            ->and($city->curation_state)->toBe('discovered')
-            ->and($berlin->fresh()->city_id)->toBe($city->id);
-    });
-
-    it('merges string variants that slug identically into one cluster', function () {
-        // Trim-on-write normalizes the trailing space; both rows link to
-        // the same registry row even if a variant slips past (e.g. legacy
-        // data mutated directly).
-        $a = registryLocation('Berlin', 52.5200, 13.4050);
-        $b = new Location;
-        $b->forceFill([
-            'city' => 'Berlin ',
-            'country' => 'DEU',
-            'latitude' => 52.5100,
-            'longitude' => 13.4200,
-            'name' => 'Variant Venue',
-        ])->save();
-
-        app(CityRegistryService::class)->syncLocation($b->fresh());
-
-        expect($a->fresh()->city_id)->toBe($b->fresh()->city_id)
-            ->and(City::query()->where('slug', 'berlin')->count())->toBe(1);
-    });
-
-    it('trims city strings on write so variants never form', function () {
-        $location = registryLocation('  Berlin  ', 52.5200, 13.4050);
-
-        expect($location->fresh()->city)->toBe('Berlin');
-    });
-
-    it('suffixes a same-name cluster in a different region and keeps both addressable', function () {
-        registryLocation('Neustadt', 52.5200, 13.4050); // u33 first: bare slug
-        $u1x = registryLocation('Neustadt', 53.5511, 9.9937); // u1x: suffixed
-
-        $primary = City::query()->where('slug', 'neustadt')->firstOrFail();
-        $secondary = City::query()->where('slug', 'neustadt-u1x')->firstOrFail();
-
-        expect($primary->region_prefix)->toBe('u33')
-            ->and($secondary->region_prefix)->toBe('u1x')
-            ->and($u1x->fresh()->city_id)->toBe($secondary->id)
-            ->and(City::count())->toBe(2);
-    });
-
-    it('reuses an existing curated row for its cluster instead of colliding', function () {
-        registryLocation('Berlin', 52.5200, 13.4050);
-
-        // Curate first (the product flow), then a second location joins —
-        // no new row, no unique violation, curation untouched.
-        City::query()->where('slug', 'berlin')->update(['featured' => true, 'curation_state' => 'curated']);
-
-        $second = registryLocation('Berlin', 52.5300, 13.4100);
-
-        $city = City::query()->where('slug', 'berlin')->firstOrFail();
-        expect($second->fresh()->city_id)->toBe($city->id)
-            ->and($city->featured)->toBeTrue()
-            ->and($city->curation_state)->toBe('curated')
-            ->and(City::count())->toBe(1);
+        Http::assertNothingSent();
     });
 });
 
-describe('CityRegistryService relinking', function () {
-    it('relinks a location that moves cities and flushes both hub caches', function () {
-        $koeln = registryLocation('Koeln', 50.9375, 6.9603);
-        registryLocation('Berlin', 52.5200, 13.4050);
+describe('findOrCreateCanonical', function () {
+    it('creates a city with the bare slug of its name, its identity and its centroid', function () {
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(canonicalLookup());
 
-        Cache::set('city-hubs:summary:koeln', ['status' => 'ok', 'summary' => null]);
-        Cache::set('city-hubs:summary:berlin', ['status' => 'ok', 'summary' => null]);
-
-        $koeln->update(['city' => 'Berlin', 'latitude' => 52.5200, 'longitude' => 13.4050]);
-
-        expect($koeln->fresh()->city_id)->toBe(City::query()->where('slug', 'berlin')->first()->id)
-            ->and(Cache::get('city-hubs:summary:koeln'))->toBeNull()
-            ->and(Cache::get('city-hubs:summary:berlin'))->toBeNull();
+        expect($city->wasRecentlyCreated)->toBeTrue()
+            ->and($city->slug)->toBe('berlin')
+            ->and($city->city)->toBe('Berlin')
+            ->and($city->country)->toBe('DEU')
+            ->and($city->curation_state)->toBe('discovered')
+            ->and($city->osm_type)->toBe('R')
+            ->and($city->osm_id)->toBe(62422)
+            ->and($city->osm_class)->toBe('boundary')
+            ->and($city->wikidata_id)->toBe('Q64')
+            ->and($city->hasCanonicalIdentity())->toBeTrue()
+            ->and($city->latitude)->toBe('52.5173885')
+            ->and($city->longitude)->toBe('13.3951309')
+            ->and($city->geohash_4)->toBe('u33d')
+            ->and($city->region_prefix)->toBe('u33');
     });
 
-    it('leaves un-geocoded locations unlinked instead of guessing a region', function () {
-        $location = Location::factory()->create([
+    it('is the same row for the same OSM object, whatever the text', function () {
+        $service = app(CityRegistryService::class);
+
+        $first = $service->findOrCreateCanonical(canonicalLookup());
+        $again = $service->findOrCreateCanonical(canonicalLookup(['name' => 'BERLIN', 'wikidata_id' => null]));
+
+        expect($again->is($first))->toBeTrue()
+            ->and($again->city)->toBe('Berlin')
+            ->and($again->wikidata_id)->toBe('Q64')
+            ->and(City::count())->toBe(1);
+    });
+
+    it('claims a legacy row that holds the slug of its name in its country, keeping slug and curation', function () {
+        $legacy = City::factory()->create([
+            'slug' => 'berlin',
             'city' => 'Berlin',
             'country' => 'DEU',
-            'latitude' => null,
-            'longitude' => null,
+            'region_prefix' => 'u33',
+            'featured' => true,
+            'curation_state' => 'curated',
         ]);
 
-        expect($location->fresh()->city_id)->toBeNull()
+        expect($legacy->hasCanonicalIdentity())->toBeFalse();
+
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(canonicalLookup());
+
+        expect($city->is($legacy))->toBeTrue()
+            ->and($city->wasRecentlyCreated)->toBeFalse()
+            ->and($city->slug)->toBe('berlin')
+            ->and($city->featured)->toBeTrue()
+            ->and($city->curation_state)->toBe('curated')
+            ->and($city->hasCanonicalIdentity())->toBeTrue()
+            ->and($city->osm_id)->toBe(62422)
+            ->and($city->geohash_4)->toBe('u33d')
+            ->and(City::count())->toBe(1);
+    });
+
+    it('leaves a legacy row of another country alone and takes the OSM id as its slug suffix', function () {
+        // Production's `vienna` row carries the wrong country (D359); an
+        // interactive claim must not absorb it on a name alone.
+        City::factory()->create(['slug' => 'vienna', 'city' => 'Vienna', 'country' => 'DEU']);
+
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(canonicalLookup(['name' => 'Vienna', 'country_code' => 'AUT', 'osm_id' => 61568]));
+
+        expect($city->slug)->toBe('vienna-61568')
+            ->and($city->country)->toBe('AUT')
+            ->and(City::query()->where('slug', 'vienna')->value('osm_id'))->toBeNull()
+            ->and(City::count())->toBe(2);
+    });
+
+    it('takes the OSM id as its slug suffix when another city holds the bare slug', function () {
+        City::factory()->canonical(['slug' => 'frankfurt', 'city' => 'Frankfurt', 'osm_id' => 1])->create();
+
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(canonicalLookup(['name' => 'Frankfurt', 'osm_id' => 2]));
+
+        expect($city->slug)->toBe('frankfurt-2');
+    });
+
+    it('refuses a lookup that does not identify a locatable object', function (array $lookup) {
+        expect(fn () => app(CityRegistryService::class)->findOrCreateCanonical($lookup))
+            ->toThrow(InvalidArgumentException::class);
+
+        expect(City::count())->toBe(0);
+    })->with([
+        'no OSM id' => [canonicalLookup(['osm_id' => null])],
+        'no OSM class' => [canonicalLookup(['osm_class' => null])],
+        'no name' => [canonicalLookup(['name' => null])],
+        'no coordinates' => [canonicalLookup(['latitude' => null])],
+    ]);
+});
+
+describe('resolveForCell', function () {
+    it('asks the geocoder once per cell, for the cell centre, and keeps the answer', function () {
+        canonicalFakeReverse(canonicalNominatimBody('Berlin', 'de', 62422, '52.5173885', '13.3951309'));
+
+        $service = app(CityRegistryService::class);
+        $city = $service->resolveForCell('u33dc');
+
+        expect($city?->slug)->toBe('berlin')
+            ->and(CityCell::query()->where('geohash', 'u33dc')->value('city_id'))->toBe($city->id);
+
+        // The geocoder's own cache must not be what answers the second call.
+        Cache::flush();
+
+        expect($service->resolveForCell('u33dc')?->is($city))->toBeTrue();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (HttpRequest $request): bool {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            // The centre of u33dc, cut to two decimals — never the venue's own position.
+            return $query === ['lat' => '52.54', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1'];
+        });
+    });
+
+    it('answers nothing, stores nothing and logs the cell when the geocoder finds no city', function () {
+        canonicalFakeReverse(['error' => 'Unable to geocode']);
+
+        expect(app(CityRegistryService::class)->resolveForCell('u33dc'))->toBeNull()
+            ->and(CityCell::count())->toBe(0)
             ->and(City::count())->toBe(0);
+
+        $record = $this->logRecord('cityhub.resolve_failed');
+
+        expect($record)->not->toBeNull();
+
+        // The cell string is the only location data in the line.
+        expect($record['context'])->toBe(['cell' => 'u33dc', 'reason' => 'no_result', 'exception' => null])
+            ->and($record['level_name'])->toBe('WARNING');
+
+        Http::assertSentCount(1);
+    });
+
+    it('soft-fails the same way when the geocoder throws', function () {
+        canonicalFakeRefusesEveryRequest('geocoder down');
+
+        expect(app(CityRegistryService::class)->resolveForCell('u33dc'))->toBeNull()
+            ->and(CityCell::count())->toBe(0)
+            ->and(City::count())->toBe(0);
+
+        $record = $this->logRecord('cityhub.resolve_failed');
+
+        expect($record)->not->toBeNull();
+        expect($record['context'])->toBe(['cell' => 'u33dc', 'reason' => 'exception', 'exception' => RuntimeException::class]);
+    });
+
+    it('refuses a cell that is not five base-32 characters', function (string $cell) {
+        canonicalFakeRefusesEveryRequest('An invalid cell must not reach the geocoder.');
+
+        expect(fn () => app(CityRegistryService::class)->resolveForCell($cell))
+            ->toThrow(InvalidArgumentException::class);
+
+        Http::assertNothingSent();
+    })->with([
+        'four characters' => ['u33d'],
+        'six characters' => ['u33dca'],
+        'upper case' => ['U33DC'],
+        'outside the alphabet' => ['u33da'],
+    ]);
+});
+
+describe('linkToCity', function () {
+    it('links a location to the canonical city of its cell, and links again without a request', function () {
+        canonicalFakeReverse(canonicalNominatimBody('Berlin', 'de', 62422, '52.5173885', '13.3951309'));
+
+        $service = app(CityRegistryService::class);
+        $location = canonicalLocation(52.5200, 13.4050);
+
+        $linked = $service->linkToCity($location);
+
+        $city = City::query()->where('slug', 'berlin')->firstOrFail();
+
+        expect($location->fresh()->city_id)->toBe($city->id)
+            ->and($linked?->is($city))->toBeTrue()
+            ->and($location->city_id)->toBe($city->id)
+            ->and($location->city()->first()?->is($city))->toBeTrue()
+            ->and($city->locations()->count())->toBe(1)
+            ->and(CityCell::query()->where('city_id', $city->id)->pluck('geohash')->all())->toBe(['u33dc']);
+
+        $service->linkToCity($location);
+
+        expect(City::count())->toBe(1)
+            ->and(CityCell::count())->toBe(1);
+
+        Http::assertSentCount(1);
+    });
+
+    it('moves a location to the city of its new cell and flushes both hubs and the cities sitemap', function () {
+        canonicalFakeReverse(
+            canonicalNominatimBody('Berlin', 'de', 62422, '52.5173885', '13.3951309'),
+            canonicalNominatimBody('München', 'de', 62428, '48.1375', '11.5750'),
+        );
+
+        $service = app(CityRegistryService::class);
+
+        $location = canonicalLocation(52.5200, 13.4050);
+        $service->linkToCity($location);
+        $service->linkToCity(canonicalLocation(48.1351, 11.5820));
+
+        $berlin = City::query()->where('slug', 'berlin')->firstOrFail();
+
+        // SlugService expands ü to ue: München slugs to muenchen.
+        // (CityNormalizer::key folds it to munchen — another algorithm, for
+        // matching, never for URLs.)
+        $muenchen = City::query()->where('slug', 'muenchen')->firstOrFail();
+
+        $location->update(['latitude' => 48.1351, 'longitude' => 11.5820]);
+
+        // Seeded after every save: a Location save flushes the sitemap itself.
+        Cache::set('city-hubs:summary:berlin', ['status' => 'ok', 'summary' => null]);
+        Cache::set('city-hubs:summary:muenchen', ['status' => 'ok', 'summary' => null]);
+        app(SeoCacheService::class)->setSitemap('cities', '<test>xml</test>');
+        app(SeoCacheService::class)->setIndex('<sitemapindex>test</sitemapindex>');
+
+        $service->linkToCity($location);
+
+        expect($location->fresh()->city_id)->toBe($muenchen->id)
+            ->and($berlin->fresh()->locations()->count())->toBe(0)
+            ->and(Cache::get('city-hubs:summary:berlin'))->toBeNull()
+            ->and(Cache::get('city-hubs:summary:muenchen'))->toBeNull()
+            ->and(app(SeoCacheService::class)->getSitemap('cities'))->toBeNull()
+            ->and(app(SeoCacheService::class)->getIndex())->toBeNull();
+
+        Http::assertSentCount(2);
+    });
+
+    it('links nothing and makes no request for a location without coordinates', function () {
+        canonicalFakeRefusesEveryRequest('A location without coordinates has no cell to resolve.');
+
+        $location = canonicalLocation(52.5200, 13.4050);
+        $location->update(['latitude' => null, 'longitude' => null]);
+
+        expect(app(CityRegistryService::class)->linkToCity($location))->toBeNull()
+            ->and($location->fresh()->city_id)->toBeNull()
+            ->and(City::count())->toBe(0)
+            ->and(CityCell::count())->toBe(0);
+
+        Http::assertNothingSent();
+    });
+
+    it('leaves the link as it is when the cell does not resolve', function () {
+        canonicalFakeReverse(['error' => 'Unable to geocode']);
+
+        $hub = City::factory()->create(['slug' => 'berlin', 'city' => 'Berlin']);
+        $location = Location::factory()->inCity($hub)->create(['latitude' => 52.5200, 'longitude' => 13.4050]);
+
+        expect(app(CityRegistryService::class)->linkToCity($location))->toBeNull()
+            ->and($location->fresh()->city_id)->toBe($hub->id)
+            ->and($hub->hasCanonicalIdentity())->toBeFalse()
+            ->and(CityCell::count())->toBe(0)
+            ->and($this->logRecord('cityhub.resolve_failed')['context']['reason'])->toBe('no_result');
+    });
+
+    it('refuses a location that was never saved, before any request', function () {
+        canonicalFakeRefusesEveryRequest('An unsaved location must be refused before any request.');
+
+        $location = Location::factory()->make(['latitude' => 52.5200, 'longitude' => 13.4050]);
+
+        expect(fn () => app(CityRegistryService::class)->linkToCity($location))
+            ->toThrow(InvalidArgumentException::class);
+
+        Http::assertNothingSent();
+    });
+});
+
+describe('a merge', function () {
+    it("moves the merged hub's cells to the survivor without a request", function () {
+        canonicalFakeRefusesEveryRequest('A merge must not resolve anything.');
+
+        $survivor = City::factory()->canonical(['slug' => 'munchen', 'city' => 'München'])->create();
+        $merged = City::factory()->canonical(['slug' => 'munchen-u28', 'city' => 'Muenchen'])->create();
+        $survivor->cells()->create(['geohash' => 'u281z']);
+        $merged->cells()->createMany([['geohash' => 'u281x'], ['geohash' => 'u281y']]);
+
+        app(CityMergeService::class)->merge($merged, $survivor);
+
+        expect(CityCell::query()->where('city_id', $merged->id)->count())->toBe(0)
+            ->and(CityCell::query()->where('city_id', $survivor->id)->orderBy('geohash')->pluck('geohash')->all())->toBe(['u281x', 'u281y', 'u281z'])
+            ->and(app(CityRegistryService::class)->resolveForCell('u281y')?->is($survivor))->toBeTrue();
+
+        Http::assertNothingSent();
+    });
+});
+
+describe('the registry schema', function () {
+    it('keeps the OSM triple unique among identified rows and lets legacy rows coexist', function () {
+        City::factory()->count(2)->create();
+        City::factory()->canonical(['slug' => 'berlin', 'city' => 'Berlin', 'osm_id' => 62422])->create();
+
+        $secondRowForTheSameObject = fn () => City::factory()
+            ->canonical(['slug' => 'berlin-oh', 'city' => 'Berlin', 'osm_id' => 62422, 'latitude' => 52.45, 'longitude' => 13.52])
+            ->create();
+
+        // A savepoint, so the refused insert does not poison this test's own transaction.
+        expect(fn () => DB::transaction($secondRowForTheSameObject))
+            ->toThrow(UniqueConstraintViolationException::class);
+
+        expect(City::count())->toBe(3)
+            ->and(City::query()->where('osm_id', 62422)->count())->toBe(1)
+            ->and(City::query()->whereNull('osm_id')->count())->toBe(2);
     });
 });

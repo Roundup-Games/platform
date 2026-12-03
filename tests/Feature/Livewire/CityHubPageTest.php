@@ -29,17 +29,25 @@ use function Pest\Laravel\get;
 //   Hamburg 53.5511/9.9937  -> u1x region
 //   Munich  48.1351/11.5820 -> u28 region
 
+// A hub is a registry row (D359): the test creates it with createHubCity()
+// and attaches its locations with inCity(). Saving a Location links nothing
+// (D366) — the typed city is only a label.
+//
 // Helpers carry a city-hub prefix: CityDirectoryServiceTest defines the same
 // shapes unprefixed, and two same-named globals in one Pest process fatal
 // ("cannot redeclare function") — see the createVerifiedVenue note in Pest.php.
-function cityHubLocation(string $city, float $lat, float $lng, array $overrides = []): Location
+function cityHubLocation(City $city, float $lat, float $lng, array $overrides = []): Location
 {
-    return Location::factory()->create(array_merge([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create(array_merge([
         'latitude' => $lat,
         'longitude' => $lng,
     ], $overrides));
+}
+
+/** The Berlin hub's registry row: slug 'berlin', centroid in the u33 region. */
+function cityHubBerlin(): City
+{
+    return createHubCity('Berlin', 52.5200, 13.4050);
 }
 
 function cityHubUpcomingGame(?Location $location, array $overrides = []): Game
@@ -53,7 +61,7 @@ function cityHubUpcomingGame(?Location $location, array $overrides = []): Game
 /** Berlin cluster with 3 upcoming public games — qualifies via sessions. */
 function cityHubQualifyingBerlin(): Location
 {
-    $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+    $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
     cityHubUpcomingGame($berlin);
     cityHubUpcomingGame($berlin);
     cityHubUpcomingGame($berlin);
@@ -93,8 +101,9 @@ describe('CityHubPage render', function () {
     });
 
     it('qualifies through the verified-venue threshold with no sessions', function () {
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]);
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam);
 
         get(route('city-hubs.show', ['slug' => 'potsdam']))
             ->assertOk()
@@ -112,7 +121,7 @@ describe('CityHubPage render', function () {
     });
 
     it('renders the canonical city name for an umlaut city from its ASCII slug', function () {
-        $munich = cityHubLocation('München', 48.1351, 11.5820);
+        $munich = cityHubLocation(createHubCity('München', 48.1351, 11.5820), 48.1351, 11.5820);
         cityHubUpcomingGame($munich);
         cityHubUpcomingGame($munich);
         cityHubUpcomingGame($munich);
@@ -152,23 +161,24 @@ describe('CityHubPage 404 guard', function () {
     });
 
     it('404s a city below both thresholds', function () {
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlinCity = cityHubBerlin();
+        $berlin = cityHubLocation($berlinCity, 52.5200, 13.4050);
         cityHubUpcomingGame($berlin);
         cityHubUpcomingGame($berlin); // 2 sessions < min_upcoming_sessions (3)
 
-        createVerifiedVenue(['city' => 'Berlin', 'latitude' => 52.5250, 'longitude' => 13.4100]); // 1 venue < min_verified_venues (2)
+        createVerifiedVenue(['latitude' => 52.5250, 'longitude' => 13.4100], $berlinCity); // 1 venue < min_verified_venues (2)
 
         get(route('city-hubs.show', ['slug' => 'berlin']))->assertNotFound();
     });
 
     it('serves same-name clusters as two independent hubs (D171 registry)', function () {
-        // u33 Neustadt (created first) keeps the bare slug and qualifies;
-        // the u1x Neustadt is a separate hub under its region-suffixed slug.
-        $neustadt = cityHubLocation('Neustadt', 52.5200, 13.4050); // u33
+        // Two Neustadt hubs (D171): the u33 row holds the bare slug and
+        // qualifies; the u1x row is a separate hub under its own slug.
+        $neustadt = cityHubLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33
         for ($i = 0; $i < 3; $i++) {
             cityHubUpcomingGame($neustadt);
         }
-        cityHubLocation('Neustadt', 53.5511, 9.9937); // u1x, no activity
+        cityHubLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x, no activity
 
         get(route('city-hubs.show', ['slug' => 'neustadt']))->assertOk();
         get(route('city-hubs.show', ['slug' => 'neustadt-u1x']))->assertNotFound(); // below threshold
@@ -181,9 +191,9 @@ describe('CityHubPage 404 guard', function () {
 
     it('serves both independently qualifying same-name clusters under their own URLs', function () {
         // Both Neustadts qualify alone — post-D171 both are live hubs,
-        // never merged: the bare slug serves the first-provisioned cluster.
-        $berlinArea = cityHubLocation('Neustadt', 52.5200, 13.4050); // u33, first
-        $hamburgArea = cityHubLocation('Neustadt', 53.5511, 9.9937); // u1x
+        // never merged: the bare slug serves the u33 row.
+        $berlinArea = cityHubLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33: bare slug
+        $hamburgArea = cityHubLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x
         for ($i = 0; $i < 3; $i++) {
             cityHubUpcomingGame($berlinArea);
             cityHubUpcomingGame($hamburgArea);
@@ -196,7 +206,7 @@ describe('CityHubPage 404 guard', function () {
     it('starts 404ing once activity falls out of the window and the cache TTL has passed', function () {
         config(['cityhubs.cache_ttl' => 60]);
 
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
         cityHubUpcomingGame($berlin, ['date_time' => now()->addDays(3)]);
         cityHubUpcomingGame($berlin, ['date_time' => now()->addDays(4)]);
         cityHubUpcomingGame($berlin, ['date_time' => now()->addDays(5)]);
@@ -224,7 +234,7 @@ describe('CityHubPage 404 guard', function () {
 
 describe('CityHubPage hub sections', function () {
     it('lists upcoming public games, campaigns, and events in the sessions section', function () {
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
 
         cityHubUpcomingGame($berlin, ['name' => ['en' => 'Hub Session Alpha']]);
         cityHubUpcomingGame($berlin, ['name' => ['en' => 'Hub Session Beta']]);
@@ -247,8 +257,8 @@ describe('CityHubPage hub sections', function () {
     });
 
     it('excludes private, past, and out-of-cluster items from the sections', function () {
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
-        $hamburg = cityHubLocation('Hamburg', 53.5511, 9.9937);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
+        $hamburg = cityHubLocation(createHubCity('Hamburg', 53.5511, 9.9937), 53.5511, 9.9937);
 
         cityHubUpcomingGame($berlin, ['name' => ['en' => 'Hub Keep One']]);
         cityHubUpcomingGame($berlin, ['name' => ['en' => 'Hub Keep Two']]);
@@ -267,7 +277,7 @@ describe('CityHubPage hub sections', function () {
     });
 
     it('caps the sessions section at 12 items ordered chronologically', function () {
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
 
         // Zero-padded names keep assertSee substring matches unambiguous
         // ("...01" never matches "...10").
@@ -291,8 +301,9 @@ describe('CityHubPage hub sections', function () {
     });
 
     it('renders the translated empty state linking to discovery when a venue-qualified city has no sessions', function () {
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]);
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam);
 
         get(route('city-hubs.show', ['slug' => 'potsdam']))
             ->assertOk()
@@ -304,8 +315,9 @@ describe('CityHubPage hub sections', function () {
     });
 
     it('lists verified venues as links to their public venue pages', function () {
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.3989, 'longitude' => 13.0657]);
-        createVerifiedVenue(['city' => 'Potsdam', 'latitude' => 52.4000, 'longitude' => 13.0700]);
+        $potsdam = createHubCity('Potsdam', 52.3989, 13.0657);
+        createVerifiedVenue(['latitude' => 52.3989, 'longitude' => 13.0657], $potsdam);
+        createVerifiedVenue(['latitude' => 52.4000, 'longitude' => 13.0700], $potsdam);
 
         $response = get(route('city-hubs.show', ['slug' => 'potsdam']));
         $response->assertOk();
@@ -496,7 +508,7 @@ describe('CityHubPage analytics', function () {
     it('logs cityhub.rejected with reason below_threshold', function () {
         Log::spy();
 
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
         cityHubUpcomingGame($berlin);
         cityHubUpcomingGame($berlin); // 2 sessions < 3, 0 venues < 2
 
@@ -510,8 +522,8 @@ describe('CityHubPage analytics', function () {
     it('never logs the pre-D171 ambiguous reason — same-name clusters resolve independently', function () {
         Log::spy();
 
-        cityHubLocation('Neustadt', 52.5200, 13.4050); // u33 (Berlin area)
-        cityHubLocation('Neustadt', 53.5511, 9.9937); // u1x (Hamburg area)
+        cityHubLocation(createHubCity('Neustadt', 52.5200, 13.4050), 52.5200, 13.4050); // u33 (Berlin area)
+        cityHubLocation(createHubCity('Neustadt', 53.5511, 9.9937, ['slug' => 'neustadt-u1x']), 53.5511, 9.9937); // u1x (Hamburg area)
 
         // No activity: the bare slug serves the u33 cluster and rejects
         // with below_threshold, not ambiguous — each cluster is its own hub.
@@ -525,7 +537,7 @@ describe('CityHubPage analytics', function () {
     it('logs cityhub.rejected below_threshold on every request, cached or fresh', function () {
         Log::spy();
 
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
         cityHubUpcomingGame($berlin);
         cityHubUpcomingGame($berlin); // 2 sessions < 3, 0 venues < 2
 
@@ -567,7 +579,7 @@ describe('CityHubPage curation', function () {
     });
 
     it('renders a featured city that sits below both thresholds', function () {
-        $berlin = cityHubLocation('Berlin', 52.5200, 13.4050);
+        $berlin = cityHubLocation(cityHubBerlin(), 52.5200, 13.4050);
         cityHubUpcomingGame($berlin); // 1 session < 3, 0 venues < 2
         cityHubCurate('berlin', ['city' => 'Berlin', 'featured' => true]);
 

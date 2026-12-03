@@ -14,7 +14,9 @@ use function Pest\Laravel\actingAs;
 // Location-intake data discipline (D173): country is ISO 3166-1 alpha-3
 // end to end, and city intake goes through the registry combobox — an
 // explicit hub attachment in the admin, autocomplete over known clusters
-// on the public proposal form.
+// on the public proposal form. A location joins a hub only through that
+// explicit link (D359): what is typed into `city` is a label and never
+// provisions anything.
 //
 // Storage normalization (mutators) and the 190000 data migration share
 // App\Support\Country as the single home for the standard.
@@ -64,16 +66,17 @@ describe('admin city registry combobox', function () {
         actingAs($admin);
         Filament\Facades\Filament::setCurrentPanel('admin');
 
-        $location = Location::factory()->create([
+        // A hub exists because it was created, not because a location was
+        // saved with its name: the fixture links the location explicitly.
+        $city = City::factory()->create(['slug' => 'combocity', 'city' => 'Combocity', 'country' => 'DEU']);
+        $location = Location::factory()->inCity($city)->create([
             'name' => 'Combobox Venue',
-            'city' => 'Combocity',
-            'country' => 'DEU',
             'latitude' => 52.52,
             'longitude' => 13.405,
         ]);
 
-        $city = City::query()->where('slug', 'combocity')->firstOrFail();
         expect($location->fresh()->city_id)->toBe($city->id)
+            ->and($location->fresh()->city()->first()?->is($city))->toBeTrue()
             ->and(LocationResource::registryCityOptions())->toHaveKey('Combocity');
 
         // The edit form makes the hub attachment explicit.

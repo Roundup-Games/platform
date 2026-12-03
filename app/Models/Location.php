@@ -5,7 +5,6 @@ namespace App\Models;
 use App\Enums\VenueType;
 use App\Models\Concerns\HasEntitySeo;
 use App\Models\Concerns\HasPlatformUuid;
-use App\Services\CityRegistryService;
 use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use App\Services\ProximityQuery;
@@ -41,6 +40,7 @@ use Spatie\Translatable\HasTranslations;
  * @property string|null $latitude
  * @property string|null $longitude
  * @property string|null $geohash_4
+ * @property string|null $city_id
  * @property string|null $place_id
  * @property string|null $source
  * @property array<string, mixed>|null $metadata
@@ -173,23 +173,19 @@ class Location extends Model implements TicketSubject
             }
         });
 
-        // City registry link (D171): after the saving hook above has
-        // computed geohash_4, derive the cluster (slug + 3-char region)
-        // and relink city_id through the single write authority. Mass
-        // update inside — no events, so it cannot recurse; the registry
-        // service flushes the affected hub caches itself.
-        static::saved(function (self $location): void {
-            if ($location->wasChanged(['city', 'geohash_4', 'latitude', 'longitude']) || $location->city_id === null) {
-                app(CityRegistryService::class)->syncLocation($location);
-            }
-        });
+        // Deliberately no `saved` hook (D359, D366): linking a location to
+        // its city can need a geocoder request, so it is an explicit call —
+        // CityRegistryService::linkToCity() — and never a side effect of
+        // saving. No model event reaches the geocoder or the registry.
     }
 
     /**
-     * Geocoder provenance is trimmed on write — "Berlin " and "Berlin"
-     * must land in one cluster identity, not luck. Trim only: casing and
-     * spelling stay exactly as the geocoder returned them. (Classic
-     * mutator: the city() name is reserved for the registry relation.)
+     * City text is trimmed on write so no intake surface stores padded
+     * values. Trim only: casing and spelling stay as they were entered.
+     * The text is a label, never an identity (D359) — the hub link is
+     * locations.city_id, written by CityRegistryService::linkToCity().
+     * (Classic mutator: the city() name is reserved for the registry
+     * relation.)
      */
     protected function setCityAttribute(?string $value): void
     {
@@ -208,8 +204,9 @@ class Location extends Model implements TicketSubject
     // ── Relationships ──────────────────────────────────
 
     /**
-     * The registry entity this location's cluster resolves to (D171).
-     * Nullable for rows that are not yet geocoded (no region derivable).
+     * The canonical city hub this location is linked to (D359). Written
+     * only by CityRegistryService::linkToCity() and
+     * CityMergeService::merge(); null until an intake flow links it.
      *
      * @return BelongsTo<City, $this>
      */

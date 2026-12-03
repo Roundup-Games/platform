@@ -11,29 +11,44 @@ use Illuminate\Support\Carbon;
 use Spatie\Translatable\HasTranslations;
 
 /**
- * City hub registry row (D171, evolving 62-04) — one real entity per
- * resolved location cluster (same Str::slug(city), same 3-char geohash
- * region), auto-provisioned by CityRegistryService on location save and
- * linked from locations.city_id.
+ * City hub registry row (D171, D359) — one canonical city: the
+ * OpenStreetMap administrative object a reverse lookup resolves to,
+ * identified by its OSM triple (osm_type N/W/R, osm_id, osm_class) with its
+ * Wikidata id and centroid. Linked from locations.city_id, which only
+ * CityRegistryService::linkToCity() and CityMergeService::merge() write.
+ * Typed text is merely the search query that leads to one of these objects
+ * and never defines identity; saving a Location never writes here (D366).
+ *
+ * A row created before D359 is a legacy row — a cluster of typed text plus
+ * a geohash region — and carries no identity until CityRegistryService
+ * claims it; hasCanonicalIdentity() tells the two apart.
  *
  * Curation is triage on top of identity: curation_state promotes
  * discovered -> curated on first admin touch (intro/seo/featured/hidden —
  * the City::saving hook), never demotes. featured force-qualifies a hub
  * over both thresholds and feeds the featured rail; hidden removes it
  * from every public surface (enforced inside CityDirectoryService's
- * resolution); intro is translatable hero copy. region_prefix records
- * the cluster's geohash region cell. The snapshot columns are kept
- * fresh by the scheduled cityhubs:recompute command.
+ * resolution); intro is translatable hero copy. region_prefix records the
+ * first three characters of the centroid's geohash cell (geohash_4). The
+ * snapshot columns are kept fresh by the scheduled cityhubs:recompute
+ * command.
  *
- * Rows are provisioned automatically — never hand-created. Slugs are a
- * frozen public URL contract (/cities/{slug}); same-name clusters in
- * other regions get slug-{region}.
+ * Slugs are a frozen public URL contract (/cities/{slug}). A new city
+ * takes the bare slug of its name when that is free; when another city
+ * holds it, the slug gets the OSM id as its suffix.
  *
  * @property string $id
  * @property string $slug
  * @property string $city
  * @property string|null $country
  * @property string|null $region_prefix
+ * @property string|null $osm_type
+ * @property int|null $osm_id
+ * @property string|null $osm_class
+ * @property string|null $wikidata_id
+ * @property string|null $latitude
+ * @property string|null $longitude
+ * @property string|null $geohash_4
  * @property string|null $intro
  * @property string|null $seo_title
  * @property string|null $seo_description
@@ -71,6 +86,9 @@ class City extends Model
             'upcoming_activity_count' => 'integer',
             'verified_venues_count' => 'integer',
             'recomputed_at' => 'datetime',
+            'osm_id' => 'integer',
+            'latitude' => 'decimal:7',
+            'longitude' => 'decimal:7',
         ];
     }
 
@@ -88,8 +106,9 @@ class City extends Model
     }
 
     /**
-     * Locations linked to this registry cluster (D171) — the evidence
-     * behind the hub.
+     * Locations linked to this city — the evidence behind the hub. The
+     * link (locations.city_id) is written by CityRegistryService::linkToCity()
+     * and CityMergeService::merge() only.
      *
      * @return HasMany<Location, $this>
      */
@@ -99,13 +118,35 @@ class City extends Model
     }
 
     /**
-     * Confirmed alternative spellings (D174) — created by merges, resolved
-     * by CityRegistryService before any new cluster is provisioned.
+     * Confirmed alternative spellings (D174) — created by merges, ranked
+     * first by the city suggest endpoint.
      *
      * @return HasMany<CityAlias, $this>
      */
     public function aliases(): HasMany
     {
         return $this->hasMany(CityAlias::class);
+    }
+
+    /**
+     * The geohash-5 cells that resolve to this city — the cell-to-city
+     * cache in front of the geocoder (D359).
+     *
+     * @return HasMany<CityCell, $this>
+     */
+    public function cells(): HasMany
+    {
+        return $this->hasMany(CityCell::class);
+    }
+
+    /**
+     * Whether this row is one canonical OSM object (D359) rather than a
+     * legacy cluster that has not been claimed yet. osm_id is the marker:
+     * it is also the predicate of the partial unique index on the OSM
+     * triple, so a row either has an identity or does not.
+     */
+    public function hasCanonicalIdentity(): bool
+    {
+        return $this->osm_id !== null;
     }
 }

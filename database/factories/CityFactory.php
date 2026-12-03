@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\City;
+use App\Services\Geohash;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
@@ -36,6 +37,37 @@ class CityFactory extends Factory
             'verified_venues_count' => null,
             'recomputed_at' => null,
         ];
+    }
+
+    /**
+     * A canonical city (D359): a row that carries an OSM identity and a
+     * centroid — the state CityRegistryService leaves a resolved city in.
+     * geohash_4 and region_prefix follow the centroid, as the registry
+     * derives them, so pass a centroid here rather than to create().
+     *
+     * The OSM id is random with real entropy: the partial unique index on
+     * the OSM triple must not turn two parallel workers into a race.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public function canonical(array $overrides = []): static
+    {
+        return $this->state(function () use ($overrides): array {
+            $latitude = $overrides['latitude'] ?? fake()->latitude(47.0, 54.0);
+            $longitude = $overrides['longitude'] ?? fake()->longitude(6.0, 14.0);
+            $geohash = Geohash::tilePrefix((float) $latitude, (float) $longitude, 4);
+
+            return array_merge([
+                'osm_type' => 'R',
+                'osm_id' => random_int(1, 2_000_000_000),
+                'osm_class' => 'boundary',
+                'wikidata_id' => null,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'geohash_4' => $geohash,
+                'region_prefix' => substr($geohash, 0, 3),
+            ], $overrides);
+        });
     }
 
     /**

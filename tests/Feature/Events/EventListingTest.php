@@ -2,6 +2,7 @@
 
 use App\Livewire\Events\EventDetail;
 use App\Livewire\Events\EventListing;
+use App\Models\City;
 use App\Models\Event;
 use App\Models\EventAnnouncement;
 use App\Models\EventRegistration;
@@ -189,11 +190,9 @@ describe('EventListing', function () {
 // names carry an event-listing prefix because Pest loads every Feature
 // file into one process (redeclared same-name globals fatal).
 
-function eventListingCityLocation(string $city, float $lat, float $lng): Location
+function eventListingCityLocation(City $city, float $lat, float $lng): Location
 {
-    return Location::factory()->create([
-        'city' => $city,
-        'country' => 'DEU',
+    return Location::factory()->inCity($city)->create([
         'latitude' => $lat,
         'longitude' => $lng,
     ]);
@@ -216,7 +215,7 @@ function eventListingCityEvent(?Location $location, string $name): Event
 /** Qualifying Koeln cluster: 3 upcoming public events (min_upcoming_sessions). */
 function eventListingCityQualifyingKoeln(): Location
 {
-    $koeln = eventListingCityLocation('Koeln', 50.9375, 6.9603);
+    $koeln = eventListingCityLocation(createHubCity('Koeln', 50.9375, 6.9603), 50.9375, 6.9603);
     eventListingCityEvent($koeln, 'Koeln Qualifier 01');
     eventListingCityEvent($koeln, 'Koeln Qualifier 02');
     eventListingCityEvent($koeln, 'Koeln Qualifier 03');
@@ -232,7 +231,7 @@ describe('EventListing city filter', function () {
 
     it('filters events to the city cluster via ?city=', function () {
         eventListingCityQualifyingKoeln();
-        $berlin = eventListingCityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = eventListingCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         eventListingCityEvent($berlin, 'Berlin Away Event');
 
         get(route('events.index', 'de').'?city=koeln')
@@ -272,7 +271,7 @@ describe('EventListing city filter', function () {
 
     it('leaves an unknown city slug unfiltered with the path-derived canonical', function () {
         eventListingCityQualifyingKoeln();
-        $berlin = eventListingCityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = eventListingCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         eventListingCityEvent($berlin, 'Berlin Away Event');
 
         $plainPath = route('events.index', 'de');
@@ -293,12 +292,12 @@ describe('EventListing city filter', function () {
     });
 
     it('leaves a resolvable but non-qualifying city slug inert', function () {
-        // 1 event < min_upcoming_sessions and 0 venues: no hub exists, so
-        // the slug must not narrow results (Berlin's event stays listed)
-        // and must not fold the canonical.
-        $bonn = eventListingCityLocation('Bonn', 50.7375, 7.0984);
+        // 1 event < min_upcoming_sessions and 0 venues: the Bonn registry row
+        // resolves but does not qualify, so the slug must not narrow results
+        // (Berlin's event stays listed) and must not fold the canonical.
+        $bonn = eventListingCityLocation(createHubCity('Bonn', 50.7375, 7.0984), 50.7375, 7.0984);
         eventListingCityEvent($bonn, 'Bonn Only Event');
-        $berlin = eventListingCityLocation('Berlin', 52.5200, 13.4050);
+        $berlin = eventListingCityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
         eventListingCityEvent($berlin, 'Berlin Away Event');
 
         $plainPath = route('events.index', 'de');
