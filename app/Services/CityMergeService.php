@@ -12,12 +12,12 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Admin-confirmed city merges (D174): moves every location of the source
- * hub to the target hub, re-points the source's cached cells, absorbs the
- * source's aliases, records the source's name (plus its raw variants) as
- * aliases of the target, and deletes the now-empty source row. The alias
- * rules mean the merged spelling keeps resolving to the surviving entity
- * through the city suggest endpoint — merges are learned from, not just
- * performed once.
+ * hub to the target hub, moves the source's members with it, re-points the
+ * source's cached cells, absorbs the source's aliases, records the source's
+ * name (plus its raw variants) as aliases of the target, and deletes the
+ * now-empty source row. The alias rules mean the merged spelling keeps
+ * resolving to the surviving entity through the city suggest endpoint —
+ * merges are learned from, not just performed once.
  *
  * Identity of the TARGET never changes: its slug, curation, and SEO stay
  * as they are. The merge is one transaction; caches for both slugs and
@@ -27,6 +27,7 @@ class CityMergeService
 {
     public function __construct(
         private readonly CityDirectoryService $cityDirectory,
+        private readonly HomeAreaService $homeAreas,
     ) {}
 
     public function merge(City $source, City $target): void
@@ -75,6 +76,12 @@ class CityMergeService
             CityCell::query()->where('city_id', $source->getKey())
                 ->update(['city_id' => $target->getKey()]);
 
+            // The members follow the hub — a merge never costs a member
+            // their home area. Written through HomeAreaService, the only
+            // writer, which also derives the moved members' hub columns
+            // from the target's centroid.
+            $membersMoved = $this->homeAreas->moveHub($source, $target);
+
             // The source row is now empty by definition — delete it.
             $source->delete();
 
@@ -83,6 +90,7 @@ class CityMergeService
                 'source_city' => $source->city,
                 'target_slug' => $target->slug,
                 'locations_moved' => $moved,
+                'members_moved' => $membersMoved,
                 'aliases_created' => $spellings->count(),
             ]);
 

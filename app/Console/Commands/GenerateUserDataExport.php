@@ -45,10 +45,17 @@ class GenerateUserDataExport extends Command
      * Whitelist approach: only explicitly listed fields are exported.
      * When new columns are added to the User model, they must be
      * reviewed before adding to this list — never export by default.
+     *
+     * The home-area columns are a member's geographic data (D351): the hub,
+     * the precision, the cell-centre or hub-centre coordinates, the derived
+     * tiles, the district, the source and the time — all of it, so the
+     * export carries exactly what the row holds.
      */
     protected const PROFILE_EXPORT_ATTRIBUTES = [
         'id', 'name', 'email', 'slug', 'bio', 'pronouns', 'gender',
-        'preferred_language', 'timezone', 'profile_complete', 'location_id',
+        'preferred_language', 'timezone', 'profile_complete',
+        'home_city_id', 'home_precision', 'home_latitude', 'home_longitude',
+        'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at',
         'avatar_url', 'reliability_score', 'reliability_computed_at',
         'privacy_settings', 'notification_settings',
         'gender_consent', 'analytics_consent',

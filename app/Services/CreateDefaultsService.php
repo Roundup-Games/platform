@@ -14,8 +14,12 @@ use App\Models\User;
  *   1. The user's most recently created game of the SAME type — language,
  *      location, visibility, vibe flags, experience level, typical duration
  *      and seat count travel forward so a recurring host doesn't re-enter them.
- *   2. Profile preferences — preferred_language, favorite game system, location.
+ *   2. Profile preferences — preferred_language and favorite game system.
  *   3. Type defaults (delegated to the Livewire component's applyTypeDefaults()).
+ *
+ * The venue only ever travels forward from a previous game. A member's home
+ * area is where they live, not where they host (D351): it is never the
+ * default venue, so a first game of a type starts with none pre-selected.
  *
  * Returns a {@see CreateDefaults} with all-null fields when there is no prior
  * session of the requested type; consumers supply their own per-field fallbacks.
@@ -43,7 +47,7 @@ class CreateDefaultsService
 
         return new CreateDefaults(
             language: $lastGame->language ?? $this->preferredLanguage($user),
-            locationId: $lastGame->location_id ?? $user->location_id,
+            locationId: $lastGame->location_id,
             locationInstructions: $lastGame->location_instructions,
             visibility: $lastGame->visibility !== null ? strval($lastGame->visibility->value) : null,
             experienceLevel: $lastGame->experience_level,
@@ -89,7 +93,7 @@ class CreateDefaultsService
 
         return new CreateDefaults(
             language: $source->language ?? $this->preferredLanguage($user),
-            locationId: $source->location_id ?? $user->location_id,
+            locationId: $source->location_id,
             visibility: $source->visibility !== null ? strval($source->visibility->value) : null,
             experienceLevel: $source->experience_level,
             maxPlayers: $source->max_players,

@@ -7,6 +7,7 @@ use App\Enums\GameStatus;
 use App\Enums\NotificationCategory;
 use App\Jobs\DeletePostHogUserData;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\User;
 use App\Notifications\EntityCancelled;
@@ -65,6 +66,16 @@ class UserAnonymizationService
         // unavailable in artisan/queue contexts.
         $hadAnalyticsConsent = $user->analytics_consent;
 
+        // The member's hub and home tile, read while the row still carries
+        // them: the hub page caches a member count, and step 7 forgets it the
+        // way every position change does (HomeAreaService::positionChanged()).
+        $homeHubSlug = null;
+        if (is_string($user->home_city_id)) {
+            $slug = City::query()->whereKey($user->home_city_id)->value('slug');
+            $homeHubSlug = is_string($slug) ? $slug : null;
+        }
+        $homeTile = is_string($user->home_geohash_4) ? $user->home_geohash_4 : null;
+
         DB::transaction(function () use ($user, $userId, $hadAnalyticsConsent): void {
             // 1. Audit log entry BEFORE anonymization — non-PII identifiers only.
             //    Original email/name are NOT logged to comply with Art. 17 erasure.
@@ -112,6 +123,11 @@ class UserAnonymizationService
             // controller (lookup returns null → log and skip).
             //
             // location_id (FK) must be nulled to fully strip geographic data.
+            // The home-area columns go with it on the same quiet write: an
+            // anonymized member keeps no hub, cell, district or coordinates
+            // (D351). This is a row strip, not HomeAreaService::clear() — that
+            // fires model events and queues a discovery job for a member who
+            // is being deleted, and step 7 invalidates the caches here.
             $user->forceFill([
                 'name' => 'Deleted User',
                 'email' => "deleted-{$uuid}@deleted.roundup.games",
@@ -122,6 +138,15 @@ class UserAnonymizationService
                 'avatar_url' => null,
                 'bio' => null,
                 'location_id' => null,
+                'home_city_id' => null,
+                'home_precision' => null,
+                'home_latitude' => null,
+                'home_longitude' => null,
+                'home_geohash_4' => null,
+                'home_geohash_5' => null,
+                'home_district' => null,
+                'home_source' => null,
+                'home_set_at' => null,
                 'paddle_id' => null,
                 'slug' => "deleted-{$uuid}",
                 'email_verified_at' => null,
@@ -146,9 +171,19 @@ class UserAnonymizationService
 
         // 7. Invalidate discovery caches so the anonymized user doesn't
         //    appear in search, directories, or "people near you" with
-        //    stale pre-anonymization data.
+        //    stale pre-anonymization data. The home tile's trending list and the
+        //    hub's cached member count go with it: the strip in step 4 emptied the
+        //    member's position without model events, so nothing else would.
         try {
             app(DashboardCacheService::class)->invalidateForUser($userId);
+
+            if ($homeTile !== null) {
+                app(DashboardCacheService::class)->invalidateTrendingForGeohash($homeTile);
+            }
+
+            if ($homeHubSlug !== null) {
+                app(CityDirectoryService::class)->forget($homeHubSlug);
+            }
         } catch (\Throwable $e) {
             Log::warning('User anonymization: discovery cache invalidation failed', [
                 'user_id' => $userId,

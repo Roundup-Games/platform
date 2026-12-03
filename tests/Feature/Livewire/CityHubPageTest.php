@@ -7,11 +7,15 @@ use App\Models\City;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\Location;
+use App\Models\User;
+use App\Services\CityDirectoryService;
+use App\Services\HomeAreaService;
 use App\Services\PostHogClient;
 use App\Services\PostHogConsentChecker;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Tests\Helpers\TestablePostHogClient;
 
@@ -69,7 +73,9 @@ function cityHubQualifyingBerlin(): Location
     return $berlin;
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     // Resolutions (positive AND negative) are cached; flush per test for isolation.
     Cache::flush();
 });
@@ -457,7 +463,8 @@ describe('CityHubPage analytics', function () {
         Log::shouldHaveReceived('info')
             ->with('cityhub.rendered', Mockery::on(fn (array $context) => $context['slug'] === 'berlin'
                 && $context['session_count'] === 3
-                && $context['venue_count'] === 0))
+                && $context['venue_count'] === 0
+                && $context['member_count'] === 0))
             ->once();
     });
 
@@ -478,6 +485,7 @@ describe('CityHubPage analytics', function () {
             ->and($event['properties']['slug'])->toBe('berlin')
             ->and($event['properties']['session_count'])->toBe(3)
             ->and($event['properties']['venue_count'])->toBe(0)
+            ->and($event['properties']['member_count'])->toBe(0)
             ->and($event['properties']['is_authenticated'])->toBeFalse();
     });
 
@@ -676,5 +684,134 @@ describe('CityHubPage curation', function () {
         DB::disableQueryLog();
 
         expect($cityQueries)->toBeEmpty();
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// PLAYERS BASED IN THE AREA (S03-T05) — the real member count of the
+// guarded summary, shown only when it is at least one (R067)
+// ═══════════════════════════════════════════════════════════
+
+/** The hero's member line for a count, resolved from the lang files (K004). */
+function cityHubMemberLine(int $count, ?string $locale = null): string
+{
+    return trans_choice('location.content_players_based_in_this_area', $count, [], $locale);
+}
+
+/**
+ * The registry row behind the Berlin hub, for tests that put members on
+ * the hub the page serves. Read by slug: a Location's `city` attribute is
+ * its typed city name, not the City relation.
+ */
+function cityHubBerlinRow(): City
+{
+    return City::query()->where('slug', 'berlin')->firstOrFail();
+}
+
+describe('CityHubPage players based in the area', function () {
+    it('shows the number of players based in the area', function () {
+        cityHubQualifyingBerlin();
+        User::factory()->count(2)->withHomeArea(cityHubBerlinRow())->create();
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertSee(cityHubMemberLine(2))
+            ->assertDontSee(cityHubMemberLine(1));
+    });
+
+    it('uses the singular for one player', function () {
+        cityHubQualifyingBerlin();
+        User::factory()->withHomeArea(cityHubBerlinRow())->create();
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertSee(cityHubMemberLine(1))
+            ->assertDontSee(cityHubMemberLine(2));
+    });
+
+    it('says nothing about players when no member is based in the area', function () {
+        cityHubQualifyingBerlin();
+
+        $response = get(route('city-hubs.show', ['slug' => 'berlin']))->assertOk();
+
+        // No wording of the line, for any small count: neither "0 players"
+        // nor a floored "1 player".
+        foreach ([0, 1, 2, 3, 5, 10] as $count) {
+            $response->assertDontSee(cityHubMemberLine($count));
+        }
+    });
+
+    it('does not count an anonymized account', function () {
+        cityHubQualifyingBerlin();
+
+        // Only an anonymized account on the hub: nobody is based there.
+        $anonymized = User::factory()->withHomeArea(cityHubBerlinRow())->create();
+        $anonymized->forceFill(['anonymized_at' => now()])->saveQuietly();
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertDontSee(cityHubMemberLine(0))
+            ->assertDontSee(cityHubMemberLine(1));
+
+        // One real member next to it: one, not two. The fixture writes the
+        // home columns directly, so nothing forgot the hub's resolution —
+        // HomeAreaService would have.
+        User::factory()->withHomeArea(cityHubBerlinRow())->create();
+        app(CityDirectoryService::class)->forget('berlin');
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertSee(cityHubMemberLine(1))
+            ->assertDontSee(cityHubMemberLine(2));
+    });
+
+    it('renders the German copy under the de locale', function () {
+        cityHubQualifyingBerlin();
+        User::factory()->count(2)->withHomeArea(cityHubBerlinRow())->create();
+
+        get(route('city-hubs.show', ['locale' => 'de', 'slug' => 'berlin']))
+            ->assertOk()
+            ->assertSee(cityHubMemberLine(2, 'de'))
+            ->assertDontSee(cityHubMemberLine(2, 'en'));
+    });
+
+    it('shows a member on the next request after they set the hub as their area', function () {
+        cityHubQualifyingBerlin();
+        Queue::fake();
+
+        // Served once: the hub's resolution, with no members, is cached.
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertDontSee(cityHubMemberLine(1));
+
+        // The write forgets the hub's cached resolution (HomeAreaService),
+        // so the next request resolves the hub again and counts the member.
+        app(HomeAreaService::class)->setHub(User::factory()->create(), cityHubBerlinRow(), 'declared');
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))
+            ->assertOk()
+            ->assertSee(cityHubMemberLine(1));
+    });
+
+    it('carries the member count on the render log and the page-view event', function () {
+        Log::spy();
+        $client = new TestablePostHogClient;
+        $this->app->instance(PostHogClient::class, $client);
+        $this->mock(PostHogConsentChecker::class)
+            ->shouldReceive('hasAnalyticsConsent')
+            ->andReturn(true);
+
+        cityHubQualifyingBerlin();
+        User::factory()->count(2)->withHomeArea(cityHubBerlinRow())->create();
+
+        get(route('city-hubs.show', ['slug' => 'berlin']))->assertOk();
+
+        Log::shouldHaveReceived('info')
+            ->with('cityhub.rendered', Mockery::on(fn (array $context) => $context['slug'] === 'berlin'
+                && $context['member_count'] === 2))
+            ->once();
+
+        $event = collect($client->capturedCalls)->first(fn (array $call) => $call['event'] === 'cityhub.viewed');
+        expect($event['properties']['member_count'])->toBe(2);
     });
 });

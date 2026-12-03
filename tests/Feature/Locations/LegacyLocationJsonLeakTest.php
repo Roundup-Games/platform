@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\VenueType;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -174,7 +175,7 @@ describe('game detail address line (the HIGH-2 source)', function () {
     });
 
     it('shows "In your area" to a nearby stranger who shares the geohash tile', function () {
-        // D101: a stranger whose location shares a geohash-4 tile with the
+        // D101: a stranger whose home area shares a geohash-4 tile with the
         // game genuinely is in the area, so the Area label is correct.
         $nearbyLocation = Location::factory()->create([
             'latitude' => '52.5200000',
@@ -186,12 +187,14 @@ describe('game detail address line (the HIGH-2 source)', function () {
         $nearbyLocation->refresh(); // pick up trigger-computed geohash_4
         $game = legacyGame($this->gameSystem, $this->owner, $nearbyLocation->id);
 
-        $viewerLocation = Location::factory()->create([
-            'latitude' => '52.5210000',
-            'longitude' => '13.4060000',
-        ]);
-        $viewerLocation->refresh();
-        $nearbyStranger = User::factory()->create(['location_id' => $viewerLocation->id]);
+        // The stranger's home area (D351): a hub whose centroid is where the
+        // old fixture put their linked location
+        $nearbyStranger = User::factory()
+            ->withHomeArea(City::factory()->canonical([
+                'latitude' => '52.5210000',
+                'longitude' => '13.4060000',
+            ])->create())
+            ->create();
 
         $html = renderGameHeader($game, actingAs: $nearbyStranger);
 

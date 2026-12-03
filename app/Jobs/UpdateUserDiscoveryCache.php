@@ -95,10 +95,11 @@ class UpdateUserDiscoveryCache implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        // Resolve user's location via linkedLocation relationship
-        $location = $user->linkedLocation;
+        // The member's home area is their position (D351): without one there
+        // is nothing to discover from.
+        $home = $user->homeCoordinates();
 
-        if ($location === null || $location->latitude === null || $location->longitude === null) {
+        if ($home === null) {
             Log::info('discovery.job.skipped_no_location', [
                 'user_id' => $this->userId,
                 'trigger_type' => $this->triggerType,
@@ -107,8 +108,8 @@ class UpdateUserDiscoveryCache implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $lat = (float) $location->latitude;
-        $lng = (float) $location->longitude;
+        $lat = $home['lat'];
+        $lng = $home['lng'];
         $geohash4 = Geohash::tilePrefix($lat, $lng, 4);
 
         // Delegate cache population to the service

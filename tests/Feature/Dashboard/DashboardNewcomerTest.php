@@ -3,6 +3,7 @@
 use App\Enums\GameStatus;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Dashboard;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -54,17 +55,16 @@ describe('Newcomer dashboard rendering', function () {
 
 describe('Welcome card personalization', function () {
     test('welcome card shows user first name and city', function () {
-        $location = Location::create([
-            'name' => 'Welcome City',
+        // The member's home area (D351): the Hamburg hub
+        $hub = City::factory()->canonical([
             'city' => 'Hamburg',
             'latitude' => 53.55,
             'longitude' => 10.0,
-        ]);
+        ])->create();
 
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'name' => 'Anna Schmidt',
             'created_at' => now()->subDays(3),
-            'location_id' => $location->id,
         ]);
         $this->actingAs($user);
 
@@ -98,10 +98,12 @@ describe('Welcome card personalization', function () {
             'longitude' => 13.405,
         ]);
 
+        // The member's home area (D351): a hub whose centroid is where the game is
+        $hub = City::factory()->canonical(['latitude' => 52.52, 'longitude' => 13.405])->create();
+
         $system = GameSystem::create(['name' => 'Welcome System', 'slug' => 'welcome-sys-'.Str::random(8)]);
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'created_at' => now()->subDays(2),
-            'location_id' => $location->id,
         ]);
         $user->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
 
@@ -164,10 +166,12 @@ describe('Preference matches with relevance badges', function () {
             'longitude' => 9.5,
         ]);
 
+        // The member's home area (D351): a hub whose centroid is where the game is
+        $hub = City::factory()->canonical(['latitude' => 50.5, 'longitude' => 9.5])->create();
+
         $system = GameSystem::create(['name' => 'Badge System', 'slug' => 'badge-sys-'.Str::random(8)]);
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'created_at' => now()->subDays(2),
-            'location_id' => $location->id,
         ]);
         $user->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
 
@@ -214,12 +218,14 @@ describe('Preference matches with relevance badges', function () {
             'longitude' => 8.5,
         ]);
 
+        // The member's home area (D351): a hub whose centroid is where the games are
+        $hub = City::factory()->canonical(['latitude' => 51.5, 'longitude' => 8.5])->create();
+
         $preferredSystem = GameSystem::create(['name' => 'Taste System', 'slug' => 'taste-sys-'.Str::random(8)]);
         $otherSystem = GameSystem::create(['name' => 'Other Taste System', 'slug' => 'other-taste-sys-'.Str::random(8)]);
 
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'created_at' => now()->subDays(2),
-            'location_id' => $location->id,
         ]);
         $user->gameSystemPreferences()->attach($preferredSystem->id, ['preference_type' => 'favorite']);
 
@@ -386,24 +392,22 @@ describe('Nearby people rendering', function () {
     });
 
     test('nearby people shows compatible users with shared systems', function () {
-        $location = Location::create([
-            'name' => 'People City',
+        // Both members' home area (D351): the People City hub
+        $hub = City::factory()->canonical([
             'city' => 'People City',
             'latitude' => 52.0,
             'longitude' => 13.0,
-        ]);
+        ])->create();
 
         $system = GameSystem::create(['name' => 'People System', 'slug' => 'people-sys-'.Str::random(8)]);
 
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'created_at' => now()->subDays(3),
-            'location_id' => $location->id,
         ]);
         $user->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
 
-        $nearbyUser = User::factory()->create([
+        $nearbyUser = User::factory()->withHomeArea($hub)->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
         $nearbyUser->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
 
@@ -423,17 +427,12 @@ describe('Nearby people rendering', function () {
     });
 
     test('nearby people excludes self from results', function () {
-        $location = Location::create([
-            'name' => 'Self Test City',
-            'city' => 'Self Test City',
-            'latitude' => 48.0,
-            'longitude' => 11.0,
-        ]);
+        // The member's home area (D351): a hub at the old fixture's point
+        $hub = City::factory()->canonical(['latitude' => 48.0, 'longitude' => 11.0])->create();
 
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($hub)->create([
             'created_at' => now()->subDays(2),
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
 
         $this->actingAs($user);

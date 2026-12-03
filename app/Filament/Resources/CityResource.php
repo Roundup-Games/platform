@@ -159,6 +159,13 @@ class CityResource extends Resource
                     ->label('Verified Venues')
                     ->sortable()
                     ->toggleable(),
+                // The member count the scheduled recompute snapshots (S03-T05):
+                // the number of members based in the city, as it is — and no
+                // number at all until the recompute has written the row.
+                TextColumn::make('members_count')
+                    ->label('Members')
+                    ->sortable()
+                    ->toggleable(),
                 IconColumn::make('featured')
                     ->boolean()
                     ->sortable(),

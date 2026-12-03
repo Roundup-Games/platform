@@ -255,26 +255,30 @@ class Geohash
     }
 
     /**
-     * Apply the geohash tile bounding-box constraint to a query that joins
-     * `locations` and filters on locations.latitude / locations.longitude.
+     * Apply the geohash tile bounding-box constraint — the tile alone — to a
+     * query that joins `locations` and filters on locations.latitude /
+     * locations.longitude.
      *
-     * The single definition of the bbox clause behind every nearby-* query
-     * (scopeNearbyOpen, the dashboard computers, proximity retrieval) so the
-     * tile math exists exactly once. Never inline the four where clauses —
-     * a second copy drifts silently from the tile geometry.
+     * The nearby-* queries (scopeNearbyOpen, the dashboard computers) widen
+     * this to the tile's neighbourhood through {@see applyNeighbourhood()}
+     * (D361); both share one clause so the tile math exists exactly once.
+     * Never inline the four where clauses — a second copy drifts silently
+     * from the tile geometry.
      *
      * $latColumn and $lngColumn name the columns that hold the coordinates.
      * They default to the joined venue's; a query that filters on another
      * table's coordinates (a member's home position, for instance) passes
      * those column names and still gets its tile clause from here.
      *
-     * ProximityQuery is the one deliberate exception: its bbox derives from
-     * a center+radius (not a tile prefix) and runs on a Query\Builder.
+     * The radius counterpart is ProximityQuery::applyBoundingBox(): a box
+     * derived from a center and a radius rather than from a tile.
      *
      * @template TModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  Builder<TModel>  $query
      * @return Builder<TModel>
+     *
+     * @throws InvalidArgumentException When the cell is empty or holds a character outside the base-32 alphabet
      */
     public static function applyBounds(
         Builder $query,
@@ -282,6 +286,8 @@ class Geohash
         string $latColumn = 'locations.latitude',
         string $lngColumn = 'locations.longitude',
     ): Builder {
+        self::assertValidCell($geohash4);
+
         return self::applyBox($query, self::prefixBounds($geohash4), $latColumn, $lngColumn);
     }
 

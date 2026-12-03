@@ -7,6 +7,7 @@ use App\Jobs\UpdateUserDiscoveryCache;
 use App\Livewire\Onboarding\CompleteProfile;
 use App\Livewire\People\PeoplePage;
 use App\Livewire\Profile\Show;
+use App\Models\City;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\NearbyDiscoveryView;
@@ -22,6 +23,17 @@ use Tests\TestCase;
 class DiscoveryCacheTriggersTest extends TestCase
 {
     use DatabaseTransactions;
+
+    /**
+     * A complete member whose home area (D351) is a hub whose centroid is
+     * where the old fixtures put the linked location.
+     */
+    private function memberAt(float $latitude, float $longitude): User
+    {
+        $hub = City::factory()->canonical(['latitude' => $latitude, 'longitude' => $longitude])->create();
+
+        return User::factory()->withHomeArea($hub)->create(['profile_complete' => true]);
+    }
 
     // ── Relationship Triggers ───────────────────────────
 
@@ -286,11 +298,7 @@ class DiscoveryCacheTriggersTest extends TestCase
     #[Test]
     public function subsequent_nearby_views_update_timestamp(): void
     {
-        $location = Location::factory()->create(['latitude' => 52.5, 'longitude' => 13.3]);
-        $user = User::factory()->create([
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
+        $user = $this->memberAt(52.5, 13.3);
 
         // First view
         $component = Livewire::actingAs($user)
@@ -363,11 +371,7 @@ class DiscoveryCacheTriggersTest extends TestCase
     #[Test]
     public function viewing_nearby_tab_upserts_discovery_view_timestamp(): void
     {
-        $location = Location::factory()->create(['latitude' => 52.5, 'longitude' => 13.3]);
-        $user = User::factory()->create([
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
+        $user = $this->memberAt(52.5, 13.3);
 
         $this->assertDatabaseMissing('nearby_discovery_views', [
             'user_id' => $user->id,
@@ -395,11 +399,7 @@ class DiscoveryCacheTriggersTest extends TestCase
     {
         Queue::fake();
 
-        $location = Location::factory()->create(['latitude' => 52.5, 'longitude' => 13.3]);
-        $user = User::factory()->create([
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
+        $user = $this->memberAt(52.5, 13.3);
 
         $component = Livewire::actingAs($user)
             ->test(PeoplePage::class);

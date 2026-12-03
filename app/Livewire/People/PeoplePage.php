@@ -85,11 +85,7 @@ class PeoplePage extends Component
             return;
         }
 
-        $location = $this->authUser->linkedLocation;
-        $lat = $location !== null && $location->latitude !== null && $location->longitude !== null
-            ? (float) $location->latitude : $this->guestLat;
-        $lng = $location !== null && $location->latitude !== null && $location->longitude !== null
-            ? (float) $location->longitude : $this->guestLng;
+        [$lat, $lng] = $this->nearbyOrigin();
 
         if ($lat === null || $lng === null) {
             return;
@@ -101,6 +97,20 @@ class PeoplePage extends Component
             UpdateUserDiscoveryCache::dispatch($this->authUser->id, 'page_visit_warmup');
             $this->nearbyWarming = true;
         }
+    }
+
+    /**
+     * Where the viewer stands for the nearby tab: their home area (D351)
+     * when they have one, else the browser's guest location. Either can be
+     * absent, and then there is nothing to discover from.
+     *
+     * @return array{0: float|null, 1: float|null} [lat, lng]
+     */
+    private function nearbyOrigin(): array
+    {
+        $home = $this->authUser->homeCoordinates();
+
+        return $home !== null ? [$home['lat'], $home['lng']] : [$this->guestLat, $this->guestLng];
     }
 
     /**
@@ -155,7 +165,7 @@ class PeoplePage extends Component
      * Returns {results, status, noLocation} where status is:
      *   'ok'         — cached results available
      *   'pending'    — warm-up job running, no results yet
-     *   'no_location' — user has no location set
+     *   'no_location' — the member has no home area and no guest location
      *
      * The blade template shows a "still looking" state when pending,
      * and wire:poll.5s triggers hydration when the cache fills.
@@ -165,15 +175,8 @@ class PeoplePage extends Component
     #[Computed]
     public function nearbyUsers(): array
     {
-        // Resolve viewer location: prefer linked location, fall back to guest location
-        $location = $this->authUser->linkedLocation;
-        if ($location !== null && $location->latitude !== null && $location->longitude !== null) {
-            $lat = (float) $location->latitude;
-            $lng = (float) $location->longitude;
-        } else {
-            $lat = $this->guestLat;
-            $lng = $this->guestLng;
-        }
+        // The member's home area, else the guest location (see nearbyOrigin()).
+        [$lat, $lng] = $this->nearbyOrigin();
 
         $service = app(PeopleDiscoveryService::class);
         $response = $service->discover($this->authUser, $lat, $lng, $this->nearbyDisplayCount, 1);

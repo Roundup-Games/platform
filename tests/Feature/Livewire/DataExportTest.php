@@ -3,8 +3,10 @@
 use App\Http\Controllers\ExportDownloadController;
 use App\Livewire\Settings\Show;
 use App\Livewire\Support\ContactSupport;
+use App\Models\City;
 use App\Models\LinkedAccount;
 use App\Models\User;
+use App\Services\HomeAreaService;
 use Escalated\Laravel\Enums\TicketChannel;
 use Escalated\Laravel\Enums\TicketPriority;
 use Escalated\Laravel\Enums\TicketStatus;
@@ -198,9 +200,44 @@ describe('Export Command', function () {
         expect($profile)->not->toHaveKey('password')
             ->and($profile)->not->toHaveKey('remember_token')
             ->and($profile)->not->toHaveKey('paddle_id')
+            // The legacy venue reference is not a member's data; their home area is.
+            ->and($profile)->not->toHaveKey('location_id')
             ->and($profile['id'])->toBe($this->user->id)
             ->and($profile['name'])->toBe($this->user->name)
             ->and($profile['email'])->toBe($this->user->email);
+    });
+
+    it('carries the member home area in the profile export', function () {
+        Storage::fake('local');
+
+        $berlin = City::factory()->canonical(['city' => 'Berlin', 'latitude' => 52.52, 'longitude' => 13.405])->create();
+        $member = User::factory()->withHomeArea($berlin, 'u33dc')->create([
+            'home_district' => 'Kreuzberg',
+            'home_source' => HomeAreaService::SOURCE_DECLARED,
+        ]);
+
+        Artisan::call('export:user-data', ['user' => $member->id]);
+        $output = trim(Artisan::output());
+        $lines = explode("\n", $output);
+        $storedPath = end($lines);
+
+        $profile = extractJsonFromZip($storedPath, 'profile.json');
+
+        $stored = $member->fresh();
+
+        // Every home column, exactly as the row holds it (D351): the hub, the
+        // precision, the cell-centre coordinates at seven decimals, the
+        // derived tiles, the district, the source and the time.
+        expect($profile['home_city_id'])->toBe($berlin->id)
+            ->and($profile['home_precision'])->toBe('neighborhood')
+            ->and($profile['home_latitude'])->toBe($stored->home_latitude)
+            ->and($profile['home_longitude'])->toBe($stored->home_longitude)
+            ->and($profile['home_geohash_4'])->toBe('u33d')
+            ->and($profile['home_geohash_5'])->toBe('u33dc')
+            ->and($profile['home_district'])->toBe('Kreuzberg')
+            ->and($profile['home_source'])->toBe(HomeAreaService::SOURCE_DECLARED)
+            ->and($profile['home_set_at'])->toBeString()
+            ->and($profile)->not->toHaveKey('location_id');
     });
 
     it('fails for a non-existent user UUID', function () {

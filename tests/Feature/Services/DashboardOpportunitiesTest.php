@@ -9,6 +9,7 @@ use App\Enums\RelationshipType;
 use App\Enums\Visibility;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -35,6 +36,8 @@ class DashboardOpportunitiesTest extends TestCase
 
     private Location $location;
 
+    private City $hub;
+
     private string $geohash4;
 
     protected function setUp(): void
@@ -52,27 +55,27 @@ class DashboardOpportunitiesTest extends TestCase
         $this->gameSystem = GameSystem::factory()->create(['name' => ['en' => 'D&D 5e']]);
         $this->otherGameSystem = GameSystem::factory()->create(['name' => ['en' => 'Warhammer 40k']]);
 
-        // Create a location in Berlin
+        // A Berlin venue for the games, and a Berlin hub whose centroid is
+        // that same point for the members
         $this->location = Location::factory()->create([
             'latitude' => 52.52,
             'longitude' => 13.405,
         ]);
+        $this->hub = City::factory()->canonical(['city' => 'Berlin', 'latitude' => 52.52, 'longitude' => 13.405])->create();
 
         $this->geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
     }
 
     private function createUserWithPreferences(array $overrides = []): User
     {
-        $user = User::factory()->create($overrides);
+        // The member's home area is the Berlin hub (D351): their stored home
+        // coordinates are its centroid, where the venue is.
+        $user = User::factory()->withHomeArea($this->hub)->create($overrides);
 
         // Attach preferred game system
         $user->gameSystemPreferences()->attach($this->gameSystem->id, [
             'preference_type' => 'favorite',
         ]);
-
-        // Give user a location
-        $user->location_id = $this->location->id;
-        $user->save();
 
         return $user;
     }

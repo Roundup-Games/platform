@@ -6,6 +6,7 @@ use App\Dto\CreateDefaults;
 use App\Enums\GameStatus;
 use App\Enums\GameType;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
@@ -20,7 +21,8 @@ uses(DatabaseTransactions::class);
 // during mount and layer their own per-field fallbacks on top, so this suite
 // pins the resolution contracts themselves: history scoping (same type,
 // owned, newest), field carry-forward with scalar coercion, and the
-// profile-preference fallbacks (location, type-filtered favorites).
+// type-filtered favorite fallback. The venue is never a profile fallback: a
+// member's home area is where they live, not where they host (D351).
 //
 // The service is read-only resolution — no writes, no authorization (the
 // forms gate both) — so every contract here is a returned-DTO assertion.
@@ -173,14 +175,19 @@ describe('forGameType - carry-forward', function () {
         'flags present' => [['atmospheric', 'rules-light'], ['atmospheric', 'rules-light']],
     ]);
 
-    it('falls back to the profile location when the last session had none', function () {
-        $host = User::factory()->create(['location_id' => Location::factory()]);
+    it('never offers the member home as the venue when the last session had none', function () {
+        // Dossier finding D11: a host's home row used to be pre-selected as the
+        // venue for a first game. Neither the home area nor the legacy location
+        // row the old onboarding still writes is ever the default venue — only
+        // a previous game's venue travels forward.
+        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())
+            ->create(['location_id' => Location::factory()]);
 
         createDefaultsGame($host, ['game_type' => GameType::Ttrpg->value]);
 
         $defaults = app(CreateDefaultsService::class)->forGameType($host, GameType::Ttrpg);
 
-        expect($defaults->locationId)->toBe($host->location_id);
+        expect($defaults->locationId)->toBeNull();
     });
 });
 
@@ -213,6 +220,18 @@ describe('forCampaign', function () {
         $defaults = app(CreateDefaultsService::class)->forCampaign(User::factory()->create());
 
         expect($defaults)->toEqual(new CreateDefaults);
+    });
+
+    it('never offers the member home as the venue', function () {
+        // The campaign path carried the same home fallback as forGameType().
+        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())
+            ->create(['location_id' => Location::factory()]);
+
+        createDefaultsGame($host, ['game_type' => GameType::Ttrpg->value]);
+
+        $defaults = app(CreateDefaultsService::class)->forCampaign($host);
+
+        expect($defaults->locationId)->toBeNull();
     });
 
     it('prefers an older campaign session over a newer standalone game', function () {

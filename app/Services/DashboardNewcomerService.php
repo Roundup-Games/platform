@@ -7,7 +7,6 @@ use App\Enums\ParticipantStatus;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
-use App\Models\Location;
 use App\Models\User;
 use App\Services\Concerns\DashboardFormatting;
 use Illuminate\Database\Eloquent\Builder;
@@ -41,9 +40,13 @@ class DashboardNewcomerService
     {
         $firstName = explode(' ', $user->name ?? '')[0];
         $firstName = $firstName !== '' ? $firstName : 'Adventurer';
-        $location = $user->linkedLocation;
-        $city = $location?->city;
-        $hasLocation = $location !== null && $location->latitude !== null && $location->longitude !== null;
+
+        // The member's home area is their position (D351): the hub is the
+        // city, and the tile — derived from the stored home coordinates —
+        // means they have one.
+        $city = $user->homeArea()?->cityName();
+        $geohash4 = $user->geohash4();
+        $hasLocation = $geohash4 !== null;
 
         // Top 3 preferred game system names
         /** @var list<string> $preferredSystems */
@@ -55,10 +58,10 @@ class DashboardNewcomerService
 
         // Count nearby games matching preferred systems
         $matchingGamesCount = 0;
-        if ($hasLocation) {
+        if ($geohash4 !== null) {
             $preferredSystemIds = $user->gameSystemPreferences()->pluck('game_systems.id')
                 ->filter(fn ($id) => is_string($id))->values()->all();
-            $matchingGamesCount = $this->countMatchingNearbyGames($user, $preferredSystemIds, $location);
+            $matchingGamesCount = $this->countMatchingNearbyGames($user, $preferredSystemIds, $geohash4);
         }
 
         // Compute welcome message key based on available data
@@ -109,17 +112,23 @@ class DashboardNewcomerService
         $excludeGameIds = $this->getExcludedGameIds($user);
 
         /** @var Collection<int, Game> $games */
-        $games = Game::nearbyOpen($geohash4)
-            ->whereNotIn('games.id', $excludeGameIds)
-            ->visibleTo($user)
-            ->with(['gameSystems', 'owner', 'linkedLocation'])
+        $games = ProximityQuery::orderByDistance(
+            Game::nearbyOpen($geohash4)
+                ->whereNotIn('games.id', $excludeGameIds)
+                ->visibleTo($user)
+                ->with(['gameSystems', 'owner', 'linkedLocation']),
+            'locations.latitude',
+            'locations.longitude',
+            $user->homeCoordinates(),
+            'games.id',
+        )
             ->limit(30)
             ->get();
 
         // Score each game
-        $userLocation = $user->linkedLocation;
-        $userLat = $userLocation?->latitude !== null ? (float) $userLocation->latitude : null;
-        $userLng = $userLocation?->longitude !== null ? (float) $userLocation->longitude : null;
+        $home = $user->homeCoordinates();
+        $userLat = $home['lat'] ?? null;
+        $userLng = $home['lng'] ?? null;
 
         $scoredGames = $games->map(function ($game) use ($preferredSystemSet, $userLat, $userLng) {
             $rawParticipantCount = $game->getAttributes()['participant_count'] ?? null;
@@ -320,8 +329,9 @@ class DashboardNewcomerService
     /**
      * Compute nearby compatible people for a newcomer.
      *
-     * Queries users in the same geohash tile with complete public profiles,
-     * excluding self. Sorted by taste compatibility (shared game systems).
+     * Queries users in the same geohash tile and its eight neighbours with
+     * complete public profiles, excluding self. Sorted by taste compatibility
+     * (shared game systems).
      *
      * @return array<string, mixed>
      */
@@ -331,20 +341,35 @@ class DashboardNewcomerService
         $viewerSystemIds = to_string_id_array($user->gameSystemPreferences()->pluck('game_systems.id'));
         /** @var array<string> $viewerSystemIds */
 
-        // Query nearby users with public profiles — bbox via the shared tile
-        // math (Geohash::applyBounds), never inlined here.
-        $nearbyUsers = Geohash::applyBounds(
-            User::query()->join('locations', 'users.location_id', '=', 'locations.id'),
-            $geohash4,
+        // Query nearby members with public profiles. The box comes from
+        // the shared tile math (Geohash::applyNeighbourhood — the tile and
+        // its eight neighbours, D361) over the home columns, never inlined
+        // here. home_city_id is required: a member whose hub was deleted
+        // keeps residual columns but has no home area.
+        //
+        // The limit keeps the nearest fifty, not an arbitrary cut of nine
+        // tiles (ProximityQuery::orderByDistance) — the same nearest-first
+        // rule the nearby-games lists follow.
+        $nearbyUsers = ProximityQuery::orderByDistance(
+            Geohash::applyNeighbourhood(
+                User::query()->whereNotNull('home_city_id'),
+                $geohash4,
+                'users.home_latitude',
+                'users.home_longitude',
+            )
+                ->where('users.id', '!=', $user->id)
+                ->where('users.profile_complete', true)
+                ->whereNull('users.anonymized_at')
+                ->where(function ($q) {
+                    $q->where('users.is_disabled', false)
+                        ->orWhereNull('users.is_disabled');
+                })
+                ->select('users.*'),
+            'users.home_latitude',
+            'users.home_longitude',
+            $user->homeCoordinates(),
+            'users.id',
         )
-            ->where('users.id', '!=', $user->id)
-            ->where('users.profile_complete', true)
-            ->whereNull('users.anonymized_at')
-            ->where(function ($q) {
-                $q->where('users.is_disabled', false)
-                    ->orWhereNull('users.is_disabled');
-            })
-            ->select('users.*', 'locations.latitude', 'locations.longitude')
             ->limit(50)
             ->get();
 
@@ -432,17 +457,11 @@ class DashboardNewcomerService
      *
      * @param  array<int, string>  $preferredSystemIds
      */
-    private function countMatchingNearbyGames(User $user, array $preferredSystemIds, ?Location $location): int
+    private function countMatchingNearbyGames(User $user, array $preferredSystemIds, string $geohash4): int
     {
-        if ($preferredSystemIds === [] || $location === null || $location->latitude === null || $location->longitude === null) {
+        if ($preferredSystemIds === []) {
             return 0;
         }
-
-        $geohash4 = Geohash::tilePrefix(
-            (float) $location->latitude,
-            (float) $location->longitude,
-            4,
-        );
 
         $excludeGameIds = $this->getExcludedGameIds($user);
 

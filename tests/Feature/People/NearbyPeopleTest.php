@@ -3,8 +3,9 @@
 namespace Tests\Feature\People;
 
 use App\Livewire\People\PeoplePage;
-use App\Models\Location;
+use App\Models\City;
 use App\Models\User;
+use App\Services\Geohash;
 use App\Services\PeopleDiscoveryService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -42,13 +43,29 @@ class NearbyPeopleTest extends TestCase
         return $this->createUserWithLocation($lat, $lng, $overrides);
     }
 
+    /**
+     * Replace the test's viewer with one whose home area (D351) is a hub
+     * whose centroid is where the old fixture put the viewer's linked
+     * location. Nothing in these tests refers to the unpositioned viewer
+     * setUp creates.
+     */
+    private function createViewerAt(float $lat, float $lng): User
+    {
+        $hub = City::factory()->canonical(['latitude' => $lat, 'longitude' => $lng])->create();
+
+        return User::factory()->withHomeArea($hub)->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+    }
+
     // ── Nearby tab rendering ────────────────────────
 
     // smoke: nearby tab shows no-location state then falls back to guest location
     #[Group('smoke')]
     public function test_nearby_tab_shows_no_location_state_then_falls_back_to_guest_location(): void
     {
-        // User with no location_id and no guest location → noLocation = true
+        // User with no home area and no guest location → noLocation = true
         $component = Livewire::actingAs($this->user)
             ->test(PeoplePage::class)
             ->set('activeTab', 'nearby')
@@ -79,11 +96,7 @@ class NearbyPeopleTest extends TestCase
     #[Group('smoke')]
     public function test_nearby_tab_shows_results_when_user_has_linked_location(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
 
         // Create a nearby candidate
         $nearby = $this->createUserWithLinkedLocation(self::LAT + 0.001, self::LNG, ['name' => 'Nearby Player']);
@@ -105,11 +118,7 @@ class NearbyPeopleTest extends TestCase
 
     public function test_nearby_tab_uses_linked_location_over_guest_location(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
 
         // Create candidate near the linked location
         $nearbyLinked = $this->createUserWithLinkedLocation(self::LAT + 0.001, self::LNG, ['name' => 'Near Linked']);
@@ -137,11 +146,7 @@ class NearbyPeopleTest extends TestCase
     // dropped a legit Null-Island-adjacent location to the no-location state.
     public function test_linked_location_at_exactly_zero_coordinates_counts_as_valid(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => 0.0,
-            'longitude' => 0.0,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(0.0, 0.0);
 
         // A candidate ~111 m north of the equator at the prime meridian
         $nearby = $this->createUserWithLinkedLocation(0.001, 0.0, ['name' => 'Null Island Neighbor']);
@@ -161,11 +166,7 @@ class NearbyPeopleTest extends TestCase
 
     public function test_follow_from_nearby_creates_follow_relationship(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
 
         $nearby = $this->createUserWithLinkedLocation(self::LAT + 0.001, self::LNG, ['name' => 'Follow Target']);
 
@@ -182,11 +183,7 @@ class NearbyPeopleTest extends TestCase
 
     public function test_follow_from_nearby_removes_user_from_results(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
 
         $nearby = $this->createUserWithLinkedLocation(self::LAT + 0.001, self::LNG, ['name' => 'Will Disappear']);
 
@@ -210,11 +207,7 @@ class NearbyPeopleTest extends TestCase
 
     public function test_nearby_count_reflects_total_candidates(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-        $this->user->update(['location_id' => $location->id]);
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
 
         // Create 3 nearby candidates
         for ($i = 1; $i <= 3; $i++) {
@@ -226,5 +219,72 @@ class NearbyPeopleTest extends TestCase
         $component->set('activeTab', 'nearby');
 
         $component->assertSet('nearbyCount', 3);
+    }
+
+    // ── Tiers ──────────────────────────────────────────
+
+    // D361: the eight tiles around the viewer's rank second; the rest of the
+    // parent cell, the older widening, ranks third.
+    public function test_a_member_in_an_adjacent_tile_ranks_in_tier_2_ahead_of_tier_3(): void
+    {
+        $this->user = $this->createViewerAt(self::LAT, self::LNG);
+        $tile = Geohash::tilePrefix(self::LAT, self::LNG, 4);
+
+        $this->assertSame('u33d', $tile, 'Fixture: the viewer lives in the tile that holds Berlin\'s centre');
+        $this->assertContains('u337', Geohash::neighbors($tile), 'Fixture: u337 is the tile north of it');
+
+        $sameTile = $this->createUserWithLinkedLocation(self::LAT + 0.001, self::LNG, ['name' => 'Same Tile']);
+        $adjacentTile = $this->createMemberInTile('u337', 'Adjacent Tile');
+        $parentCell = $this->createMemberInTile('u330', 'Parent Cell');
+
+        $this->assertNotContains('u330', ['u33d', ...Geohash::neighbors($tile)], 'Fixture: u330 shares the parent cell u33 but is not adjacent');
+
+        // The job hands the service the member's stored home coordinates.
+        app(PeopleDiscoveryService::class)->computeAndCache($this->user, self::LAT, self::LNG);
+
+        $nearbyUsers = Livewire::actingAs($this->user)
+            ->test(PeoplePage::class)
+            ->set('activeTab', 'nearby')
+            ->get('nearbyUsers');
+
+        $this->assertEquals('ok', $nearbyUsers['status']);
+
+        $ranked = collect($nearbyUsers['results']->items());
+        $this->assertCount(3, $ranked, 'Every tier is found');
+
+        $tiers = $ranked->pluck('tier', 'user_id');
+        $this->assertSame(1, $tiers[$sameTile->id] ?? null, 'The viewer\'s own tile is tier 1');
+        $this->assertSame(2, $tiers[$adjacentTile->id] ?? null, 'An adjacent tile is tier 2');
+        $this->assertSame(3, $tiers[$parentCell->id] ?? null, 'The rest of the parent cell is tier 3');
+
+        $order = $ranked->pluck('user_id')->all();
+        $this->assertLessThan(
+            array_search($parentCell->id, $order, true),
+            array_search($adjacentTile->id, $order, true),
+            'At equal compatibility the adjacent tile ranks ahead of the parent cell',
+        );
+    }
+
+    /**
+     * A member whose hub sits at the centre of the given geohash-4 tile: they
+     * are stored at that centre, so the tile is their home tile.
+     */
+    private function createMemberInTile(string $tile, string $name): User
+    {
+        $centre = Geohash::cellCentre($tile);
+        $hub = City::factory()->canonical([
+            'latitude' => sprintf('%.7F', $centre['lat']),
+            'longitude' => sprintf('%.7F', $centre['lng']),
+        ])->create();
+
+        $member = User::factory()->withHomeArea($hub)->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+            'name' => $name,
+        ]);
+
+        $this->assertSame($tile, $member->home_geohash_4, 'Fixture: the member lives in the requested tile');
+
+        return $member;
     }
 }

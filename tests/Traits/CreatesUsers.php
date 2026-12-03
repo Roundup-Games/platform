@@ -2,9 +2,10 @@
 
 namespace Tests\Traits;
 
+use App\Models\City;
 use App\Models\GMProfile;
-use App\Models\Location;
 use App\Models\User;
+use App\Services\Geohash;
 use Illuminate\Support\Str;
 use Laravel\Paddle\Cashier;
 use Spatie\Permission\Models\Role;
@@ -106,17 +107,25 @@ trait CreatesUsers
     }
 
     /**
-     * Create a user with a location at the given coordinates.
+     * Create a member whose home area (D351) is the neighborhood cell that
+     * contains the given coordinates: their stored home coordinates are that
+     * cell's centre — never the point itself — and their hub is a city whose
+     * centroid is the same centre, so the member and the hub share a tile.
+     *
+     * No Location row is created for the member: a home is not a venue, and
+     * no reader takes a member's position from the legacy relation.
      */
     public function createUserWithLocation(float $lat, float $lng, array $overrides = []): User
     {
-        $location = Location::factory()->create([
-            'latitude' => $lat,
-            'longitude' => $lng,
-        ]);
+        $cell = Geohash::tilePrefix($lat, $lng, 5);
+        $centre = Geohash::cellCentre($cell);
 
-        return User::factory()->create(array_merge([
-            'location_id' => $location->id,
+        $city = City::factory()->canonical([
+            'latitude' => sprintf('%.7F', $centre['lat']),
+            'longitude' => sprintf('%.7F', $centre['lng']),
+        ])->create();
+
+        return User::factory()->withHomeArea($city, $cell)->create(array_merge([
             'profile_complete' => true,
             'is_disabled' => false,
         ], $overrides));

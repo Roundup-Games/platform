@@ -2,6 +2,7 @@
 
 use App\Livewire\Discovery\DiscoveryPage;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -456,15 +457,11 @@ describe('DiscoveryPage', function () {
             ->assertSet('usingFallbackRadius', false);
     });
 
-    it('uses user saved location as fallback when guest location unavailable', function () {
-        // User's saved location: Berlin center
-        $userLocation = Location::factory()->create([
-            'latitude' => 52.5200,
-            'longitude' => 13.4050,
-        ]);
-        $user = User::factory()->create([
+    it('uses the member home area as fallback when guest location unavailable', function () {
+        // The member's home area: a hub whose centroid is Berlin center
+        $berlin = City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create();
+        $user = User::factory()->withHomeArea($berlin)->create([
             'profile_complete' => true,
-            'location_id' => $userLocation->id,
         ]);
 
         // Game nearby in Berlin (< 5km away)
@@ -503,10 +500,10 @@ describe('DiscoveryPage', function () {
         $component->assertSee('Nearby Berlin Game')
             ->assertSee('Far Munich Game');
 
-        // With radius=25 (and no guest location), user's saved location is used as fallback
+        // With radius=25 (and no guest location), the member's home area is used as fallback
         $component->set('radius', 25);
 
-        // Verify hasLocation is true (user location fallback active)
+        // Verify hasLocation is true (home area fallback active)
         expect($component->viewData('hasLocation'))->toBeTrue();
 
         // Only the nearby game should appear
@@ -514,14 +511,10 @@ describe('DiscoveryPage', function () {
             ->assertDontSee('Far Munich Game');
     });
 
-    it('prefers guest location over user saved location', function () {
-        $userLocation = Location::factory()->create([
-            'latitude' => 52.5200,
-            'longitude' => 13.4050,
-        ]);
-        $user = User::factory()->create([
+    it('prefers guest location over the member home area', function () {
+        $berlin = City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create();
+        $user = User::factory()->withHomeArea($berlin)->create([
             'profile_complete' => true,
-            'location_id' => $userLocation->id,
         ]);
 
         actingAs($user);
@@ -531,7 +524,7 @@ describe('DiscoveryPage', function () {
             ->set('guestLat', 48.1351)
             ->set('guestLng', 11.5820);
 
-        // hasLocation should be true from guest location, not user saved
+        // hasLocation should be true from guest location, not the home area
         $component->assertSet('guestLat', 48.1351);
     });
 

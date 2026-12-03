@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\People;
 
+use App\Models\City;
 use App\Models\GameSystem;
-use App\Models\Location;
 use App\Models\User;
 use App\Services\PeopleDiscoveryService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -27,20 +27,19 @@ class NearbyBehavioralTest extends TestCase
 
     // ── Helpers ──────────────────────────────────────
 
-    private function createLocationAt(float $lat, float $lng): Location
+    /**
+     * A hub whose centroid is where the old fixtures put the member's linked
+     * location: a member on it has exactly those home coordinates.
+     */
+    private function createHubAt(float $lat, float $lng): City
     {
-        return Location::factory()->create([
-            'latitude' => $lat,
-            'longitude' => $lng,
-        ]);
+        return City::factory()->canonical(['latitude' => $lat, 'longitude' => $lng])->create();
     }
 
     private function createUserAt(float $lat, float $lng, array $overrides = []): User
     {
-        $location = $this->createLocationAt($lat, $lng);
-
-        return User::factory()->create(array_merge([
-            'location_id' => $location->id,
+        // The member's home area (D351): the hub at the given point
+        return User::factory()->withHomeArea($this->createHubAt($lat, $lng))->create(array_merge([
             'profile_complete' => true,
             'is_disabled' => false,
         ], $overrides));
@@ -91,11 +90,7 @@ class NearbyBehavioralTest extends TestCase
 
     public function test_candidate_with_no_preferences_appears_with_nearby_reason(): void
     {
-        $viewerLocation = $this->createLocationAt(self::LAT, self::LNG);
-        $viewer = User::factory()->create([
-            'location_id' => $viewerLocation->id,
-            'profile_complete' => true,
-        ]);
+        $viewer = $this->createUserAt(self::LAT, self::LNG);
         $gs = GameSystem::factory()->create();
         $this->attachFavoriteGameSystems($viewer, [$gs]);
         $this->attachFavoriteVibes($viewer, ['atmospheric']);
@@ -120,11 +115,7 @@ class NearbyBehavioralTest extends TestCase
     {
         $gameSystem = GameSystem::factory()->create(['name' => ['en' => 'Terraforming Mars']]);
 
-        $viewerLocation = $this->createLocationAt(self::LAT, self::LNG);
-        $viewer = User::factory()->create([
-            'location_id' => $viewerLocation->id,
-            'profile_complete' => true,
-        ]);
+        $viewer = $this->createUserAt(self::LAT, self::LNG);
         $this->attachFavoriteGameSystems($viewer, [$gameSystem]);
         $this->attachFavoriteVibes($viewer, ['atmospheric']);
 
@@ -161,11 +152,7 @@ class NearbyBehavioralTest extends TestCase
 
     public function test_candidate_with_all_privacy_nobody_is_excluded(): void
     {
-        $viewerLocation = $this->createLocationAt(self::LAT, self::LNG);
-        $viewer = User::factory()->create([
-            'location_id' => $viewerLocation->id,
-            'profile_complete' => true,
-        ]);
+        $viewer = $this->createUserAt(self::LAT, self::LNG);
 
         // Candidate with ALL fields set to 'nobody' — including location
         $candidate = $this->createUserAt(self::LAT + 0.001, self::LNG, [
@@ -189,11 +176,7 @@ class NearbyBehavioralTest extends TestCase
 
     public function test_candidate_with_only_location_visible_appears_with_nearby_reason(): void
     {
-        $viewerLocation = $this->createLocationAt(self::LAT, self::LNG);
-        $viewer = User::factory()->create([
-            'location_id' => $viewerLocation->id,
-            'profile_complete' => true,
-        ]);
+        $viewer = $this->createUserAt(self::LAT, self::LNG);
 
         // Candidate: location visible, everything else hidden
         $candidate = $this->createUserAt(self::LAT + 0.001, self::LNG, [

@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Log;
  * viewed the Nearby tab.
  *
  * Targets only active users (recent nearby_discovery_views) and skips those
- * whose cached geohash_4 still matches their current location's geohash_4,
- * avoiding redundant cache recomputation for users who haven't moved.
+ * whose cached geohash_4 still matches the tile of their home area, avoiding
+ * redundant cache recomputation for users who haven't moved.
  */
 class SweepActiveDiscoveryCaches extends Command
 {
@@ -36,13 +36,15 @@ class SweepActiveDiscoveryCaches extends Command
             'dry_run' => $dryRun,
         ]);
 
-        // Build the query: active discovery views joined through users → locations
-        // to compare cached geohash_4 vs current location geohash_4.
+        // Build the query: active discovery views joined through users to
+        // compare the cached geohash_4 with the member's home tile. A home
+        // area is required: a member whose hub was deleted keeps residual
+        // columns but has no position.
         $baseQuery = NearbyDiscoveryView::query()
             ->where('last_discovery_view', '>=', now()->subMinutes($window))
             ->whereHas('user', function ($query) {
                 $query->where('profile_complete', true)
-                    ->whereNotNull('location_id');
+                    ->whereNotNull('home_city_id');
             });
 
         // Count total qualifying active users (before geohash filtering)
@@ -59,11 +61,11 @@ class SweepActiveDiscoveryCaches extends Command
         $skipCount = 0;
         $failCount = 0;
 
-        // Use chunkById for memory safety on large result sets.
-        // We need to load user + location to compare geohashes, so we
-        // eager-load the relationship chain.
+        // Use chunkById for memory safety on large result sets. The user is
+        // eager-loaded per chunk; the home tile is read from the user row, so
+        // no further relation is needed.
         (clone $baseQuery)
-            ->with('user.linkedLocation')
+            ->with('user')
             ->chunkById(100, function ($views) use ($dryRun, &$dispatchCount, &$skipCount, &$failCount) {
                 foreach ($views as $view) {
                     /** @var NearbyDiscoveryView $view */
@@ -74,20 +76,26 @@ class SweepActiveDiscoveryCaches extends Command
                     }
 
                     /** @var User $user */
-                    $location = $user->linkedLocation;
-
-                    if ($location === null) {
+                    if (! $user->hasHomeArea()) {
                         $skipCount++;
 
                         continue;
                     }
 
-                    // Optimization: skip if the cached geohash matches current location.
-                    // Only sweep when location has changed (or no prior cache).
+                    // Optimization: skip if the cached geohash matches the home tile.
+                    // Only sweep when the home area has changed (or no prior cache).
                     $cachedGeohash = $view->geohash_4;
-                    $currentGeohash = $location->geohash_4;
+                    $currentGeohash = $user->geohash4();
 
-                    if ($cachedGeohash === $currentGeohash && $cachedGeohash !== null && $cachedGeohash !== '') {
+                    // A hub that carries no centroid yet places the member in no
+                    // tile: the job would find nothing to compute, so skip it.
+                    if ($currentGeohash === null) {
+                        $skipCount++;
+
+                        continue;
+                    }
+
+                    if ($cachedGeohash !== null && $cachedGeohash !== '' && $cachedGeohash === $currentGeohash) {
                         $skipCount++;
 
                         continue;

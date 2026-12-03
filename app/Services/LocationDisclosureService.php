@@ -457,7 +457,8 @@ class LocationDisclosureService
     }
 
     /**
-     * True when the viewer shares a geohash-4 tile with the location.
+     * True when the viewer shares a geohash-4 tile with the location —
+     * the tile of the viewer's home area (D351).
      */
     private function sameTile(Location $location, ?User $viewer): bool
     {
@@ -485,9 +486,10 @@ class LocationDisclosureService
      * available without a precise distance (the address-line path has only
      * the viewer + location, not a precomputed haversine).
      *
-     * Returns false for a null viewer (guest) or when either location is
-     * unresolvable — the caller then falls back to the city label rather than
-     * a false "In your area".
+     * Returns false for a null viewer (guest) or when either position is
+     * unresolvable — the viewer's home area or the venue's coordinates — the
+     * caller then falls back to the city label rather than a false
+     * "In your area".
      */
     public function isViewerNearby(?Location $location, ?User $viewer): bool
     {
@@ -499,17 +501,17 @@ class LocationDisclosureService
             return true;
         }
 
-        $viewerLocation = $viewer->linkedLocation;
-        // linkedLocation() is typed BelongsTo<Location>, so phpstan treats the
-        // magic getter as non-null; guard the runtime-null result explicitly.
-        if ($viewerLocation === null || $viewerLocation->latitude === null || $viewerLocation->longitude === null
-            || $location->latitude === null || $location->longitude === null) {
+        // The viewer's home coordinates are their position: null without a
+        // home area, or while their hub carries no centroid.
+        $home = $viewer->homeCoordinates();
+
+        if ($home === null || $location->latitude === null || $location->longitude === null) {
             return false;
         }
 
         return ProximityQuery::haversineDistance(
-            (float) $viewerLocation->latitude,
-            (float) $viewerLocation->longitude,
+            $home['lat'],
+            $home['lng'],
             (float) $location->latitude,
             (float) $location->longitude,
         ) < self::GRID_SIZE_KM;

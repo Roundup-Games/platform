@@ -15,6 +15,10 @@ use Illuminate\Support\Facades\Cache;
 
 use function Pest\Laravel\get;
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// File-level on purpose: the city-filter cases below create two hubs each.
+beforeEach(fn () => serializeCityRegistryWrites());
+
 // ── EventListing ───────────────────────────────────────
 
 describe('EventListing', function () {

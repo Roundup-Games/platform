@@ -3,7 +3,7 @@
 namespace Tests\Feature\Jobs;
 
 use App\Jobs\UpdateUserDiscoveryCache;
-use App\Models\Location;
+use App\Models\City;
 use App\Models\NearbyDiscoveryView;
 use App\Models\User;
 use App\Services\PeopleDiscoveryService;
@@ -21,16 +21,19 @@ class UpdateUserDiscoveryCacheTest extends TestCase
 
     private const LNG = 13.3777;
 
+    /**
+     * A hub whose centroid is where the old fixtures put the member's linked
+     * location: a member on it has exactly those home coordinates.
+     */
+    private function hubAt(float $latitude, float $longitude): City
+    {
+        return City::factory()->canonical(['latitude' => $latitude, 'longitude' => $longitude])->create();
+    }
+
     #[Test]
     public function it_populates_cache_and_updates_discovery_view(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-
-        $user = User::factory()->create([
-            'location_id' => $location->id,
+        $user = User::factory()->withHomeArea($this->hubAt(self::LAT, self::LNG))->create([
             'profile_complete' => true,
         ]);
 
@@ -65,13 +68,7 @@ class UpdateUserDiscoveryCacheTest extends TestCase
     #[Test]
     public function it_skips_incomplete_profile(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-
-        $user = User::factory()->create([
-            'location_id' => $location->id,
+        $user = User::factory()->withHomeArea($this->hubAt(self::LAT, self::LNG))->create([
             'profile_complete' => false,
         ]);
 
@@ -86,8 +83,8 @@ class UpdateUserDiscoveryCacheTest extends TestCase
     #[Test]
     public function it_skips_user_without_location(): void
     {
+        // No home area: the factory default
         $user = User::factory()->create([
-            'location_id' => null,
             'profile_complete' => true,
         ]);
 
@@ -116,14 +113,11 @@ class UpdateUserDiscoveryCacheTest extends TestCase
     #[Test]
     public function it_handles_user_with_location_but_no_lat_lng(): void
     {
-        // Location exists but has null lat/lng
-        $location = Location::factory()->create([
-            'latitude' => null,
-            'longitude' => null,
-        ]);
+        // A hub that carries no centroid (a registry row the rebuild has not
+        // adopted yet): the member is on it but holds no coordinates or tile
+        $hub = City::factory()->create();
 
-        $user = User::factory()->create([
-            'location_id' => $location->id,
+        $user = User::factory()->withHomeArea($hub)->create([
             'profile_complete' => true,
         ]);
 

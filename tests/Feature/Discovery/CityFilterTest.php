@@ -73,7 +73,9 @@ function cityFilterQualifyingKoeln(): Location
     return $koeln;
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     // City resolutions (positive AND negative) are cached; flush per test.
     Cache::flush();
 });

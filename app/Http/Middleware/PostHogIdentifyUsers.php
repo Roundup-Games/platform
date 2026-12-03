@@ -187,15 +187,17 @@ class PostHogIdentifyUsers
     }
 
     /**
-     * Derive a coarse, non-PII country code from the user's linked location.
+     * Derive a coarse, non-PII country code from the hub of the member's
+     * home area (D351).
      *
-     * Returns null when no location or no country is set. Intentionally coarse —
-     * country-level segmentation is useful; city/coordinates are not sent to
-     * the analytics provider.
+     * Returns null when the member has no home area or the hub carries no
+     * country. Intentionally coarse — country-level segmentation is useful;
+     * the district and the coordinates are never sent to the analytics
+     * provider.
      */
     private function coarseCountry(User $user): ?string
     {
-        $country = $user->linkedLocation?->country;
+        $country = $user->homeCity?->country;
 
         return $country !== null && $country !== '' ? strtoupper($country) : null;
     }

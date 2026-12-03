@@ -36,6 +36,14 @@ use Illuminate\Support\Str;
  * (intro, featured, region_prefix) are never overwritten with stale
  * in-memory attributes.
  *
+ * members_count (S03-T05) rides the same update, and every row gets it on
+ * every run: it is the number of members based in the city, asked of
+ * CityDirectoryService::memberCount() — the count the resolution carries
+ * to the hub page. It is a fact about the registry row rather than about
+ * the hub page, so a row that resolves to no summary (hidden, or no
+ * linked locations) gets it too, in an update of its own: the admin table
+ * must never show a stale number.
+ *
  * The same update keeps two more things in step. The region columns
  * (geohash_4, region_prefix) follow the centroid whenever the row carries
  * one — the derivation CityRegistryService applies when it resolves a
@@ -85,15 +93,34 @@ class RecomputeCityHubSummaries extends Command
 
             $city = $curated->get($slug);
 
-            // No summary (unknown/ambiguous/hidden) or no curated row:
-            // nothing to snapshot — the cache re-warm above is the whole job.
-            if ($summary === null || $city === null) {
+            // No registry row for the slug: nothing to snapshot — the cache
+            // re-warm above is the whole job.
+            if ($city === null) {
+                continue;
+            }
+
+            // Every row gets its member count on every run. It is a fact
+            // about the registry row, not about the hub page, so a row that
+            // resolves to no summary (hidden, or no linked locations) must
+            // not keep a stale number: the count comes from the service
+            // directly, for every row alike.
+            $members = $cityDirectory->memberCount($city);
+
+            // No summary (a hidden row, or one without linked locations):
+            // only the member count is written — the activity counts and
+            // the labels stay as they are.
+            if ($summary === null) {
+                City::query()->whereKey($city->getKey())->update(['members_count' => $members]);
+
+                $snapshots++;
+
                 continue;
             }
 
             City::query()->whereKey($city->getKey())->update([
                 'upcoming_activity_count' => $summary->upcomingActivityCount(),
                 'verified_venues_count' => $summary->verifiedVenuesCount,
+                'members_count' => $members,
                 'recomputed_at' => now(),
                 ...$this->refreshedLabels($city),
                 ...$this->refreshedRegion($city),

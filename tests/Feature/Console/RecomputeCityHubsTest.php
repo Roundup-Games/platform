@@ -3,6 +3,7 @@
 use App\Models\City;
 use App\Models\Game;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\CityDirectoryService;
 use App\Services\SeoCacheService;
 use Illuminate\Support\Facades\Cache;
@@ -42,7 +43,11 @@ function recomputeUpcomingGame(?Location $location, array $overrides = []): Game
     ], $overrides));
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// 'Drops a hidden city…' holds berlin when it asks for hamburg; its Console
+// sibling RebuildCanonicalCityHubsTest asks for berlin while holding hamburg.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
 });
 
@@ -116,6 +121,73 @@ describe('cityhubs:recompute command', function () {
         expect($fresh->getTranslations('intro'))->toEqual(['en' => 'Berlin intro EN', 'de' => 'Berlin Intro DE'])
             ->and($fresh->featured)->toBeFalse()
             ->and($fresh->hidden)->toBeFalse();
+    });
+
+    // The member count (S03-T05): members based in a hub — its
+    // non-anonymised members, by home area — snapshotted as they are.
+
+    it('snapshots the real number of members based in each city', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        recomputeCityLocation($berlinCity, 52.5200, 13.4050);
+        $hamburgCity = createHubCity('Hamburg', 53.5511, 9.9937);
+        recomputeCityLocation($hamburgCity, 53.5511, 9.9937);
+
+        // Four members based in Berlin — three on the hub, one refined to a
+        // neighborhood of it — and one in Hamburg.
+        User::factory()->count(3)->withHomeArea($berlinCity)->create();
+        User::factory()->withHomeArea($berlinCity, 'u33d9')->create();
+        User::factory()->withHomeArea($hamburgCity)->create();
+
+        // A member with no home area, and an anonymized account whose row
+        // still names a hub: neither is anyone based anywhere.
+        User::factory()->create();
+        $anonymized = User::factory()->withHomeArea($berlinCity)->create();
+        $anonymized->forceFill(['anonymized_at' => now()])->saveQuietly();
+
+        // Stale planted values: the run overwrites them.
+        City::query()->whereKey($berlinCity->getKey())->update(['members_count' => 99]);
+        City::query()->whereKey($hamburgCity->getKey())->update(['members_count' => 99]);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        expect($berlinCity->fresh()->members_count)->toBe(4)
+            ->and($hamburgCity->fresh()->members_count)->toBe(1);
+    });
+
+    it('writes a real zero for a city without members, over a stale value', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        recomputeUpcomingGame(recomputeCityLocation($berlinCity, 52.5200, 13.4050));
+
+        City::query()->whereKey($berlinCity->getKey())->update(['members_count' => 7]);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        // Zero, not null: the count is known, and it is none.
+        expect($berlinCity->fresh()->members_count)->toBe(0);
+    });
+
+    it('refreshes the member count of a hidden hub that has no summary to snapshot', function () {
+        $hamburgCity = createHubCity('Hamburg', 53.5511, 9.9937);
+        $hamburg = recomputeCityLocation($hamburgCity, 53.5511, 9.9937);
+        recomputeUpcomingGame($hamburg);
+        recomputeUpcomingGame($hamburg);
+        recomputeUpcomingGame($hamburg);
+
+        User::factory()->withHomeArea($hamburgCity)->create();
+
+        // Curated hidden: the row resolves to no summary — and its planted
+        // member count must not be left to go stale.
+        City::query()->where('slug', 'hamburg')->update(['hidden' => true, 'members_count' => 99]);
+
+        $this->artisan('cityhubs:recompute')->assertSuccessful();
+
+        $fresh = $hamburgCity->fresh();
+
+        expect($fresh->members_count)->toBe(1)
+            // The rest of the row is not the run's to write without a summary.
+            ->and($fresh->hidden)->toBeTrue()
+            ->and($fresh->upcoming_activity_count)->toBeNull()
+            ->and($fresh->recomputed_at)->toBeNull();
     });
 
     it('drops a hidden city from the post-run qualifying set while a visible one stays', function () {

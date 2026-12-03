@@ -33,6 +33,18 @@
             <p class="mt-3 max-w-3xl text-on-surface-variant">
                 {{ $intro ?? __('city-hubs.content_intro', ['city' => $city->city]) }}
             </p>
+
+            {{-- Players based in the area (S03-T05): the real number from the
+                 guarded summary, and only when it is known and at least one.
+                 A hub without members says nothing rather than "0 players" —
+                 never a floored or made-up count (R067). The count is not
+                 part of qualification (D134). --}}
+            @if ($city->membersCount !== null && $city->membersCount >= 1)
+                <p class="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-on-surface-variant">
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">group</span>
+                    {{ trans_choice('location.content_players_based_in_this_area', $city->membersCount) }}
+                </p>
+            @endif
         </div>
     </section>
 

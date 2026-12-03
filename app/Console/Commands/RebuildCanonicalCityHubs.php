@@ -6,6 +6,7 @@ use App\Models\City;
 use App\Services\CityMergeService;
 use App\Services\CityRegistryService;
 use App\Services\GeocodingService;
+use App\Services\HomeAreaService;
 use App\Support\CityNormalizer;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -50,6 +51,12 @@ use UnexpectedValueException;
  * asks only for what is still unresolved; a group whose rows carry more
  * than one object is looked up once and reported as a conflict.
  *
+ * Members put on a hub while it carried no centroid — the cut-over
+ * (S07) backfills them onto the legacy rows before this runs — get the
+ * coordinate columns derived from the centroid as it is now: the survivor
+ * of every rebuilt group is refreshed through HomeAreaService, and a
+ * merged row's members have followed it to the survivor.
+ *
  * --dry-run makes the same lookups — the plan it prints is real — and
  * writes nothing.
  *
@@ -69,7 +76,7 @@ class RebuildCanonicalCityHubs extends Command
     /** The countries the platform serves, in the alpha-3 form GeocodingService takes. */
     private const COUNTRIES = ['DEU', 'AUT', 'CHE'];
 
-    public function handle(CityRegistryService $registry, CityMergeService $merger, GeocodingService $geocoding): int
+    public function handle(CityRegistryService $registry, CityMergeService $merger, GeocodingService $geocoding, HomeAreaService $homeAreas): int
     {
         $startedAt = now();
         $dryRun = $this->option('dry-run');
@@ -81,7 +88,7 @@ class RebuildCanonicalCityHubs extends Command
         }
 
         foreach ($this->groups() as $key => $rows) {
-            $outcome = $this->rebuild($registry, $merger, $geocoding, $key, $rows, $dryRun);
+            $outcome = $this->rebuild($registry, $merger, $geocoding, $homeAreas, $key, $rows, $dryRun);
 
             $counts['groups']++;
             $counts[$outcome['status']]++;
@@ -153,7 +160,7 @@ class RebuildCanonicalCityHubs extends Command
      * @param  Collection<int, City>  $rows  oldest row first, never empty
      * @return Outcome
      */
-    private function rebuild(CityRegistryService $registry, CityMergeService $merger, GeocodingService $geocoding, string $key, Collection $rows, bool $dryRun): array
+    private function rebuild(CityRegistryService $registry, CityMergeService $merger, GeocodingService $geocoding, HomeAreaService $homeAreas, string $key, Collection $rows, bool $dryRun): array
     {
         // A group that already is one canonical city costs no request.
         if ($rows->every(fn (City $row): bool => $row->hasCanonicalIdentity())
@@ -214,6 +221,11 @@ class RebuildCanonicalCityHubs extends Command
                 }
             }
         });
+
+        // The survivor now carries the object's centroid. Every member at
+        // hub precision on it — put there while it had none, or moved to it
+        // by a merge above — gets the columns derived from that centroid.
+        $homeAreas->refreshHubPrecision(self::saved($survivor));
 
         return $outcome;
     }

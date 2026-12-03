@@ -4,6 +4,7 @@ use App\Enums\GameStatus;
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Livewire\Dashboard;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -31,10 +32,14 @@ beforeEach(function () {
     ]);
 });
 
-// Helper: create an established user (has completed game participation)
-function createEstablishedUser(): User
+// Helper: create an established user (has completed game participation), on
+// the given hub when a home area is given (D351).
+function createEstablishedUser(?City $homeHub = null): User
 {
-    $user = User::factory()->create(['profile_complete' => true]);
+    $factory = User::factory();
+
+    $user = ($homeHub === null ? $factory : $factory->withHomeArea($homeHub))
+        ->create(['profile_complete' => true]);
     $host = User::factory()->create(['profile_complete' => true]);
     $system = GameSystem::factory()->create();
 
@@ -157,15 +162,17 @@ test('host-again bridge appears when no upcoming games and links to clone url', 
 // ── Nearby games with relevance tags ───────────────────
 
 test('nearby games show with correct relevance tags', function () {
-    $user = createEstablishedUser();
+    // The member's home area (D351): a hub whose centroid is where the venue is
+    $user = createEstablishedUser(City::factory()->canonical([
+        'latitude' => 35.6762,
+        'longitude' => 139.6503,
+    ])->create());
     $system = GameSystem::factory()->create();
     // Use a unique location to avoid collision with other tests
     $location = Location::factory()->create([
         'latitude' => 35.6762,
         'longitude' => 139.6503,
     ]);
-    $user->update(['location_id' => $location->id]);
-    $user->refresh();
     $this->actingAs($user);
 
     // Preferred system for matches_your_taste

@@ -135,17 +135,23 @@ class DashboardDiscoveryService
             ->toArray();
 
         /** @var Collection<int, Game> $games */
-        $games = Game::nearbyOpen($geohash4)
-            ->whereNotIn('games.id', $excludeGameIds)
-            ->visibleTo($user)
-            ->with(['gameSystems', 'linkedLocation'])
+        $games = ProximityQuery::orderByDistance(
+            Game::nearbyOpen($geohash4)
+                ->whereNotIn('games.id', $excludeGameIds)
+                ->visibleTo($user)
+                ->with(['gameSystems', 'linkedLocation']),
+            'locations.latitude',
+            'locations.longitude',
+            $user->homeCoordinates(),
+            'games.id',
+        )
             ->limit(20)
             ->get();
 
-        // Compute user location for distance
-        $userLocation = $user->linkedLocation;
-        $userLat = $userLocation?->latitude !== null ? (float) $userLocation->latitude : null;
-        $userLng = $userLocation?->longitude !== null ? (float) $userLocation->longitude : null;
+        // Distances are measured from the member's home coordinates
+        $home = $user->homeCoordinates();
+        $userLat = $home['lat'] ?? null;
+        $userLng = $home['lng'] ?? null;
 
         // Pre-fetch friend participant game IDs to avoid N+1 inside the loop.
         // Stored as a hash set — in_array(..., false) forced a loose linear

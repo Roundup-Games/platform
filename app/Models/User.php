@@ -2,14 +2,15 @@
 
 namespace App\Models;
 
+use App\Dto\HomeArea;
 use App\Enums\ContentLanguage;
+use App\Enums\HomeAreaPrecision;
 use App\Enums\LocalSubscriptionSource;
 use App\Enums\OAuthProvider;
 use App\Enums\RelationshipType;
 use App\Models\Concerns\HasEntitySeo;
 use App\Models\Concerns\HasPlatformUuid;
 use App\Notifications\Channels\DiscordChannel;
-use App\Services\Geohash;
 use App\Services\ProfileVisibilityResolver;
 use App\Services\ScopedRoleService;
 use App\Services\SlugService;
@@ -58,6 +59,7 @@ use Spatie\Translatable\HasTranslations;
 /**
  * @property-read Game[] $ownedGames
  * @property-read Location|null $linkedLocation
+ * @property-read City|null $homeCity
  * @property-read GoogleCalendarConnection|null $googleCalendarConnection
  * @property-read GMProfile|null $gmProfile
  * @property Carbon|null $email_verified_at
@@ -76,6 +78,15 @@ use Spatie\Translatable\HasTranslations;
  * @property array<string, mixed>|null $reliability_score
  * @property array<string, mixed>|null $notification_settings
  * @property array<string, string>|null $privacy_settings
+ * @property string|null $home_city_id
+ * @property HomeAreaPrecision|null $home_precision
+ * @property string|null $home_latitude
+ * @property string|null $home_longitude
+ * @property string|null $home_geohash_4
+ * @property string|null $home_geohash_5
+ * @property string|null $home_district
+ * @property string|null $home_source
+ * @property Carbon|null $home_set_at
  */
 #[Fillable([
     'name',
@@ -107,6 +118,18 @@ use Spatie\Translatable\HasTranslations;
     'timezone_manually_set',
     'location',
     'location_id',
+    // A member's home area (D351): written only by HomeAreaService — listed
+    // fillable because the service fills them in one go, not because a
+    // request may write them.
+    'home_city_id',
+    'home_precision',
+    'home_latitude',
+    'home_longitude',
+    'home_geohash_4',
+    'home_geohash_5',
+    'home_district',
+    'home_source',
+    'home_set_at',
     'bio',
     'slug',
     // Signup attribution — write-once at signup, never overwritten on login.
@@ -247,6 +270,10 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
             'gender_consent' => 'boolean',
             'analytics_consent' => 'boolean',
             'last_login_at' => 'datetime',
+            'home_set_at' => 'datetime',
+            'home_latitude' => 'decimal:7',
+            'home_longitude' => 'decimal:7',
+            'home_precision' => HomeAreaPrecision::class,
         ];
     }
 
@@ -355,25 +382,92 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
     }
 
     /**
-     * Get the geohash-4 tile prefix for the user's current location.
+     * The hub a member's home area belongs to (D351). The column is written
+     * only by HomeAreaService, and becomes null when the hub row is deleted:
+     * a member is never deleted with a hub.
      *
-     * Centralizes the location → geohash computation used by dashboard,
-     * newcomer, and discovery services. Returns null when the user has
-     * no location or incomplete coordinates.
+     * @return BelongsTo<City, $this>
      */
-    public function geohash4(): ?string
+    public function homeCity(): BelongsTo
     {
-        $location = $this->linkedLocation;
+        return $this->belongsTo(City::class, 'home_city_id');
+    }
 
-        if ($location === null || $location->latitude === null || $location->longitude === null) {
+    /**
+     * The member's home area as the row holds it (D351, D352), or null when
+     * they have none: no hub, no precision, or a hub that no longer exists.
+     * Nothing is derived here.
+     *
+     * Needs the homeCity relation: eager-load it (`with('homeCity')`) when
+     * calling this for a list, as strict mode refuses a lazy load there.
+     */
+    public function homeArea(): ?HomeArea
+    {
+        if ($this->home_city_id === null || $this->home_precision === null) {
             return null;
         }
 
-        return Geohash::tilePrefix(
-            (float) $location->latitude,
-            (float) $location->longitude,
-            4,
+        $city = $this->homeCity;
+
+        if ($city === null) {
+            return null;
+        }
+
+        return new HomeArea(
+            city: $city,
+            precision: $this->home_precision,
+            latitude: $this->home_latitude === null ? null : (float) $this->home_latitude,
+            longitude: $this->home_longitude === null ? null : (float) $this->home_longitude,
+            geohash4: $this->home_geohash_4,
+            geohash5: $this->home_geohash_5,
+            district: $this->home_district,
+            source: $this->home_source,
         );
+    }
+
+    /**
+     * Whether the member has a home area — answered from the row alone,
+     * without loading the hub.
+     */
+    public function hasHomeArea(): bool
+    {
+        return $this->home_city_id !== null && $this->home_precision !== null;
+    }
+
+    /**
+     * The 4-character tile of the member's home area — the key of every
+     * tile query on members (dashboard, discovery, sweep) and of the caches
+     * those queries fill.
+     *
+     * Read from the row: HomeAreaService derives home_geohash_4 from exactly
+     * the stored coordinates, so nothing is computed here. Null when the
+     * member has no home area or their hub carries no centroid yet. A member
+     * whose hub was deleted keeps residual columns but no home area, so the
+     * tile is only theirs while {@see hasHomeArea()} holds.
+     */
+    public function geohash4(): ?string
+    {
+        return $this->hasHomeArea() ? $this->home_geohash_4 : null;
+    }
+
+    /**
+     * The member's home coordinates — the hub's centroid, or the centre of
+     * their cell at neighborhood precision — or null when they have no home
+     * area or their hub carries no centroid yet.
+     *
+     * Read from the row, without loading the hub: the origin of every
+     * distance a dashboard or a discovery page computes for a member. Like
+     * geohash4(), it answers null for the residual columns of a deleted hub.
+     *
+     * @return array{lat: float, lng: float}|null
+     */
+    public function homeCoordinates(): ?array
+    {
+        if (! $this->hasHomeArea() || $this->home_latitude === null || $this->home_longitude === null) {
+            return null;
+        }
+
+        return ['lat' => (float) $this->home_latitude, 'lng' => (float) $this->home_longitude];
     }
 
     /**

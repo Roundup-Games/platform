@@ -28,7 +28,9 @@ use Illuminate\Support\Str;
 //   Munich  48.1351/11.5820  -> u281 (region u28)
 //   Cologne 50.9375/6.9603   -> u1hc (region u1h)
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
 });
 
@@ -335,6 +337,98 @@ describe('verified venue count', function () {
             ->and($summary->verifiedVenuesCount)->toBe(2)
             ->and($summary->upcomingActivityCount())->toBe(0)
             ->and($service->isQualifying($summary))->toBeTrue();
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// MEMBERS BASED IN THE CITY (S03-T05) — the summary's member count:
+// the real number, and nobody who is not based there
+// ═══════════════════════════════════════════════════════════
+
+describe('members based in the city', function () {
+    it('carries the real number of members based in the city, and nobody else', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        cityLocation($berlinCity, 52.5200, 13.4050);
+        $hamburgCity = createHubCity('Hamburg', 53.5511, 9.9937);
+        cityLocation($hamburgCity, 53.5511, 9.9937);
+
+        User::factory()->count(3)->withHomeArea($berlinCity)->create();
+        // Refined to a neighborhood of Berlin: still based in Berlin.
+        User::factory()->withHomeArea($berlinCity, 'u33d9')->create();
+        // Based in another hub, and with no home area at all.
+        User::factory()->withHomeArea($hamburgCity)->create();
+        User::factory()->create();
+        // An anonymized account whose row still names a hub: counted nowhere.
+        $anonymized = User::factory()->withHomeArea($berlinCity)->create();
+        $anonymized->forceFill(['anonymized_at' => now()])->saveQuietly();
+
+        $service = app(CityDirectoryService::class);
+
+        expect($service->resolveCity('berlin')->membersCount)->toBe(4)
+            ->and($service->resolveCity('hamburg')->membersCount)->toBe(1)
+            ->and($service->memberCount($berlinCity))->toBe(4);
+    });
+
+    it('counts a member whose hub was deleted nowhere, whatever else the row still carries', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        cityLocation($berlinCity, 52.5200, 13.4050);
+
+        // An admin deleting a hub nulls home_city_id and leaves the rest of
+        // the area on the row (ON DELETE SET NULL): the member holds no home
+        // area, even though they still sit in Berlin's tile (K023).
+        $orphaned = User::factory()->withHomeArea($berlinCity, 'u33d9')->create();
+        User::query()->whereKey($orphaned->getKey())->update(['home_city_id' => null]);
+
+        expect($orphaned->fresh()->home_geohash_4)->toBe('u33d')
+            ->and(app(CityDirectoryService::class)->resolveCity('berlin')->membersCount)->toBe(0);
+    });
+
+    it('carries a real zero for a hub without members, and keeps the count out of qualification', function () {
+        $berlinCity = createHubCity('Berlin', 52.5200, 13.4050);
+        $berlin = cityLocation($berlinCity, 52.5200, 13.4050);
+        $service = app(CityDirectoryService::class);
+
+        // No members: a real zero — and nothing a hub qualifies on.
+        $summary = $service->resolveCity('berlin');
+
+        expect($summary->membersCount)->toBe(0)
+            ->and($service->isQualifying($summary))->toBeFalse();
+
+        // Members do not qualify a hub either (D134): only activity or
+        // venues do.
+        User::factory()->count(5)->withHomeArea($berlinCity)->create();
+        $service->forget('berlin');
+
+        expect($service->resolveCity('berlin')->membersCount)->toBe(5)
+            ->and($service->isQualifying($service->resolveCity('berlin')))->toBeFalse();
+
+        upcomingGame($berlin);
+        upcomingGame($berlin);
+        upcomingGame($berlin);
+
+        expect($service->isQualifying($service->resolveCity('berlin')))->toBeTrue();
+    });
+
+    it('serves an unknown count as unknown from a cache entry written before the count existed', function () {
+        cityLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
+        $service = app(CityDirectoryService::class);
+
+        $service->resolveCity('berlin');
+
+        // A cache entry from before the count existed: no membersCount at all.
+        // It must hydrate as unknown, so the hub page shows no line — never
+        // a zero dressed up as a count.
+        $entry = Cache::get('city-hubs:summary:berlin');
+        unset($entry['summary']['membersCount']);
+        Cache::put('city-hubs:summary:berlin', $entry, 60);
+
+        expect($service->resolveCity('berlin')->membersCount)->toBeNull();
+
+        // Nor is a malformed entry coerced into a number.
+        $entry['summary']['membersCount'] = '4';
+        Cache::put('city-hubs:summary:berlin', $entry, 60);
+
+        expect($service->resolveCity('berlin')->membersCount)->toBeNull();
     });
 });
 

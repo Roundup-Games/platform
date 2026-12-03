@@ -54,6 +54,11 @@ function aliasSeedCell(float $lat, float $lng, City $city): void
     );
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// File-level on purpose: several cases hold one hub, or a seeded cell, while
+// creating a second.
+beforeEach(fn () => serializeCityRegistryWrites());
+
 describe('CityNormalizer', function () {
     it('folds umlauts and transliterations into one key', function () {
         expect(CityNormalizer::key('München'))->toBe('munchen')
@@ -143,6 +148,23 @@ describe('CityMergeService', function () {
         get('/api/v1/cities/suggest?q=Berlin Oh')
             ->assertOk()
             ->assertJsonPath('suggestions.0.slug', 'berlin');
+    });
+
+    it("moves the merged hub's members to the surviving hub and derives their hub columns from its centroid, leaving a neighborhood member's cell alone", function () {
+        $target = createHubCity('Berlin', 52.5173885, 13.3951309);
+        $source = City::create(['slug' => 'berlin-oh', 'city' => 'Berlin Oh', 'country' => 'DEU', 'region_prefix' => 'u33', 'curation_state' => 'discovered']);
+        $hubMember = User::factory()->withHomeArea($source)->create();
+        $neighborhoodMember = User::factory()->withHomeArea($source, 'u33dc')->create();
+
+        app(CityMergeService::class)->merge($source->fresh(), $target->fresh());
+
+        expect($hubMember->fresh()->home_city_id)->toBe($target->id)
+            ->and($hubMember->fresh()->home_latitude)->toBe('52.5173885')
+            ->and($hubMember->fresh()->home_geohash_5)->toBe('u33db');
+
+        expect($neighborhoodMember->fresh()->home_city_id)->toBe($target->id)
+            ->and($neighborhoodMember->fresh()->home_latitude)->toBe('52.5366211')
+            ->and($neighborhoodMember->fresh()->home_geohash_5)->toBe('u33dc');
     });
 
     it('refuses to merge a hub into itself', function () {

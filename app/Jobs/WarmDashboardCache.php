@@ -5,7 +5,6 @@ namespace App\Jobs;
 use App\Models\User;
 use App\Services\DashboardCacheService;
 use App\Services\DashboardModeService;
-use App\Services\Geohash;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -118,16 +117,10 @@ class WarmDashboardCache implements ShouldBeUnique, ShouldQueue
         $recaps = $cacheService->warmRecaps($user);
         $itemCounts['recaps'] = count($recaps);
 
-        // Warm opportunities (requires location)
-        $location = $user->linkedLocation;
-        $geohash4 = null;
-        if ($location !== null && $location->latitude !== null && $location->longitude !== null) {
-            $geohash4 = Geohash::tilePrefix(
-                (float) $location->latitude,
-                (float) $location->longitude,
-                4,
-            );
-
+        // Warm opportunities (requires a home area: the member's home tile
+        // keys the nearby caches)
+        $geohash4 = $user->geohash4();
+        if ($geohash4 !== null) {
             $opportunities = $cacheService->warmOpportunities($user, $geohash4);
             $itemCounts['opportunities'] = $opportunities['total_available'] ?? 0;
         } else {
@@ -156,7 +149,7 @@ class WarmDashboardCache implements ShouldBeUnique, ShouldQueue
             $progressTracker = $cacheService->warmProgressTracker($user);
             $itemCounts['progress_tracker'] = count($progressTracker);
 
-            // Nearby people (requires location)
+            // Nearby people (requires a home area)
             if ($geohash4 !== null) {
                 $nearbyPeople = $cacheService->warmNearbyPeople($user, $geohash4);
                 $itemCounts['nearby_people'] = count($nearbyPeople);
@@ -179,7 +172,7 @@ class WarmDashboardCache implements ShouldBeUnique, ShouldQueue
             $milestoneCards = $cacheService->warmMilestoneCards($user);
             $itemCounts['milestone_cards'] = count($milestoneCards);
 
-            // Nearby people (requires location) — shown in both modes
+            // Nearby people (requires a home area) — shown in both modes
             if ($geohash4 !== null) {
                 $nearbyPeople = $cacheService->warmNearbyPeople($user, $geohash4);
                 $itemCounts['nearby_people'] = count($nearbyPeople);

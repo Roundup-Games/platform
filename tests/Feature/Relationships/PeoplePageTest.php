@@ -1,8 +1,13 @@
 <?php
 
+use App\Jobs\UpdateUserDiscoveryCache;
 use App\Livewire\People\PeoplePage;
+use App\Models\City;
 use App\Models\User;
 use App\Models\UserRelationship;
+use App\Services\PeopleDiscoveryService;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
 
 // ═══════════════════════════════════════════════════════════
 // HELPERS
@@ -292,6 +297,84 @@ describe('PeoplePage pagination', function () {
         $followings = $c->get('followingUsers');
         expect($followings->count())->toBe(12);
         expect($followings->hasMorePages())->toBeTrue();
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// NEARBY TAB ORIGIN (D351: a member's home area is their position)
+// ═══════════════════════════════════════════════════════════
+
+describe('PeoplePage nearby origin', function () {
+    beforeEach(function () {
+        // The page dispatches its warm-up job on mount and on poll; nothing
+        // may reach the queue here.
+        Queue::fake([UpdateUserDiscoveryCache::class]);
+        Cache::flush();
+    });
+
+    it('discovers neighbors from the member home area, ahead of a stale guest location', function () {
+        $berlin = City::factory()->canonical(['latitude' => 52.5163, 'longitude' => 13.3777])->create();
+        $viewer = User::factory()->withHomeArea($berlin)->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+        User::factory()->withHomeArea($berlin, 'u33dc')->create([
+            'name' => 'Kreuzberg Neighbor',
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        // Warm the viewer's cache exactly as the job does: from the stored
+        // home coordinates, under the tile they lie in.
+        $home = $viewer->homeCoordinates();
+        app(PeopleDiscoveryService::class)->computeAndCache($viewer, $home['lat'], $home['lng']);
+
+        // A guest location left over from another page, far away in Munich.
+        $component = Livewire::actingAs($viewer)
+            ->test(PeoplePage::class)
+            ->set('guestLat', 48.1351)
+            ->set('guestLng', 11.5820);
+
+        // The poll's warm-up check looks under the home tile, where the cache
+        // is warm: no job. Under the Munich guest tile it would be cold.
+        $component->call('dispatchNearbyWarmup');
+
+        Queue::assertNotPushed(UpdateUserDiscoveryCache::class);
+
+        $component->set('activeTab', 'nearby')
+            ->assertSee('Kreuzberg Neighbor')
+            ->assertSet('nearbyCount', 1);
+    });
+
+    it('falls back to the guest location when the member has no home area', function () {
+        $viewer = createPeoplePageUser();
+
+        $neighborHub = City::factory()->canonical(['latitude' => 52.5164, 'longitude' => 13.3777])->create();
+        User::factory()->withHomeArea($neighborHub)->create([
+            'name' => 'Guest-Area Neighbor',
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        // The viewer's cache, warmed under the tile of the guest coordinates.
+        app(PeopleDiscoveryService::class)->computeAndCache($viewer, 52.5163, 13.3777);
+
+        Livewire::actingAs($viewer)
+            ->test(PeoplePage::class)
+            ->set('guestLat', 52.5163)
+            ->set('guestLng', 13.3777)
+            ->set('activeTab', 'nearby')
+            ->assertSee('Guest-Area Neighbor');
+    });
+
+    it('reports no location when the member has neither a home area nor a guest location', function () {
+        $viewer = createPeoplePageUser();
+
+        Livewire::actingAs($viewer)
+            ->test(PeoplePage::class)
+            ->set('activeTab', 'nearby')
+            ->assertSee(__('people.nearby_no_location'))
+            ->assertSet('nearbyCount', 0);
     });
 });
 

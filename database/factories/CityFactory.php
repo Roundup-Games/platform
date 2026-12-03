@@ -35,6 +35,7 @@ class CityFactory extends Factory
             'hidden' => false,
             'upcoming_activity_count' => null,
             'verified_venues_count' => null,
+            'members_count' => null,
             'recomputed_at' => null,
         ];
     }

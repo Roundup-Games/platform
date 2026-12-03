@@ -1,9 +1,9 @@
 <?php
 
 use App\Enums\ParticipantStatus;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
-use App\Models\Location;
 use App\Models\User;
 use App\Models\UserAppVisit;
 
@@ -11,7 +11,8 @@ use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
 
 beforeEach(function () {
-    $this->location = Location::factory()->create();
+    // A hub for the members' home area
+    $this->hub = City::factory()->canonical()->create();
 });
 
 // ── Visibility Gating ─────────────────────────────────
@@ -25,9 +26,8 @@ describe('Visibility gating', function () {
     });
 
     it('authenticated user with 0/3 score sees no prompt', function () {
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($this->hub)->create([
             'profile_complete' => true,
-            'location_id' => $this->location->id,
             'email_verified_at' => now(),
         ]);
 
@@ -38,9 +38,8 @@ describe('Visibility gating', function () {
     });
 
     it('authenticated user with 2/3 score sees the install prompt', function () {
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea($this->hub)->create([
             'profile_complete' => true,
-            'location_id' => $this->location->id,
             'email_verified_at' => now(),
         ]);
 
@@ -73,14 +72,14 @@ describe('Visibility gating', function () {
         $response->assertSee('Install Roundup Games', false);
     });
 
-    it('authenticated user without location does not see prompt', function () {
+    it('authenticated user without a home area does not see prompt', function () {
+        // A member who never declared a home area is the plain factory user.
         $user = User::factory()->create([
             'profile_complete' => true,
-            'location_id' => null,
             'email_verified_at' => now(),
         ]);
 
-        // Even with engagement signals, no location = baseline fails
+        // Even with engagement signals, no home area = baseline fails
         UserAppVisit::factory()->create([
             'user_id' => $user->id,
             'visit_date' => now()->subDay()->toDateString(),
@@ -103,9 +102,8 @@ describe('Visibility gating', function () {
 
 describe('Trypass events via HTTP', function () {
     beforeEach(function () {
-        $this->user = User::factory()->create([
+        $this->user = User::factory()->withHomeArea($this->hub)->create([
             'profile_complete' => true,
-            'location_id' => $this->location->id,
             'email_verified_at' => now(),
         ]);
     });

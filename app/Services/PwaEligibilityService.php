@@ -18,7 +18,7 @@ class PwaEligibilityService
      * Evaluate whether the user is eligible for the PWA install prompt.
      *
      * Evaluation order:
-     *  1. Baseline (profile_complete + location_id) — must pass
+     *  1. Baseline (profile_complete + home area) — must pass
      *  2. Trypass events (upcoming game, recent join/create, recent follow received)
      *  3. Score gate (2 of 3: visit_days, game_participation, social_investment)
      *
@@ -95,8 +95,11 @@ class PwaEligibilityService
 
     private function passesBaseline(User $user): bool
     {
+        // A home area, not a legacy location row, is what places a member
+        // (D351). hasHomeArea() is false for the residual columns a deleted
+        // hub leaves behind.
         return $user->profile_complete === true
-            && $user->location_id !== null;
+            && $user->hasHomeArea();
     }
 
     private function detectTrypass(User $user): ?PwaEligibilityResult

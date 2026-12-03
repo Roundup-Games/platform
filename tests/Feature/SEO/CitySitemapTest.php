@@ -34,7 +34,9 @@ use function Pest\Laravel\get;
 // and attaches its locations with inCity(). Saving a Location links nothing
 // and writes no registry row (D366).
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     // Each test builds fresh entries; never serve a stale cached sitemap.
     Cache::flush();
 });

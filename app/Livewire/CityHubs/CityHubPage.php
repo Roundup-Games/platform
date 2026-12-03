@@ -32,6 +32,12 @@ use RalphJSmit\Laravel\SEO\Support\SEOData;
  * Livewire binds route params to mount params by identifier (kebab-case
  * converts to camelCase, nothing else), the same shape as
  * game-systems.show and venues.detail.
+ *
+ * The hero shows how many players are based in the area (S03-T05) — the
+ * real number from the guarded summary, and only when it is at least one.
+ * A hub without members, or one whose cached resolution predates the
+ * count, says nothing on the subject: never a floored or made-up number
+ * (R067). The count plays no part in the qualification guard (D134).
  */
 #[Layout('components.public-layout')]
 class CityHubPage extends Component
@@ -169,8 +175,10 @@ class CityHubPage extends Component
      * (cityhub.viewed). Complements the consent-gated JS SDK's automatic
      * $pageview: the server-side event covers authenticated users AND
      * consented guests (the primary programmatic-SEO audience) under a
-     * namespaced name, so the two streams never double-count. Analytics can
-     * never break the page: every guard no-ops silently and
+     * namespaced name, so the two streams never double-count. Both carry
+     * the three live counts the page showed — sessions, venues, and the
+     * members based in the area (null when the summary does not know it).
+     * Analytics can never break the page: every guard no-ops silently and
      * PostHogClient::capture is internally try/catch-wrapped.
      */
     private function trackPageView(CitySummary $city, int $sessionCount, int $venueCount): void
@@ -180,6 +188,7 @@ class CityHubPage extends Component
             'city' => $city->city,
             'session_count' => $sessionCount,
             'venue_count' => $venueCount,
+            'member_count' => $city->membersCount,
         ]);
 
         $posthog = app(PostHogClient::class);
@@ -205,6 +214,7 @@ class CityHubPage extends Component
                 'locale' => app()->getLocale(),
                 'session_count' => $sessionCount,
                 'venue_count' => $venueCount,
+                'member_count' => $city->membersCount,
                 'is_authenticated' => $user !== null,
             ],
         ]);

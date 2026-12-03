@@ -3,9 +3,9 @@
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
-use App\Models\Location;
 use App\Models\User;
 use App\Models\UserAppVisit;
 use App\Models\UserRelationship;
@@ -14,13 +14,13 @@ use App\Services\PwaEligibilityService;
 beforeEach(function () {
     $this->service = new PwaEligibilityService;
 
-    // Location required for FK constraint on users.location_id
-    $this->location = Location::factory()->create();
+    // A hub for the base member's home area
+    $this->hub = City::factory()->canonical()->create();
 
-    // Base user that passes baseline checks by default
-    $this->user = User::factory()->create([
+    // Base user that passes baseline checks by default: a complete profile
+    // and a home area (D351) — a legacy location row no longer places anyone.
+    $this->user = User::factory()->withHomeArea($this->hub)->create([
         'profile_complete' => true,
-        'location_id' => $this->location->id,
         'email_verified_at' => now(),
     ]);
 
@@ -256,6 +256,75 @@ describe('Score gate combinations', function () {
             ->and($result->source)->toBe('baseline+score')
             ->and($result->reason)->toBe('engagement_threshold_met');
     })->group('smoke');
+});
+
+// ── Baseline: a home area, not a legacy location row ──
+
+describe('Baseline home area', function () {
+    it('rejects a member without a home area even with every engagement signal', function () {
+        $unplaced = User::factory()->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        UserAppVisit::factory()->create([
+            'user_id' => $unplaced->id,
+            'visit_date' => now()->subDay()->toDateString(),
+        ]);
+        UserAppVisit::factory()->create([
+            'user_id' => $unplaced->id,
+            'visit_date' => now()->toDateString(),
+        ]);
+
+        GameParticipant::factory()->create([
+            'game_id' => Game::factory()->create(['date_time' => now()->subDay()])->id,
+            'user_id' => $unplaced->id,
+            'created_at' => now()->subDay(),
+        ]);
+
+        $result = $this->service->isEligible($unplaced);
+
+        expect($result->eligible)->toBeFalse()
+            ->and($result->reason)->toBe('baseline_missing');
+    });
+
+    it('rejects a member whose hub was deleted, residual columns or not', function () {
+        // An admin deleting a hub nulls home_city_id (ON DELETE SET NULL) and
+        // leaves the other home columns behind: that member has no home area.
+        $removed = City::factory()->canonical()->create();
+        $orphaned = User::factory()->withHomeArea($removed)->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+        $removed->delete();
+        $orphaned->refresh();
+
+        expect($orphaned->home_precision)->not->toBeNull();
+
+        $result = $this->service->isEligible($orphaned);
+
+        expect($result->eligible)->toBeFalse()
+            ->and($result->reason)->toBe('baseline_missing');
+    });
+
+    it('accepts a member on a hub that carries no centroid yet', function () {
+        // Declaring a hub is declaring a home area, before the rebuild adopts
+        // the legacy row and gives it a centroid.
+        $legacy = City::factory()->create(['city' => 'Legacy Hub']);
+        $member = User::factory()->withHomeArea($legacy)->create([
+            'profile_complete' => true,
+            'email_verified_at' => now(),
+        ]);
+        Game::factory()->create([
+            'owner_id' => $member->id,
+            'date_time' => now()->addDays(3),
+        ]);
+
+        $result = $this->service->isEligible($member);
+
+        expect($result->eligible)->toBeTrue()
+            ->and($result->reason)->toBe('trypass_game_upcoming');
+    });
 });
 
 // ── Session Caching ────────────────────────────────────

@@ -35,7 +35,9 @@ use Illuminate\Support\Facades\Cache;
 // and writes no registry row (D366), so curation edits the row the fixture
 // made — never one a location save would have provisioned.
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
 });
 

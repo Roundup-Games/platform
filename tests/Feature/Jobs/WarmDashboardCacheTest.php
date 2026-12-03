@@ -3,7 +3,7 @@
 namespace Tests\Feature\Jobs;
 
 use App\Jobs\WarmDashboardCache;
-use App\Models\Location;
+use App\Models\City;
 use App\Models\User;
 use App\Services\DashboardCacheService;
 use App\Services\DashboardModeService;
@@ -23,6 +23,15 @@ class WarmDashboardCacheTest extends TestCase
 
     private const LNG = 13.3777;
 
+    /**
+     * A hub whose centroid is where the old fixtures put the member's linked
+     * location: a member on it has exactly those home coordinates.
+     */
+    private function hubAt(float $latitude, float $longitude): City
+    {
+        return City::factory()->canonical(['latitude' => $latitude, 'longitude' => $longitude])->create();
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -33,14 +42,7 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_warms_contributions_feed_and_opportunities(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-
-        $user = User::factory()->create([
-            'location_id' => $location->id,
-        ]);
+        $user = User::factory()->withHomeArea($this->hubAt(self::LAT, self::LNG))->create();
 
         Log::shouldReceive('info')->atLeast(2);
         Log::shouldReceive('debug')->atLeast(0);
@@ -59,7 +61,7 @@ class WarmDashboardCacheTest extends TestCase
         $this->assertNotNull($feed);
         $this->assertArrayHasKey('items', $feed);
 
-        // Opportunities should be cached (user has a location)
+        // Opportunities should be cached (user has a home area)
         $geohash4 = Geohash::tilePrefix(self::LAT, self::LNG, 4);
         $opportunities = Cache::get("dashboard:opportunities:{$user->id}:{$geohash4}");
         $this->assertNotNull($opportunities);
@@ -69,9 +71,8 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_skips_opportunities_when_user_has_no_location(): void
     {
-        $user = User::factory()->create([
-            'location_id' => null,
-        ]);
+        // No home area: the factory default
+        $user = User::factory()->create();
 
         Log::shouldReceive('info')->atLeast(2);
         Log::shouldReceive('debug')->atLeast(0);
@@ -91,14 +92,11 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_skips_opportunities_when_location_has_no_coordinates(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => null,
-            'longitude' => null,
-        ]);
+        // A hub that carries no centroid (a registry row the rebuild has not
+        // adopted yet): the member is on it but holds no coordinates
+        $hub = City::factory()->create();
 
-        $user = User::factory()->create([
-            'location_id' => $location->id,
-        ]);
+        $user = User::factory()->withHomeArea($hub)->create();
 
         Log::shouldReceive('info')->atLeast(2);
         Log::shouldReceive('debug')->atLeast(0);
@@ -242,14 +240,8 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_warms_newcomer_sections_for_new_user(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-
         // Recently created user with no attended games → newcomer
-        $user = User::factory()->create([
-            'location_id' => $location->id,
+        $user = User::factory()->withHomeArea($this->hubAt(self::LAT, self::LNG))->create([
             'created_at' => now()->subDays(5),
         ]);
 
@@ -264,7 +256,7 @@ class WarmDashboardCacheTest extends TestCase
         $this->assertNotNull(Cache::get("dashboard:newcomer_welcome:{$user->id}"));
         $this->assertNotNull(Cache::get("dashboard:progress_tracker:{$user->id}"));
 
-        // Nearby people should be cached (user has location)
+        // Nearby people should be cached (user has a home area)
         $geohash4 = Geohash::tilePrefix(self::LAT, self::LNG, 4);
         $this->assertNotNull(Cache::get("dashboard:nearby_people:{$user->id}:{$geohash4}"));
 
@@ -276,14 +268,8 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_warms_established_sections_for_old_user(): void
     {
-        $location = Location::factory()->create([
-            'latitude' => self::LAT,
-            'longitude' => self::LNG,
-        ]);
-
         // Old user → established
-        $user = User::factory()->create([
-            'location_id' => $location->id,
+        $user = User::factory()->withHomeArea($this->hubAt(self::LAT, self::LNG))->create([
             'created_at' => now()->subDays(60),
         ]);
 
@@ -298,7 +284,7 @@ class WarmDashboardCacheTest extends TestCase
         $this->assertNotNull(Cache::get("dashboard:host_again:{$user->id}"));
         $this->assertNotNull(Cache::get("dashboard:milestone_cards:{$user->id}"));
 
-        // Nearby people should be cached (user has location)
+        // Nearby people should be cached (user has a home area)
         $geohash4 = Geohash::tilePrefix(self::LAT, self::LNG, 4);
         $this->assertNotNull(Cache::get("dashboard:nearby_people:{$user->id}:{$geohash4}"));
 
@@ -336,9 +322,8 @@ class WarmDashboardCacheTest extends TestCase
     #[Test]
     public function it_skips_nearby_people_when_no_location_regardless_of_mode(): void
     {
-        // Newcomer without location
+        // Newcomer without a home area: the factory default
         $user = User::factory()->create([
-            'location_id' => null,
             'created_at' => now()->subDays(5),
         ]);
 

@@ -2,10 +2,14 @@
 
 namespace Database\Factories;
 
+use App\Enums\HomeAreaPrecision;
+use App\Models\City;
 use App\Models\User;
+use App\Services\Geohash;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * @extends Factory<User>
@@ -92,6 +96,17 @@ class UserFactory extends Factory
             'first_touch_path' => null,
             'signup_content_type' => null,
             'signup_content_slug' => null,
+            // A member's home area (D351): null until a test gives one through
+            // withHomeArea() or HomeAreaService.
+            'home_city_id' => null,
+            'home_precision' => null,
+            'home_latitude' => null,
+            'home_longitude' => null,
+            'home_geohash_4' => null,
+            'home_geohash_5' => null,
+            'home_district' => null,
+            'home_source' => null,
+            'home_set_at' => null,
         ];
     }
 
@@ -114,5 +129,61 @@ class UserFactory extends Factory
             'password' => null,
             'password_set_at' => null,
         ]);
+    }
+
+    /**
+     * A member with a home area (D351, D352), stored the way HomeAreaService
+     * stores it: hub precision when only a hub is given, neighborhood
+     * precision when a cell is given too.
+     *
+     * The columns are derived here from the hub's centroid and the cell's
+     * centre, exactly as the service derives them, and no service is called:
+     * a fixture never resolves a city or asks a geocoder (D366). So the
+     * district stays null, and the source too — a fixture came from none of
+     * the paths a source names. A hub that carries no centroid places its
+     * members nowhere (coordinates and tiles null), as it does for the
+     * service.
+     *
+     * @throws InvalidArgumentException when no hub is given, or the cell is not a 5-character geohash cell
+     */
+    public function withHomeArea(?City $city = null, ?string $cell = null): static
+    {
+        if ($city === null) {
+            throw new InvalidArgumentException('A home area needs a hub: pass the city, and optionally the cell of a neighborhood.');
+        }
+
+        if ($cell !== null && strlen($cell) !== 5) {
+            throw new InvalidArgumentException('A neighborhood is a 5-character geohash cell.');
+        }
+
+        return $this->state(function () use ($city, $cell): array {
+            $latitude = $city->latitude;
+            $longitude = $city->longitude;
+
+            if ($cell !== null) {
+                $centre = Geohash::cellCentre($cell);
+
+                $latitude = sprintf('%.7F', $centre['lat']);
+                $longitude = sprintf('%.7F', $centre['lng']);
+            }
+
+            $placement = $latitude === null || $longitude === null
+                ? ['home_latitude' => null, 'home_longitude' => null, 'home_geohash_4' => null, 'home_geohash_5' => null]
+                : [
+                    'home_latitude' => $latitude,
+                    'home_longitude' => $longitude,
+                    'home_geohash_4' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 4),
+                    'home_geohash_5' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 5),
+                ];
+
+            return [
+                ...$placement,
+                'home_city_id' => $city->getKey(),
+                'home_precision' => ($cell === null ? HomeAreaPrecision::Hub : HomeAreaPrecision::Neighborhood)->value,
+                'home_district' => null,
+                'home_source' => null,
+                'home_set_at' => now(),
+            ];
+        });
     }
 }

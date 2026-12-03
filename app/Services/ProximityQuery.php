@@ -6,6 +6,7 @@ use App\Dto\BBox;
 use App\Dto\ProximityResult;
 use App\Models\Game;
 use App\Models\Location;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -87,6 +88,45 @@ class ProximityQuery
         )))";
 
         return [$sql, [self::EARTH_RADIUS_KM, $centerLat, $centerLat, $centerLng]];
+    }
+
+    /**
+     * Sort an Eloquent query by its Haversine distance from an origin, nearest first.
+     *
+     * Publishes the distance as the `distance_km` column — the alias nearby()
+     * and the venue directory already use — and orders by it, so a limit
+     * applied afterwards keeps the nearest rows instead of an arbitrary cut of
+     * a wider box. Rows that tie on distance (several games at one venue) fall
+     * back to $tieBreaker, so the cut is the same from one run to the next.
+     *
+     * The expression runs on every row the query returns, so the query must
+     * bound its rows first — a tile's neighbourhood or a radius box — never a
+     * bare table.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $query
+     * @param  string  $latColumn  Qualified latitude column, e.g. 'locations.latitude'.
+     * @param  string  $lngColumn  Qualified longitude column, e.g. 'locations.longitude'.
+     * @param  array{lat: float, lng: float}|null  $origin  The point the distances run from; null leaves the query untouched.
+     * @param  string  $tieBreaker  Qualified unique column, e.g. 'games.id'.
+     * @return Builder<TModel>
+     */
+    public static function orderByDistance(Builder $query, string $latColumn, string $lngColumn, ?array $origin, string $tieBreaker): Builder
+    {
+        if ($origin === null) {
+            return $query;
+        }
+
+        [$sql, $bindings] = self::haversineSelectExpression($latColumn, $lngColumn, $origin['lat'], $origin['lng']);
+
+        /** @var literal-string $rawSql */
+        $rawSql = "{$sql} AS distance_km";
+
+        return $query
+            ->selectRaw($rawSql, $bindings)
+            ->orderBy('distance_km')
+            ->orderBy($tieBreaker);
     }
 
     /**

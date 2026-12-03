@@ -5,6 +5,7 @@ use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Livewire\Dashboard;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -235,6 +236,14 @@ describe('Community Feed — empty state', function () {
 
 describe('Community Feed — trending subsection', function () {
     test('trending section appears when friends feed has fewer than 5 items', function () {
+        // The member's home area (D351) so trending can work: the Berlin hub,
+        // its centroid where the trending game's venue is. Replaces the member
+        // beforeEach created; nothing below refers to that one.
+        $this->user = User::factory()
+            ->withHomeArea(City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create())
+            ->create(['created_at' => now()->subDays(60)]);
+        $this->actingAs($this->user);
+
         // Create one friend with one game (< 5 friends items)
         $friend = User::factory()->create(['name' => 'Sam']);
         UserRelationship::create([
@@ -249,12 +258,11 @@ describe('Community Feed — trending subsection', function () {
             'date_time' => now()->addDay(),
         ]);
 
-        // Set up user location so trending can work
+        // The trending game's venue, on the member's tile
         $location = Location::factory()->create([
             'latitude' => 52.5200,
             'longitude' => 13.4050,
         ]);
-        $this->user->update(['location_id' => $location->id]);
 
         // Seed trending cache for the user's geohash tile
         $geohash4 = Geohash::tilePrefix(52.5200, 13.4050, 4);
@@ -334,6 +342,14 @@ describe('Community Feed — trending subsection', function () {
         // (The previous name promised a "fire icon" assertion but the body
         // only asserted trending items non-empty — the icon is a template
         // concern. Renamed to honestly describe the data-level contract.)
+        // The member's home area (D351) so trending can work: the Berlin hub,
+        // its centroid where the trending game's venue is. Replaces the member
+        // beforeEach created; nothing below refers to that one.
+        $this->user = User::factory()
+            ->withHomeArea(City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create())
+            ->create(['created_at' => now()->subDays(60)]);
+        $this->actingAs($this->user);
+
         $friend = User::factory()->create(['name' => 'TrendFriend']);
         UserRelationship::create([
             'user_id' => $this->user->id,
@@ -347,11 +363,11 @@ describe('Community Feed — trending subsection', function () {
             'date_time' => now()->addDay(),
         ]);
 
+        // The trending game's venue, on the member's tile
         $location = Location::factory()->create([
             'latitude' => 52.5200,
             'longitude' => 13.4050,
         ]);
-        $this->user->update(['location_id' => $location->id]);
 
         $geohash4 = Geohash::tilePrefix(52.5200, 13.4050, 4);
         $trendingGame = Game::factory()->create([

@@ -65,6 +65,10 @@ function seamCityQualifyingKoeln(): Location
     return $koeln;
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// File-level on purpose: the city-filter cases below create two hubs each.
+beforeEach(fn () => serializeCityRegistryWrites());
+
 // Delegation coverage for DiscoveryQueryService::getProximityCampaignDistances().
 //
 // The campaign "group by + nearest session" reduction now lives in the shared,

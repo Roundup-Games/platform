@@ -61,4 +61,8 @@ return [
     'content_preview_exact' => 'Spieler sehen die vollständige Adresse: :address',
     'content_preview_area' => 'Spieler sehen bis zum Beitritt nur „In Deinem Umkreis“.',
     'content_preview_heading' => 'Was Spieler sehen',
+    // ── Stadt-Hub: Spieler in der Gegend (M086/S03-T05) ────────────────────
+    // Zeigt die Hub-Überschrift nur bei mindestens einem Spieler — die echte
+    // Zahl, nie geglättet (R067). trans_choice() füllt :count.
+    'content_players_based_in_this_area' => '{1} :count Spieler in dieser Gegend ansässig|[2,*] :count Spieler in dieser Gegend ansässig',
 ];

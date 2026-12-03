@@ -8,6 +8,7 @@ use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -125,6 +126,40 @@ class DashboardDiscoveryServiceTest extends TestCase
 
         $ids = array_column($results, 'id');
         $this->assertNotContains($game->id, $ids);
+    }
+
+    public function test_nearby_noteworthy_keeps_the_nearest_game_when_the_neighbourhood_has_more_games_than_the_candidate_limit(): void
+    {
+        // The viewer lives inside Berlin's u33d tile, which they share with the nearest game.
+        $viewer = User::factory()->withHomeArea(
+            City::factory()->canonical(['latitude' => 52.52, 'longitude' => 13.405])->create(),
+        )->create();
+        $geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
+        $owner = User::factory()->create();
+
+        // Twenty games across the northern edge fill the candidate limit of twenty.
+        $far = Location::factory()->create(['latitude' => 52.70, 'longitude' => 13.60]);
+        Game::factory()->withoutGameSystems()->count(20)->create([
+            'owner_id' => $owner->id,
+            'location_id' => $far->id,
+            'date_time' => now()->addDays(5),
+            'max_players' => 6,
+        ]);
+
+        // Created last: without an order the limit cuts it. It starts within
+        // two days, so relevance alone would rank it first.
+        $near = Location::factory()->create(['latitude' => 52.53, 'longitude' => 13.405]);
+        $nearest = Game::factory()->withoutGameSystems()->create([
+            'owner_id' => $owner->id,
+            'location_id' => $near->id,
+            'date_time' => now()->addHours(24),
+            'max_players' => 6,
+        ]);
+
+        $results = $this->service->getNearbyNoteworthy($viewer, $geohash4);
+
+        $this->assertCount(6, $results);
+        $this->assertSame($nearest->id, $results[0]['id'], 'The limit keeps the nearest game, and its relevance ranks it first');
     }
 
     public function test_nearby_noteworthy_returns_correct_entry_shape(): void
@@ -405,13 +440,12 @@ class DashboardDiscoveryServiceTest extends TestCase
 
     public function test_nearby_noteworthy_computes_distance_km(): void
     {
-        // Give user a location
-        $userLocation = Location::factory()->create([
-            'latitude' => 52.5200,
-            'longitude' => 13.4050,
-        ]);
-        $this->user->update(['location_id' => $userLocation->id]);
-        $this->user->refresh();
+        // Give the member a home area (D351): a hub whose centroid is where
+        // the old fixture put the linked location. Replaces the unpositioned
+        // member setUp creates; nothing below refers to that one.
+        $this->user = User::factory()
+            ->withHomeArea(City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create())
+            ->create();
 
         $otherUser = User::factory()->create();
 

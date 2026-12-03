@@ -670,13 +670,20 @@ class Game extends Model implements HasMedia, TicketSubject
     }
 
     /**
-     * Scope to nearby scheduled games in a geohash tile.
+     * Scope to nearby scheduled games in a geohash tile and its eight
+     * neighbours.
      *
      * The shared scaffold behind the dashboard "nearby noteworthy",
      * "newcomer matches", and "trending nearby" computers: locations join +
-     * geohash bbox + scheduled status + 14-day window + participant_count
+     * neighbourhood bbox + scheduled status + 14-day window + participant_count
      * subquery. Callers compose their own exclude-sets, visibility,
      * eager-loads, limit, and scoring on top.
+     *
+     * The box is the tile's neighbourhood, not the tile alone (D361): a game
+     * a few hundred metres across the tile edge is nearby too. Nine tiles are
+     * wide, so a caller that limits the candidates must order them nearest
+     * first — an unordered limit lets the far side of a neighbouring tile
+     * push a nearer game out of the list.
      *
      * @param  Builder<static>  $query
      * @param  string  $geohash4  The geohash tile prefix (4 chars)
@@ -687,6 +694,8 @@ class Game extends Model implements HasMedia, TicketSubject
      *                                 by participation as social proof of activity, not as a join
      *                                 target, so full games are intentionally surfaced.
      * @return Builder<static>
+     *
+     * @throws \InvalidArgumentException When the tile is empty or holds a character outside the geohash alphabet
      */
     public function scopeNearbyOpen(Builder $query, string $geohash4, ?\DateTimeInterface $until = null, bool $requireCapacity = true): Builder
     {
@@ -695,7 +704,7 @@ class Game extends Model implements HasMedia, TicketSubject
             ->whereColumn('game_participants.game_id', 'games.id')
             ->where('game_participants.status', ParticipantStatus::Approved->value);
 
-        $query = Geohash::applyBounds(
+        $query = Geohash::applyNeighbourhood(
             $query
                 ->select('games.*')
                 ->selectSub($participantCountSubquery, 'participant_count')

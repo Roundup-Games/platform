@@ -2,6 +2,7 @@
 
 use App\Filament\Resources\CityResource;
 use App\Filament\Resources\CityResource\Pages\EditCity;
+use App\Filament\Resources\CityResource\Pages\ListCities;
 use App\Models\City;
 use App\Models\Location;
 use App\Models\User;
@@ -66,7 +67,9 @@ function cityResourceResolvedBerlin(): City
     ]);
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     seedRoles();
 
     setPermissionsTeamId(null);
@@ -283,5 +286,26 @@ describe('CityResource — canonical identity', function () {
             'featured' => true,
             'curation_state' => 'curated',
         ]);
+    });
+});
+
+// ── Member count snapshot ─────────────────────────────
+
+// The cities table shows the member count the scheduled recompute
+// snapshots (S03-T05): the stored column as it is — a real number where
+// the recompute has written one, and no number where it has not.
+describe('CityResource — member count', function () {
+    test('lists the snapshot member count of each hub', function () {
+        $berlin = createHubCity('Berlin', 52.5200, 13.4050);
+        $hamburg = createHubCity('Hamburg', 53.5511, 9.9937);
+        City::query()->whereKey($berlin->getKey())->update(['members_count' => 4]);
+
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListCities::class)
+            ->assertCanRenderTableColumn('members_count')
+            ->assertTableColumnStateSet('members_count', 4, $berlin)
+            // Not yet recomputed: no count — never a floored zero.
+            ->assertTableColumnStateSet('members_count', null, $hamburg);
     });
 });

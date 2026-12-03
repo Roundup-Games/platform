@@ -76,6 +76,12 @@
 #                                 'Hand-rolled on purpose:' on one of the
 #                                 three lines above — participant rows
 #                                 come from the factories (D341/D342)
+#   INV-19 home-area writes       -> users.home_* (a member's position) is
+#                                 written only in HomeAreaService and
+#                                 cleared in UserAnonymizationService; the
+#                                 columns are $fillable for the factory
+#                                 state, so a stray write is a grep, not
+#                                 a type (D351, M086)
 #
 # Scope: app/, resources/, routes/, tests/ as noted per check. Patterns use
 # fixed strings where possible (grep -F) to stay bash-safe.
@@ -468,6 +474,26 @@ if [ -z "$inv18_unmarked" ]; then
     pass "INV-18 participant fixtures come from the recipes ($inv18_total hand-rolled create(s), each stating why)"
 else
     fail "INV-18 hand-rolled participant create with no 'Hand-rolled on purpose:' reason on the three lines above:$inv18_unmarked. Build the row with GameParticipant::factory()/CampaignParticipant::factory() (a named state for anything but the recipe row), or mark the call '// Hand-rolled on purpose: <key it omits, why>'."
+fi
+
+# --- INV-19: a member's home area is written only where it belongs ----------
+# M086 (D351): the home_* columns are a member's position. HomeAreaService is
+# the single writer — the onboarding area screen, the profile editor, the
+# dashboard re-ask and the cut-over backfill all go through it — and
+# UserAnonymizationService clears them with the rest of the profile. The nine
+# columns are $fillable because the factory state (UserFactory::homeArea, in
+# database/factories — outside app/) fills them directly, so nothing else
+# stops a future User::update([...]) from moving a member: this tripwire does.
+# The dev seeder (app/Console/Dev) is scope-excluded, as INV-15 excludes it.
+# Array-key and property assignments are policed; the $casts lines in
+# User.php are not writes. Multi-hop chains with variable arrays can evade
+# this — the allowlist is the policy; review enforces what grep cannot see.
+home_sanctioned='^app/Services/(HomeAreaService|UserAnonymizationService)\.php:'
+home_writes=$(grep -rnE "['\"]home_(city_id|precision|latitude|longitude|geohash_4|geohash_5|district|source|set_at)['\"]\s*=>|->home_(city_id|precision|latitude|longitude|geohash_4|geohash_5|district|source|set_at)\s*=[^=]" app/ --include='*.php' 2>/dev/null | grep -v '^app/Console/Dev/' | grep -vE ':[0-9]+:\s*(\*|//)' | grep -vE "^app/Models/User\.php:[0-9]+:\s*'home_[a-z_0-9]+'\s*=>\s*('[^']*'|[A-Za-z\\]+::class),?\s*$" | grep -vE "$home_sanctioned" | sort)
+if [ -z "$home_writes" ]; then
+    pass "INV-19 home-area columns written only in HomeAreaService / UserAnonymizationService"
+else
+    fail "INV-19 home-area column written outside HomeAreaService / UserAnonymizationService: $(echo "$home_writes" | tr '\n' ' '). A member's position is HomeAreaService's to write (setHub / setNeighborhood / clear / moveHub); anonymisation clears it; the factory state lives in database/factories."
 fi
 
 # --- Summary ----------------------------------------------------------------

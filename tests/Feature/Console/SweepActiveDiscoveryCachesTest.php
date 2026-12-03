@@ -1,22 +1,23 @@
 <?php
 
 use App\Jobs\UpdateUserDiscoveryCache;
-use App\Models\Location;
+use App\Models\City;
 use App\Models\NearbyDiscoveryView;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
+// Every swept member carries a home area (D351) on a hub with a centroid:
+// the sweep compares the cached tile with the member's home tile, and a
+// member without a home area — or on a hub without a centroid — is skipped.
 describe('SweepActiveDiscoveryCaches command', function () {
     it('runs with --dry-run without dispatching jobs', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
-        // Use a geohash guaranteed to differ from the location's computed one
+        // Use a geohash guaranteed to differ from the home area's tile
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
             'last_discovery_view' => now()->subMinutes(5),
@@ -34,12 +35,10 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('dispatches jobs for users with changed geohash', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
-        // Use a geohash guaranteed to differ from the location's computed one
+        // Use a geohash guaranteed to differ from the home area's tile
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
             'last_discovery_view' => now()->subMinutes(5),
@@ -58,13 +57,11 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('skips users whose cached geohash matches current location', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $actualGeohash = $location->fresh()->geohash_4;
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
-        // Use the actual geohash from the location → should be skipped
+        $actualGeohash = $user->geohash4();
+        // Use the actual geohash of the home area → should be skipped
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
             'last_discovery_view' => now()->subMinutes(5),
@@ -81,10 +78,8 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('skips users without profile_complete', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => false,
-            'location_id' => $location->id,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
@@ -99,12 +94,12 @@ describe('SweepActiveDiscoveryCaches command', function () {
         Queue::assertNotPushed(UpdateUserDiscoveryCache::class);
     });
 
-    it('skips users without location_id', function () {
+    it('skips users without a home area', function () {
         Queue::fake();
 
+        // No home area: the factory default
         $user = User::factory()->create([
             'profile_complete' => true,
-            'location_id' => null,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
@@ -122,10 +117,8 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('skips users outside the lookback window', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
@@ -143,10 +136,8 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('respects custom --window option', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
@@ -170,10 +161,8 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('dispatches for users with null cached geohash but valid location', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,
@@ -191,10 +180,8 @@ describe('SweepActiveDiscoveryCaches command', function () {
     it('logs structured sweep started and completed fields', function () {
         Queue::fake();
 
-        $location = Location::factory()->create();
-        $user = User::factory()->create([
+        $user = User::factory()->withHomeArea(City::factory()->canonical()->create())->create([
             'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
         NearbyDiscoveryView::create([
             'user_id' => $user->id,

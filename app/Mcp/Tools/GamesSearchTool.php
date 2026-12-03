@@ -9,7 +9,6 @@ use App\Enums\McpAbility;
 use App\Mcp\Concerns\BuildsGamePayloads;
 use App\Mcp\Concerns\ResolvesActingUser;
 use App\Models\Game;
-use App\Models\Location;
 use App\Models\User;
 use App\Services\DiscoveryQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -35,13 +34,13 @@ use Laravel\Mcp\Server\Tool;
  * appear only where the web feed would show them to this user.
  *
  * Proximity works like the web fallback: the origin is the acting user's
- * saved profile location (agents have no browser geolocation), and an
- * inert radius or missing location simply skips the proximity constraint
+ * home area (agents have no browser geolocation), and an
+ * inert radius or missing home area simply skips the proximity constraint
  * — reported via `proximity` in the payload so an agent understands why
  * radius did not narrow results.
  */
 #[Name(self::NAME)]
-#[Description('Searches upcoming games open for discovery: the same result set this user sees on the website, scoped to their visibility. Filters: q (free text), city (city-hub slug), radius (km around the user\'s saved profile location: 0, 10, 25, or 50), language (defaults to the user\'s preferred language, then the platform default), experience level, game_system (game system UUID), date window (upcoming, this_week, this_month). Returns compact rows: id, name, date, systems, seats, city, and a link to the web detail page.')]
+#[Description('Searches upcoming games open for discovery: the same result set this user sees on the website, scoped to their visibility. Filters: q (free text), city (city-hub slug), radius (km around the user\'s home area: 0, 10, 25, or 50), language (defaults to the user\'s preferred language, then the platform default), experience level, game_system (game system UUID), date window (upcoming, this_week, this_month). Returns compact rows: id, name, date, systems, seats, city, and a link to the web detail page.')]
 class GamesSearchTool extends Tool
 {
     use BuildsGamePayloads;
@@ -144,7 +143,7 @@ class GamesSearchTool extends Tool
         return [
             'q' => $schema->string()->max(200)->description('Free-text search on game name and description.'),
             'city' => $schema->string()->max(100)->description('City-hub slug filter (e.g. a city from the platform\'s city directory).'),
-            'radius' => $schema->integer()->enum([0, ...DiscoveryQueryService::RADIUS_OPTIONS])->description('Radius in kilometres around the user\'s saved profile location. 0 disables the proximity filter. Inert when the user has no saved location.'),
+            'radius' => $schema->integer()->enum([0, ...DiscoveryQueryService::RADIUS_OPTIONS])->description('Radius in kilometres around the user\'s home area. 0 disables the proximity filter. Inert when the user has no home area.'),
             'language' => $schema->string()->enum(ContentLanguage::class)->description('Content language filter. Defaults to the user\'s preferred language, falling back to the platform default for users without one (unlike the website, which follows the visited locale).'),
             'experience' => $schema->string()->enum(ExperienceLevel::class)->description('Experience level filter.'),
             'game_system' => $schema->string()->description('Game system UUID to filter by.'),
@@ -155,8 +154,8 @@ class GamesSearchTool extends Tool
     }
 
     /**
-     * The proximity origin for an agent call: the acting user's saved
-     * profile location — exactly the web fallback branch of
+     * The proximity origin for an agent call: the acting user's home area
+     * — exactly the web fallback branch of
      * ManagesDiscoveryFilters::resolveSearchOrigin() when browser
      * geolocation is unavailable (which it always is for an agent).
      *
@@ -164,18 +163,12 @@ class GamesSearchTool extends Tool
      */
     private function profileOrigin(User $user): array
     {
-        $locationId = $user->location_id;
+        $home = $user->homeCoordinates();
 
-        if ($locationId === null || $locationId === '') {
+        if ($home === null) {
             return [null, null, false];
         }
 
-        $location = Location::query()->find($locationId);
-
-        if ($location === null) {
-            return [null, null, false];
-        }
-
-        return [(float) $location->latitude, (float) $location->longitude, true];
+        return [$home['lat'], $home['lng'], true];
     }
 }

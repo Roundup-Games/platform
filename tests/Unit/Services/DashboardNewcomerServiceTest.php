@@ -4,6 +4,7 @@ namespace Tests\Unit\Services;
 
 use App\Enums\GameStatus;
 use App\Enums\ParticipantStatus;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\GameSystem;
@@ -56,16 +57,49 @@ class DashboardNewcomerServiceTest extends TestCase
         $this->assertSame('Adventurer', $result['first_name']);
     }
 
-    public function test_compute_welcome_data_returns_city_from_location(): void
+    public function test_compute_welcome_data_returns_city_from_home_area(): void
     {
-        $user = $this->makeUser();
-        $location = $this->makeLocation('Berlin', 52.52, 13.405);
-        $user->setRelation('linkedLocation', $location);
+        // The member's home area is their position (D351): the hub names the
+        // city and its centroid places them.
+        $berlin = $this->makeHubAt(52.52, 13.405, 'Berlin');
+        $user = $this->makeMemberOn($berlin);
 
         $result = $this->service->computeWelcomeData($user);
 
         $this->assertSame('Berlin', $result['city']);
         $this->assertTrue($result['has_location']);
+    }
+
+    public function test_compute_welcome_data_names_a_hub_without_a_centroid_but_reports_no_position(): void
+    {
+        // A legacy registry row carries no centroid until the rebuild adopts
+        // it: a member put on it belongs to the city but is placed nowhere.
+        $legacy = City::factory()->create(['city' => 'Legacy Hub']);
+        $user = $this->makeMemberOn($legacy);
+
+        $result = $this->service->computeWelcomeData($user);
+
+        $this->assertSame('Legacy Hub', $result['city']);
+        $this->assertFalse($result['has_location']);
+        $this->assertSame(0, $result['matching_games_count']);
+    }
+
+    public function test_compute_welcome_data_ignores_the_residual_columns_of_a_deleted_hub(): void
+    {
+        // An admin deleting a hub nulls home_city_id (ON DELETE SET NULL) and
+        // leaves the other home columns behind: that member has no position.
+        $hub = $this->makeHubAt(52.52, 13.405, 'Gone Hub');
+        $user = $this->makeMemberOn($hub);
+        $hub->delete();
+        $user->refresh();
+
+        $this->assertNotNull($user->home_geohash_4, 'Fixture: the residual tile is still on the row');
+
+        $result = $this->service->computeWelcomeData($user);
+
+        $this->assertNull($result['city']);
+        $this->assertFalse($result['has_location']);
+        $this->assertSame(0, $result['matching_games_count']);
     }
 
     public function test_compute_welcome_data_detects_no_location(): void
@@ -123,9 +157,7 @@ class DashboardNewcomerServiceTest extends TestCase
 
     public function test_welcome_message_key_with_matches(): void
     {
-        $user = $this->makeUser();
-        $location = $this->makeLocation('Berlin', 52.52, 13.405);
-        $user->setRelation('linkedLocation', $location);
+        $user = $this->makeMemberOn($this->makeHubAt(52.52, 13.405, 'Berlin'));
 
         // No preferred systems => no matches
         $result = $this->service->computeWelcomeData($user);
@@ -307,21 +339,11 @@ class DashboardNewcomerServiceTest extends TestCase
 
     public function test_compute_nearby_people_finds_nearby_users(): void
     {
-        // Create a user in Berlin
-        $location = Location::create([
-            'name' => 'Berlin Test',
-            'city' => 'Berlin',
-            'latitude' => 52.52,
-            'longitude' => 13.405,
-            'geohash_4' => 'u33d',
-        ]);
+        // A member whose home area is a Berlin hub
+        $berlin = $this->makeHubAt(52.52, 13.405, 'Berlin');
 
-        $nearbyUser = User::create([
+        $nearbyUser = $this->makeMemberOn($berlin, [
             'name' => 'Nearby User',
-            'email' => 'nearby-'.Str::random(8).'@test.com',
-            'password' => bcrypt('password'),
-            'profile_complete' => true,
-            'location_id' => $location->id,
         ]);
 
         $system = GameSystem::create(['name' => 'Nearby System', 'slug' => 'nearby-sys-'.Str::random(8)]);
@@ -351,22 +373,12 @@ class DashboardNewcomerServiceTest extends TestCase
 
     public function test_compute_nearby_people_limits_to_six(): void
     {
-        $location = Location::create([
-            'name' => 'Crowded City',
-            'city' => 'Crowded',
-            'latitude' => 50.0,
-            'longitude' => 10.0,
-            'geohash_4' => 'u0zz',
-        ]);
+        $crowded = $this->makeHubAt(50.0, 10.0, 'Crowded');
 
-        // Create 8 nearby users
+        // Create 8 nearby members
         for ($i = 0; $i < 8; $i++) {
-            User::create([
+            $this->makeMemberOn($crowded, [
                 'name' => "Crowded User $i",
-                'email' => "crowded-{$i}-".Str::random(8).'@test.com',
-                'password' => bcrypt('password'),
-                'profile_complete' => true,
-                'location_id' => $location->id,
             ]);
         }
 
@@ -376,6 +388,80 @@ class DashboardNewcomerServiceTest extends TestCase
         $result = $this->service->computeNearbyPeople($user, $geohash4);
 
         $this->assertLessThanOrEqual(6, count($result['people']));
+    }
+
+    public function test_compute_nearby_people_ignores_the_residual_columns_of_a_deleted_hub(): void
+    {
+        // Two hubs at one point: one is deleted, which nulls its members'
+        // home_city_id and leaves their tile and coordinates on the row. Only
+        // the member whose hub survives is nearby.
+        $geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
+        $kept = $this->makeHubAt(52.52, 13.405, 'Kept Hub');
+        $removed = $this->makeHubAt(52.52, 13.405, 'Removed Hub');
+
+        $placed = $this->makeMemberOn($kept, ['name' => 'Still Placed']);
+        $orphaned = $this->makeMemberOn($removed, ['name' => 'Hub Deleted']);
+        $removed->delete();
+        $orphaned->refresh();
+
+        $this->assertNull($orphaned->home_city_id);
+        $this->assertSame($geohash4, $orphaned->home_geohash_4, 'Fixture: the residual tile is in the queried tile');
+
+        $result = $this->service->computeNearbyPeople($this->makeUser(), $geohash4);
+
+        $ids = array_column($result['people'], 'id');
+        $this->assertContains($placed->id, $ids);
+        $this->assertNotContains($orphaned->id, $ids, 'A member without a hub has no position, residual columns or not');
+    }
+
+    public function test_compute_nearby_people_finds_a_member_just_across_the_tile_edge(): void
+    {
+        $viewer = $this->makeMemberOn($this->makeHubAt(52.52, 13.405, 'Home Hub'));
+        $geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
+
+        // 0.001° of latitude is about 110 m north of the tile's edge.
+        $edge = Geohash::prefixBounds($geohash4)->maxLat;
+        $across = $this->makeMemberOn($this->makeHubAt($edge + 0.001, 13.405, 'Across Hub'), [
+            'name' => 'Across the Edge',
+        ]);
+
+        $this->assertNotSame($geohash4, $across->home_geohash_4, 'Fixture: the member is in the adjacent tile');
+
+        $result = $this->service->computeNearbyPeople($viewer, $geohash4);
+
+        $this->assertSame([$across->id], array_column($result['people'], 'id'), 'A member 110 m across the edge is nearby');
+        $this->assertSame(1, $result['total_nearby']);
+    }
+
+    public function test_compute_nearby_people_keep_the_nearest_members_when_the_neighbourhood_has_more_members_than_the_candidate_limit(): void
+    {
+        $viewer = $this->makeMemberOn($this->makeHubAt(52.52, 13.405, 'Viewer Hub'));
+        $geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
+
+        // Fifty members across the northern edge fill the candidate limit of fifty.
+        $farHub = $this->makeHubAt(52.70, 13.60, 'Far Hub');
+        $farMembers = User::factory()->withHomeArea($farHub)->count(50)->create([
+            'profile_complete' => true,
+        ]);
+
+        // Created last: without an order the limit cuts them. The nearest
+        // shares a favourite system with the viewer, so taste alone would
+        // rank them first.
+        $system = GameSystem::create(['name' => 'Shared System', 'slug' => 'shared-sys-'.Str::random(8)]);
+        $viewer->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
+        $nearest = $this->makeMemberOn($this->makeHubAt(52.53, 13.405, 'Near Hub'), [
+            'name' => 'Nearest Member',
+        ]);
+        $nearest->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
+
+        $this->assertSame($geohash4, $nearest->home_geohash_4, 'Fixture: the nearest member shares the viewer\'s tile');
+        $this->assertNotSame($geohash4, $farMembers->first()->home_geohash_4, 'Fixture: the far members are across the edge');
+
+        $result = $this->service->computeNearbyPeople($viewer, $geohash4);
+
+        $this->assertSame(50, $result['total_nearby']);
+        $this->assertSame($nearest->id, $result['people'][0]['id'], 'The limit keeps the nearest members, and taste ranks the nearest first');
+        $this->assertSame(1, $result['people'][0]['shared_systems_count']);
     }
 
     // ── computePreferenceWeightedMatches ────────────────────────────────
@@ -426,9 +512,8 @@ class DashboardNewcomerServiceTest extends TestCase
             'visibility' => 'public',
         ]);
 
-        $user = $this->makeUser();
-        $userLocation = $this->makeLocation('User City', 51.0, 10.0);
-        $user->setRelation('linkedLocation', $userLocation);
+        // The member's home area sits where the games are played
+        $user = $this->makeMemberOn($this->makeHubAt(51.0, 10.0, 'User City'));
         $user->gameSystemPreferences()->attach($system->id, ['preference_type' => 'favorite']);
 
         $geohash4 = Geohash::tilePrefix(51.0, 10.0, 4);
@@ -440,8 +525,41 @@ class DashboardNewcomerServiceTest extends TestCase
         $matchedGame = collect($result['games'])->first(fn ($g) => $g['id'] === $game->id);
         $this->assertNotNull($matchedGame);
         $this->assertTrue($matchedGame['relevance_tags']['matches_your_taste']);
+        // The distance is measured from the home coordinates: the venue and
+        // the hub share a point, so it is zero rather than absent.
+        $this->assertSame(0.0, $matchedGame['distance_km']);
 
         $user->gameSystemPreferences()->detach();
+    }
+
+    public function test_preference_matches_keep_the_nearest_game_when_the_neighbourhood_has_more_games_than_the_candidate_limit(): void
+    {
+        $viewer = $this->makeMemberOn($this->makeHubAt(52.52, 13.405, 'Viewer Hub'));
+        $geohash4 = Geohash::tilePrefix(52.52, 13.405, 4);
+        $owner = $this->makeUser();
+
+        // Thirty games across the northern edge fill the candidate limit of thirty.
+        $far = Location::factory()->create(['latitude' => 52.70, 'longitude' => 13.60]);
+        Game::factory()->withoutGameSystems()->count(30)->create([
+            'owner_id' => $owner->id,
+            'location_id' => $far->id,
+            'date_time' => now()->addDays(5),
+            'max_players' => 6,
+        ]);
+
+        // Created last: without an order the limit cuts it.
+        $near = Location::factory()->create(['latitude' => 52.53, 'longitude' => 13.405]);
+        $nearest = Game::factory()->withoutGameSystems()->create([
+            'owner_id' => $owner->id,
+            'location_id' => $near->id,
+            'date_time' => now()->addDays(5),
+            'max_players' => 6,
+        ]);
+
+        $result = $this->service->computePreferenceWeightedMatches($viewer, $geohash4);
+
+        $this->assertSame(30, $result['total_nearby']);
+        $this->assertSame($nearest->id, $result['games'][0]['id'], 'The limit keeps the nearest games, and proximity ranks the nearest first');
     }
 
     // ── Scoring and relevance tags ──────────────────────────────────────
@@ -498,9 +616,8 @@ class DashboardNewcomerServiceTest extends TestCase
             'visibility' => 'public',
         ]);
 
-        $user = $this->makeUser();
-        $userLocation = $this->makeLocation('User City', 50.0, 10.0);
-        $user->setRelation('linkedLocation', $userLocation);
+        // The member's home area sits where the games are played
+        $user = $this->makeMemberOn($this->makeHubAt(50.0, 10.0, 'User City'));
         $user->gameSystemPreferences()->attach($preferredSystem->id, ['preference_type' => 'favorite']);
 
         $geohash4 = Geohash::tilePrefix(50.0, 10.0, 4);
@@ -678,12 +795,7 @@ class DashboardNewcomerServiceTest extends TestCase
 
     public function test_nearby_people_sorted_by_compatibility(): void
     {
-        $location = Location::create([
-            'name' => 'Compat City',
-            'city' => 'Compat City',
-            'latitude' => 52.0,
-            'longitude' => 13.0,
-        ]);
+        $compat = $this->makeHubAt(52.0, 13.0, 'Compat City');
 
         $system1 = GameSystem::create(['name' => 'Compat Sys 1', 'slug' => 'compat-sys1-'.Str::random(8)]);
         $system2 = GameSystem::create(['name' => 'Compat Sys 2', 'slug' => 'compat-sys2-'.Str::random(8)]);
@@ -698,13 +810,7 @@ class DashboardNewcomerServiceTest extends TestCase
         ]);
 
         // Candidate A: shares 3 systems (most compatible)
-        $candidateA = User::create([
-            'name' => 'Three Shared',
-            'email' => 'compat-a-'.Str::random(8).'@test.com',
-            'password' => bcrypt('password'),
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
+        $candidateA = $this->makeMemberOn($compat, ['name' => 'Three Shared']);
         $candidateA->gameSystemPreferences()->attach([
             $system1->id => ['preference_type' => 'favorite'],
             $system2->id => ['preference_type' => 'favorite'],
@@ -712,13 +818,7 @@ class DashboardNewcomerServiceTest extends TestCase
         ]);
 
         // Candidate B: shares 1 system
-        $candidateB = User::create([
-            'name' => 'One Shared',
-            'email' => 'compat-b-'.Str::random(8).'@test.com',
-            'password' => bcrypt('password'),
-            'profile_complete' => true,
-            'location_id' => $location->id,
-        ]);
+        $candidateB = $this->makeMemberOn($compat, ['name' => 'One Shared']);
         $candidateB->gameSystemPreferences()->attach([
             $system1->id => ['preference_type' => 'favorite'],
         ]);
@@ -753,13 +853,23 @@ class DashboardNewcomerServiceTest extends TestCase
         return $user;
     }
 
-    private function makeLocation(string $city, float $lat, float $lng): Location
+    /**
+     * A hub whose centroid is the given point: a member put on it is stored
+     * at exactly that point, at the column's seven decimals.
+     */
+    private function makeHubAt(float $lat, float $lng, string $name): City
     {
-        $location = new Location;
-        $location->city = $city;
-        $location->latitude = $lat;
-        $location->longitude = $lng;
+        return City::factory()->canonical(['city' => $name, 'latitude' => $lat, 'longitude' => $lng])->create();
+    }
 
-        return $location;
+    /**
+     * A member with a complete profile whose home area is the given hub.
+     */
+    private function makeMemberOn(City $hub, array $attributes = []): User
+    {
+        return User::factory()->withHomeArea($hub)->create([
+            'profile_complete' => true,
+            ...$attributes,
+        ]);
     }
 }

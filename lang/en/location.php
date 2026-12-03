@@ -61,4 +61,8 @@ return [
     'content_preview_exact' => 'Players will see the full address: :address',
     'content_preview_area' => 'Players will see only "In your area" until they join.',
     'content_preview_heading' => 'What players will see',
+    // ── City hub: players based in the area (M086/S03-T05) ────────────────
+    // A hub's hero shows this only when the count is at least one — the real
+    // number, never floored (R067). trans_choice() fills :count.
+    'content_players_based_in_this_area' => '{1} :count player based in this area|[2,*] :count players based in this area',
 ];

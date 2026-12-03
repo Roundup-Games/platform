@@ -24,7 +24,12 @@ use function Pest\Laravel\get;
 
 uses(CapturesLogRecords::class);
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// Two cases create a hub row with a fixed slug AND a pinned OSM id — one
+// INSERT holds the slug while it waits on the triple — one of them plus a
+// fixed cell.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     seedRoles();
 
     setPermissionsTeamId(null);

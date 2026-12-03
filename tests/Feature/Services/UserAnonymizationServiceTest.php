@@ -6,6 +6,7 @@ use App\Jobs\DeletePostHogUserData;
 use App\Models\AttendanceReport;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
+use App\Models\City;
 use App\Models\Event;
 use App\Models\EventRegistration;
 use App\Models\Game;
@@ -14,6 +15,7 @@ use App\Models\GameSystem;
 use App\Models\GmSocialLink;
 use App\Models\LinkedAccount;
 use App\Models\LocalSubscription;
+use App\Models\Location;
 use App\Models\MembershipType;
 use App\Models\NearbyDiscoveryView;
 use App\Models\PushSubscription;
@@ -22,7 +24,10 @@ use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\User;
 use App\Models\UserAppVisit;
+use App\Services\CityDirectoryService;
+use App\Services\HomeAreaService;
 use App\Services\UserAnonymizationService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Tests\Traits\CreatesGameInstances;
@@ -30,6 +35,19 @@ use Tests\Traits\CreatesTeams;
 use Tests\Traits\CreatesUsers;
 
 uses(CreatesUsers::class, CreatesGameInstances::class, CreatesTeams::class);
+
+/**
+ * Every home-area column of the user row (D351).
+ *
+ * @return list<string>
+ */
+function anonymizedHomeAreaColumns(): array
+{
+    return [
+        'home_city_id', 'home_precision', 'home_latitude', 'home_longitude',
+        'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at',
+    ];
+}
 
 describe('UserAnonymizationService integration', function () {
     beforeEach(function () {
@@ -284,7 +302,9 @@ describe('UserAnonymizationService integration', function () {
     });
 
     it('strips all PII from user row and sets anonymized_at', function () {
-        $user = User::factory()->create([
+        // With a declared home area: it is geographic data and goes with the rest.
+        $hub = City::factory()->canonical()->create();
+        $user = User::factory()->withHomeArea($hub, 'u33dc')->create([
             'name' => 'Jane Doe',
             'email' => 'jane@example.com',
             'phone' => '+1234567890',
@@ -294,9 +314,13 @@ describe('UserAnonymizationService integration', function () {
             'avatar_url' => 'https://example.com/avatar.jpg',
             'profile_complete' => true,
             'email_verified_at' => now(),
+            'home_district' => 'Kreuzberg',
         ]);
 
         $userId = $user->id;
+
+        expect($user->hasHomeArea())->toBeTrue()
+            ->and($user->home_district)->toBe('Kreuzberg');
 
         $service = app(UserAnonymizationService::class);
         $service->anonymize($user);
@@ -310,9 +334,14 @@ describe('UserAnonymizationService integration', function () {
             ->and($fresh->pronouns)->toBeNull()
             ->and($fresh->avatar_url)->toBeNull()
             ->and($fresh->bio)->toBeNull()
-            // users.location JSON column was dropped — location_id is the only
-            // geographic field left to strip.
+            // Geographic data is stripped in full: the legacy location_id and
+            // every home-area column (D351). Nothing answers a position any more.
             ->and($fresh->location_id)->toBeNull()
+            ->and($fresh->only(anonymizedHomeAreaColumns()))->toBe(array_fill_keys(anonymizedHomeAreaColumns(), null))
+            ->and($fresh->hasHomeArea())->toBeFalse()
+            ->and($fresh->geohash4())->toBeNull()
+            ->and($fresh->homeCoordinates())->toBeNull()
+            ->and($fresh->homeArea())->toBeNull()
             ->and($fresh->anonymized_at)->not->toBeNull()
             ->and($fresh->email_verified_at)->toBeNull()
             ->and($fresh->profile_complete)->toBeFalse()
@@ -417,6 +446,11 @@ describe('UserAnonymizationService integration', function () {
             ['name' => 'Rich User', 'phone' => '+15551234567', 'bio' => 'Test bio', 'profile_complete' => true],
         );
         $userId = $user->id;
+
+        // The member declared a home area through its single writer.
+        app(HomeAreaService::class)->setHub($user, City::factory()->canonical()->create(), HomeAreaService::SOURCE_DECLARED);
+
+        expect($user->fresh()->hasHomeArea())->toBeTrue();
 
         // Tier 1: linked account — provider_user_id derived from the user id so
         // it can never collide with another test's linked account under the
@@ -549,9 +583,10 @@ describe('UserAnonymizationService integration', function () {
             ->and($fresh->pronouns)->toBeNull()
             ->and($fresh->avatar_url)->toBeNull()
             ->and($fresh->bio)->toBeNull()
-            // users.location JSON column was dropped — location_id is the only
-            // geographic field left to strip.
+            // Geographic data is stripped in full: the legacy location_id and
+            // every home-area column (D351).
             ->and($fresh->location_id)->toBeNull()
+            ->and($fresh->only(anonymizedHomeAreaColumns()))->toBe(array_fill_keys(anonymizedHomeAreaColumns(), null))
             ->and($fresh->anonymized_at)->not->toBeNull()
             ->and($fresh->isAnonymized())->toBeTrue();
 
@@ -572,5 +607,45 @@ describe('UserAnonymizationService integration', function () {
 
         // Sessions deleted
         expect(DB::table('sessions')->where('user_id', $userId)->count())->toBe(0);
+    });
+
+    // A strip is a position change off the map. HomeAreaService::positionChanged()
+    // forgets the hub's cached resolution on every move, because the hub page
+    // shows a member count; anonymisation strips the same columns without model
+    // events, so it owes the same forget (M086 round-2 validation).
+    it('forgets the cached member count of the hub the member was counted in', function () {
+        $hub = City::factory()->canonical()->create();
+        Location::factory()->inCity($hub)->create(['latitude' => 52.5173885, 'longitude' => 13.3951309]);
+        $member = User::factory()->withHomeArea($hub, 'u33dc')->create();
+        $staying = User::factory()->withHomeArea($hub, 'u33dc')->create();
+        $directory = app(CityDirectoryService::class);
+
+        // The hub resolved once with both members: that answer is cached.
+        expect($directory->resolveCity($hub->slug)->membersCount)->toBe(2)
+            ->and(Cache::has('city-hubs:summary:'.$hub->slug))->toBeTrue();
+
+        app(UserAnonymizationService::class)->anonymize($member);
+
+        // The cached resolution went with the member; the next one counts who stays.
+        expect(Cache::missing('city-hubs:summary:'.$hub->slug))->toBeTrue()
+            ->and($directory->resolveCity($hub->slug)->membersCount)->toBe(1);
+    });
+
+    // The other half of that position change: the home tile keeps a trending
+    // list, and a game step 1d cancels leaves it. Nothing else strips the
+    // member's position, so nothing else would forget the tile.
+    it('forgets the trending list of the home tile the member lived on', function () {
+        $hub = City::factory()->canonical()->create();
+        $member = User::factory()->withHomeArea($hub, 'u33dc')->create();
+        $tile = $member->fresh()->home_geohash_4;
+
+        // A neighborhood's tile is the first four characters of its cell.
+        expect($tile)->toBe('u33d');
+
+        Cache::put("dashboard:trending:{$tile}", ['game_ids' => []], now()->addMinutes(10));
+
+        app(UserAnonymizationService::class)->anonymize($member);
+
+        expect(Cache::missing("dashboard:trending:{$tile}"))->toBeTrue();
     });
 });

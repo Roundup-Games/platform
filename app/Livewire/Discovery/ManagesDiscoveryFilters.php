@@ -4,7 +4,6 @@ namespace App\Livewire\Discovery;
 
 use App\Dto\DiscoveryFilters;
 use App\Enums\VibeFlag;
-use App\Models\Location;
 use App\Services\DiscoveryQueryService;
 use App\Traits\FoldsCanonicalToCityHub;
 use Illuminate\Support\Facades\Auth;
@@ -252,7 +251,7 @@ trait ManagesDiscoveryFilters
 
     /**
      * Resolve the proximity-search origin: the browser guest location when
-     * present, else the logged-in user's saved location. One implementation
+     * present, else the logged-in member's home area. One implementation
      * shared by all three discovery pages (was a 9-line copy-paste per
      * render(); GuestLocationTest covers the DiscoveryPage path).
      *
@@ -266,15 +265,12 @@ trait ManagesDiscoveryFilters
         $lat = $this->guestLat;
         $lng = $this->guestLng;
 
-        // Fallback to the logged-in user's saved location when browser geolocation is unavailable
-        $locationId = Auth::user()?->location_id;
-        if (! $hasLocation && $locationId !== null && $locationId !== '') {
-            $userLocation = Location::find($locationId);
-            if ($userLocation !== null) {
-                $lat = (float) $userLocation->latitude;
-                $lng = (float) $userLocation->longitude;
-                $hasLocation = true;
-            }
+        // Fallback to the logged-in member's home area when browser geolocation is unavailable
+        $home = Auth::user()?->homeCoordinates();
+        if (! $hasLocation && $home !== null) {
+            $lat = $home['lat'];
+            $lng = $home['lng'];
+            $hasLocation = true;
         }
 
         return [$lat, $lng, $hasLocation];

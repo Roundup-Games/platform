@@ -25,6 +25,7 @@ final class CitySummary
      * @param  int  $upcomingCampaignsCount  Active public campaigns with a future scheduled session at a cluster location.
      * @param  int  $upcomingEventsCount  Public events (is_public + public status) starting within the window at cluster locations.
      * @param  int  $verifiedVenuesCount  Cluster locations eligible for a public venue page (scopePublicVenuePage + slug).
+     * @param  int|null  $membersCount  Members based in the city: non-anonymised members whose home area is this hub (users.home_city_id), counted as they are — never floored (R067). Null only on a cache entry written before the count existed: the hub page then shows no count rather than a made-up one.
      * @param  bool  $featured  Admin curation flag (62-04): featured cities force-qualify over both thresholds and feed the featured-cities rail.
      * @param  array<string, string>  $intro  Curated translatable hero intro (locale => string) from the cities.intro column; empty when uncurated.
      * @param  array<string, string>  $seoTitle  Curated translatable SEO title override (locale => string) from cities.seo_title; empty when uncurated (D171).
@@ -41,6 +42,7 @@ final class CitySummary
         public readonly int $upcomingCampaignsCount,
         public readonly int $upcomingEventsCount,
         public readonly int $verifiedVenuesCount,
+        public readonly ?int $membersCount = null,
         public readonly bool $featured = false,
         public readonly array $intro = [],
         public readonly array $seoTitle = [],
@@ -129,6 +131,7 @@ final class CitySummary
             'upcomingCampaignsCount' => $this->upcomingCampaignsCount,
             'upcomingEventsCount' => $this->upcomingEventsCount,
             'verifiedVenuesCount' => $this->verifiedVenuesCount,
+            'membersCount' => $this->membersCount,
             'featured' => $this->featured,
             'intro' => $this->intro,
             'seoTitle' => $this->seoTitle,
@@ -143,6 +146,8 @@ final class CitySummary
      * rather than a silent (string) coercion of whatever was stored.
      * featured/intro default false/[] — pre-62-04 cache entries (written
      * before curation existed) degrade safely instead of erroring.
+     * membersCount defaults null — an entry written before the count
+     * existed does not know it, and unknown is never dressed up as 0.
      *
      * @param  array<string, mixed>  $array
      */
@@ -159,6 +164,7 @@ final class CitySummary
             upcomingCampaignsCount: is_int($array['upcomingCampaignsCount'] ?? null) ? $array['upcomingCampaignsCount'] : 0,
             upcomingEventsCount: is_int($array['upcomingEventsCount'] ?? null) ? $array['upcomingEventsCount'] : 0,
             verifiedVenuesCount: is_int($array['verifiedVenuesCount'] ?? null) ? $array['verifiedVenuesCount'] : 0,
+            membersCount: is_int($array['membersCount'] ?? null) ? $array['membersCount'] : null,
             featured: is_bool($array['featured'] ?? null) ? $array['featured'] : false,
             intro: self::stringMap($array['intro'] ?? []),
             seoTitle: self::stringMap($array['seoTitle'] ?? []),

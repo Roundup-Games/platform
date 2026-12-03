@@ -319,8 +319,14 @@ class PeopleDiscoveryService
      *
      * Single SQL query with:
      *   - Exclusion via subquery (no PHP bulk loading of relationships)
-     *   - Tier assignment via CASE on geohash prefix
+     *   - Tier assignment via CASE on the member's home tile: the viewer's
+     *     tile (1), its eight neighbours (2), the rest of the parent cell (3)
      *   - Hard LIMIT to prevent unbounded growth
+     *
+     * Candidates are read from the home columns of the member row (D351):
+     * home_geohash_4 is the tile of the stored home coordinates, so no join
+     * and no computation is needed. home_city_id is required — a member whose
+     * hub was deleted keeps residual columns but has no home area.
      *
      * Then supplements with taste-based candidates.
      *
@@ -331,16 +337,31 @@ class PeopleDiscoveryService
         $geohash4 = $viewerGeohash;
         $geohash3 = substr($viewerGeohash, 0, 3);
 
+        // Tier 2 is the eight cells around the viewer's tile (D361): a member
+        // a few hundred metres across the tile edge is a neighbour, not a
+        // widening. A cell at a pole or the antimeridian has fewer than
+        // eight, so the placeholders follow the list.
+        $neighbours = Geohash::neighbors($geohash4);
+        $neighbourCase = '';
+        $neighbourMatch = '';
+        $neighbourBindings = [];
+        if ($neighbours !== []) {
+            $neighbourPlaceholders = implode(',', array_fill(0, count($neighbours), '?'));
+            $neighbourCase = "WHEN u.home_geohash_4 IN ({$neighbourPlaceholders}) THEN 2";
+            $neighbourMatch = "OR u.home_geohash_4 IN ({$neighbourPlaceholders})";
+            $neighbourBindings = $neighbours;
+        }
+
         $rows = DB::select("
-            SELECT u.id, l.latitude, l.longitude,
+            SELECT u.id, u.home_latitude, u.home_longitude,
                 CASE
-                    WHEN l.geohash_4 LIKE ? THEN 1
-                    WHEN l.geohash_4 LIKE ? THEN 2
+                    WHEN u.home_geohash_4 LIKE ? THEN 1
+                    {$neighbourCase}
                     ELSE 3
                 END AS tier
             FROM users u
-            JOIN locations l ON u.location_id = l.id
-            WHERE (l.geohash_4 LIKE ? OR l.geohash_4 LIKE ?)
+            WHERE u.home_city_id IS NOT NULL
+              AND (u.home_geohash_4 LIKE ? {$neighbourMatch} OR u.home_geohash_4 LIKE ?)
               AND u.id NOT IN (
                   SELECT related_user_id FROM user_relationships
                   WHERE user_id = ? AND type IN ('follow', 'block')
@@ -355,8 +376,11 @@ class PeopleDiscoveryService
             ORDER BY tier ASC
             LIMIT ?
         ", [
-            $geohash4.'%', $geohash3.'%',
-            $geohash4.'%', $geohash3.'%',
+            $geohash4.'%',
+            ...$neighbourBindings,
+            $geohash4.'%',
+            ...$neighbourBindings,
+            $geohash3.'%',
             $viewer->id, $viewer->id, $viewer->id,
             self::MAX_GEO_CANDIDATES,
         ]);
@@ -364,8 +388,8 @@ class PeopleDiscoveryService
         $candidates = [];
         foreach ($rows as $row) {
             $candidates[$row->id] = [
-                'latitude' => (float) $row->latitude,
-                'longitude' => (float) $row->longitude,
+                'latitude' => (float) $row->home_latitude,
+                'longitude' => (float) $row->home_longitude,
                 'tier' => (int) $row->tier,
             ];
         }
@@ -441,18 +465,22 @@ class PeopleDiscoveryService
 
         $newPlaceholders = implode(',', array_fill(0, count($newIds), '?'));
         $locRows = DB::select("
-            SELECT u.id, l.latitude, l.longitude
+            SELECT u.id, u.home_city_id, u.home_latitude, u.home_longitude
             FROM users u
-            LEFT JOIN locations l ON u.location_id = l.id
             WHERE u.id IN ({$newPlaceholders})
         ", $newIds);
 
         foreach ($locRows as $row) {
             $id = $row->id;
             if (! isset($existing[$id])) {
+                // As before the home area, a member without a position is a
+                // taste match at no coordinates rather than no match at all.
+                // The residual columns of a deleted hub are no position.
+                $placed = $row->home_city_id !== null;
+
                 $existing[$id] = [
-                    'latitude' => (float) ($row->latitude ?? 0),
-                    'longitude' => (float) ($row->longitude ?? 0),
+                    'latitude' => $placed ? (float) ($row->home_latitude ?? 0) : 0.0,
+                    'longitude' => $placed ? (float) ($row->home_longitude ?? 0) : 0.0,
                     'tier' => 4,
                 ];
             }

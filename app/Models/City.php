@@ -31,7 +31,9 @@ use Spatie\Translatable\HasTranslations;
  * resolution); intro is translatable hero copy. region_prefix records the
  * first three characters of the centroid's geohash cell (geohash_4). The
  * snapshot columns are kept fresh by the scheduled cityhubs:recompute
- * command.
+ * command; members_count among them is the admin's view of how many
+ * members are based in the city, while the hub page reads the count from
+ * CityDirectoryService's cached resolution.
  *
  * Slugs are a frozen public URL contract (/cities/{slug}). A new city
  * takes the bare slug of its name when that is free; when another city
@@ -57,6 +59,7 @@ use Spatie\Translatable\HasTranslations;
  * @property string $curation_state
  * @property int|null $upcoming_activity_count
  * @property int|null $verified_venues_count
+ * @property int|null $members_count
  * @property Carbon|null $recomputed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -85,6 +88,7 @@ class City extends Model
             'hidden' => 'boolean',
             'upcoming_activity_count' => 'integer',
             'verified_venues_count' => 'integer',
+            'members_count' => 'integer',
             'recomputed_at' => 'datetime',
             'osm_id' => 'integer',
             'latitude' => 'decimal:7',

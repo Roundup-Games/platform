@@ -30,7 +30,11 @@ uses(CapturesLogRecords::class);
 //
 // One Http::fake callback per test: callbacks stack, a second one never
 // replaces the first (KNOWLEDGE L417).
+//
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// Resolves a hub, writes its cell and, in two cases, a second hub — all fixed keys.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
     $this->captureLogRecords();
 });

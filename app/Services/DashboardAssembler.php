@@ -233,16 +233,12 @@ class DashboardAssembler
      */
     private function getTrendingFeedItems(User $user): Collection
     {
-        $location = $user->linkedLocation;
-        if ($location === null || $location->latitude === null || $location->longitude === null) {
+        // The member's home tile keys the trending cache (D351).
+        $geohash4 = $user->geohash4();
+
+        if ($geohash4 === null) {
             return collect();
         }
-
-        $geohash4 = Geohash::tilePrefix(
-            (float) $location->latitude,
-            (float) $location->longitude,
-            4,
-        );
 
         $trendingData = app(DashboardCacheService::class)->getTrendingNearby($geohash4);
         $games = $trendingData['games'] ?? [];
@@ -281,16 +277,11 @@ class DashboardAssembler
      */
     private function getOpportunities(User $user): array
     {
-        $location = $user->linkedLocation;
-        if ($location === null || $location->latitude === null || $location->longitude === null) {
+        $geohash4 = $user->geohash4();
+
+        if ($geohash4 === null) {
             return ['games' => [], 'campaigns' => [], 'total_available' => 0];
         }
-
-        $geohash4 = Geohash::tilePrefix(
-            (float) $location->latitude,
-            (float) $location->longitude,
-            4,
-        );
 
         return app(DashboardCacheService::class)->getOpportunities($user, $geohash4);
     }

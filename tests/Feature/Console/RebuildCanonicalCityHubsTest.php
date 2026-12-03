@@ -5,6 +5,7 @@ use App\Models\City;
 use App\Models\CityAlias;
 use App\Models\CityCell;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\CityRegistryService;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Arr;
@@ -36,7 +37,13 @@ uses(CapturesLogRecords::class);
 //   Hamburg centroid 53.5587900/9.7777000 -> u1wb (region u1w)
 //   Munich  centroid 48.1375000/11.5750000 -> u281 (region u28)
 //   Berlin  centroid 52.5173885/13.3951309 -> u33d (region u33)
+//
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// The seed holds nine fixed registry rows in one transaction — hamburg
+// before berlin, the order its Console sibling RecomputeCityHubsTest
+// reverses — plus two fixed cells and pinned OSM ids.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
     $this->captureLogRecords();
 });
@@ -208,6 +215,28 @@ function rebuildMergePlan(): array
         'hamburg-u1x' => 'hamburg',
         'munich-u33' => 'munich',
     ];
+}
+
+/**
+ * A member's home-area columns exactly as the row holds them — raw
+ * database values, no cast applied.
+ *
+ * @return array<string, string|null>
+ */
+function rebuildHomeColumns(User $member): array
+{
+    $row = $member->fresh() ?? throw new RuntimeException('The member row is gone.');
+
+    return array_merge(
+        array_fill_keys([
+            'home_city_id', 'home_precision', 'home_latitude', 'home_longitude',
+            'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at',
+        ], null),
+        Arr::only($row->getAttributes(), [
+            'home_city_id', 'home_precision', 'home_latitude', 'home_longitude',
+            'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at',
+        ]),
+    );
 }
 
 describe('cityhubs:rebuild-canonical', function () {
@@ -402,6 +431,56 @@ describe('cityhubs:rebuild-canonical', function () {
         expect(City::count())->toBe(1)
             ->and(City::query()->whereKey($muenchen->id)->value('osm_id'))->toBe(62578)
             ->and(CityAlias::query()->where('city_id', $muenchen->id)->where('alias', 'munchen-u28')->exists())->toBeTrue();
+    });
+
+    it("gives a hub's members the columns of the centroid it gains, and moves a merged hub's members to the survivor", function () {
+        // Members put on two legacy rows before the rebuild — the production
+        // order (the cut-over backfills, then the operator rebuilds):
+        // neither row has a centroid, so the hub members are placed nowhere.
+        $berlin = rebuildLegacyRow('berlin', 'Berlin', 'DEU', 'u33');
+        $hamburg = rebuildLegacyRow('hamburg', 'Hamburg', 'DEU', 'u1x');
+        $hamburgSuffixed = rebuildLegacyRow('hamburg-u1x', 'Hamburg', 'DEU', 'u1x', now()->subDays(5));
+        $berlinMember = User::factory()->withHomeArea($berlin)->create();
+        $mergedMember = User::factory()->withHomeArea($hamburgSuffixed)->create();
+        $neighborhoodMember = User::factory()->withHomeArea($hamburgSuffixed, 'u1wbw')->create();
+        $neighborhoodBefore = rebuildHomeColumns($neighborhoodMember);
+        rebuildFakeCitySearch(rebuildSearchAnswers());
+
+        // A dry run writes nothing.
+        $this->artisan('cityhubs:rebuild-canonical', ['--dry-run' => true])->assertSuccessful();
+
+        expect(rebuildHomeColumns($berlinMember)['home_latitude'])->toBeNull()
+            ->and(rebuildHomeColumns($mergedMember)['home_city_id'])->toBe($hamburgSuffixed->id);
+
+        $this->artisan('cityhubs:rebuild-canonical')->assertSuccessful();
+
+        // The adopted row gained its centroid, and its hub member the columns derived from it.
+        expect(Arr::except(rebuildHomeColumns($berlinMember), ['home_set_at']))->toBe([
+            'home_city_id' => $berlin->id,
+            'home_precision' => 'hub',
+            'home_latitude' => '52.5173885',
+            'home_longitude' => '13.3951309',
+            'home_geohash_4' => 'u33d',
+            'home_geohash_5' => 'u33db',
+            'home_district' => null,
+            'home_source' => null,
+        ]);
+
+        // The merged row's hub member followed it to the survivor, and gained the survivor's centroid.
+        expect(Arr::except(rebuildHomeColumns($mergedMember), ['home_set_at']))->toBe([
+            'home_city_id' => $hamburg->id,
+            'home_precision' => 'hub',
+            'home_latitude' => '53.5587900',
+            'home_longitude' => '9.7777000',
+            'home_geohash_4' => 'u1wb',
+            'home_geohash_5' => 'u1wbw',
+            'home_district' => null,
+            'home_source' => null,
+        ]);
+
+        // Its neighborhood member followed too, and kept the cell.
+        expect(rebuildHomeColumns($neighborhoodMember))
+            ->toBe(['home_city_id' => $hamburg->id] + Arr::except($neighborhoodBefore, ['home_city_id']));
     });
 
     it("collapses the group's own canonical row into the bare slug, which takes over its identity", function () {

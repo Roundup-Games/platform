@@ -194,10 +194,10 @@ class DashboardEstablishedService
             ->with(['gameSystems', 'owner', 'linkedLocation'])
             ->get();
 
-        // Score each game
-        $userLocation = $user->linkedLocation;
-        $userLat = $userLocation?->latitude !== null ? (float) $userLocation->latitude : null;
-        $userLng = $userLocation?->longitude !== null ? (float) $userLocation->longitude : null;
+        // Score each game, by distance from the member's home coordinates
+        $home = $user->homeCoordinates();
+        $userLat = $home['lat'] ?? null;
+        $userLng = $home['lng'] ?? null;
 
         $scoredGames = $games->map(function ($game) use ($userLat, $userLng) {
             $rawParticipantCount = $game->getAttributes()['participant_count'] ?? null;

@@ -30,7 +30,10 @@ use function Pest\Laravel\get;
 // and attaches its locations with inCity(). A location's hub is its
 // city_id — never its typed city label (D366).
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+// The two 'forgets both cities' cases create koeln and berlin, in opposite orders.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     Cache::flush();
 });
 

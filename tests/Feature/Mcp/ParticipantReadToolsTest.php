@@ -13,6 +13,7 @@ use App\Mcp\Tools\MyDashboardTool;
 use App\Mcp\Tools\MySessionsTool;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\Location;
@@ -150,7 +151,10 @@ test('games search radius filters around the user saved profile location', funct
         'longitude' => 6.9603,
     ]);
 
-    $user = User::factory()->create(['location_id' => $berlin->id]);
+    // The member's home area (D351): a hub whose centroid is the Berlin venue
+    $user = User::factory()
+        ->withHomeArea(City::factory()->canonical(['latitude' => 52.5200, 'longitude' => 13.4050])->create())
+        ->create();
 
     participantReadUpcomingGame(['location_id' => $berlin->id, 'name' => ['en' => 'Berlin Game']]);
     participantReadUpcomingGame(['location_id' => $koeln->id, 'name' => ['en' => 'Koeln Game']]);

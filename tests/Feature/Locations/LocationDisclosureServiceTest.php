@@ -7,6 +7,7 @@ use App\Enums\RelationshipType;
 use App\Enums\VenueType;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameParticipant;
 use App\Models\Location;
@@ -59,6 +60,17 @@ class LocationDisclosureServiceTest extends TestCase
     private function campaign(User $owner): Campaign
     {
         return Campaign::factory()->create(['owner_id' => $owner->id]);
+    }
+
+    /**
+     * A member whose home area is a hub with its centroid at the given
+     * coordinates: their position for every proximity rule (D351).
+     */
+    private function viewerAt(string $latitude, string $longitude): User
+    {
+        $hub = City::factory()->canonical(['latitude' => $latitude, 'longitude' => $longitude])->create();
+
+        return User::factory()->withHomeArea($hub)->create();
     }
 
     private function friend(User $a, User $b): void
@@ -473,13 +485,8 @@ class LocationDisclosureServiceTest extends TestCase
         ]);
         $private->refresh(); // pick up the saving-event geohash_4
 
-        // Viewer links a location that shares the same geohash-4 tile.
-        $viewer = User::factory()->create([
-            'location_id' => Location::factory()->create([
-                'latitude' => '52.5210000',
-                'longitude' => '13.4060000',
-            ])->id,
-        ]);
+        // The viewer's home area shares the venue's geohash-4 tile.
+        $viewer = $this->viewerAt('52.5210000', '13.4060000');
 
         // 12km away (over the 5km threshold) but same tile → in-area via tile equality.
         $display = $this->service->distanceDisplay(12.0, $private, $viewer, $game);
@@ -539,12 +546,7 @@ class LocationDisclosureServiceTest extends TestCase
         ]);
         $private->refresh();
 
-        $viewer = User::factory()->create([
-            'location_id' => Location::factory()->create([
-                'latitude' => '52.5210000',
-                'longitude' => '13.4060000',
-            ])->id,
-        ]);
+        $viewer = $this->viewerAt('52.5210000', '13.4060000');
 
         $this->assertTrue($this->service->isViewerNearby($private, $viewer));
     }
@@ -561,12 +563,7 @@ class LocationDisclosureServiceTest extends TestCase
         $private->refresh();
 
         // ~1.5km away, adjacent tile may differ but <5km wins.
-        $viewer = User::factory()->create([
-            'location_id' => Location::factory()->create([
-                'latitude' => '52.5330000',
-                'longitude' => '13.4100000',
-            ])->id,
-        ]);
+        $viewer = $this->viewerAt('52.5330000', '13.4100000');
 
         $this->assertTrue($this->service->isViewerNearby($private, $viewer));
     }
@@ -583,12 +580,8 @@ class LocationDisclosureServiceTest extends TestCase
         ]);
         $private->refresh();
 
-        $viewer = User::factory()->create([
-            'location_id' => Location::factory()->create([
-                'latitude' => '48.1351000',  // Munich (~500km)
-                'longitude' => '11.5820000',
-            ])->id,
-        ]);
+        // Munich (~500km)
+        $viewer = $this->viewerAt('48.1351000', '11.5820000');
 
         $this->assertFalse($this->service->isViewerNearby($private, $viewer));
     }
@@ -601,9 +594,34 @@ class LocationDisclosureServiceTest extends TestCase
         $this->assertFalse($this->service->isViewerNearby($private, null));   // guest
         $this->assertFalse($this->service->isViewerNearby(null, User::factory()->create())); // null location
 
-        // Viewer with no linked location → cannot confirm proximity.
-        $viewerWithoutLocation = User::factory()->create();
-        $this->assertFalse($this->service->isViewerNearby($private, $viewerWithoutLocation));
+        // Viewer with no home area → cannot confirm proximity.
+        $viewerWithoutHomeArea = User::factory()->create();
+        $this->assertFalse($this->service->isViewerNearby($private, $viewerWithoutHomeArea));
+    }
+
+    #[Test]
+    public function is_viewer_nearby_false_for_viewer_whose_hub_was_deleted(): void
+    {
+        // An admin deleting a hub nulls home_city_id (ON DELETE SET NULL) and
+        // leaves the tile and coordinates on the row. The residual tile is
+        // the venue's, but a member without a hub has no position — no
+        // "In your area" from columns that no longer describe anyone.
+        $private = Location::factory()->create([
+            'venue_type' => null,
+            'is_verified' => false,
+            'latitude' => '52.5200000',
+            'longitude' => '13.4050000',
+        ]);
+        $private->refresh();
+
+        $hub = City::factory()->canonical(['latitude' => '52.5210000', 'longitude' => '13.4060000'])->create();
+        $viewer = User::factory()->withHomeArea($hub)->create();
+        $hub->delete();
+        $viewer->refresh();
+
+        $this->assertSame($private->geohash_4, $viewer->home_geohash_4, 'Fixture: the residual tile is the venue tile');
+
+        $this->assertFalse($this->service->isViewerNearby($private, $viewer));
     }
 
     // ══════════════════════════════════════════════════

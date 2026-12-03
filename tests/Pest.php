@@ -647,3 +647,37 @@ function serializeBadgeDefinitionWrites(): void
 {
     DB::statement('SELECT pg_advisory_xact_lock(?)', [1651365401]);
 }
+
+/**
+ * Serialize hub-fixture writes across parallel workers (2026-11-30).
+ *
+ * serializeBadgeDefinitionWrites(), for the city registry. A Postgres
+ * unique-index INSERT waits for any UNCOMMITTED transaction that inserted
+ * the same key, so on the one shared parallel database two workers that
+ * each hold one fixed key and then ask for the other's deadlock
+ * (SQLSTATE[40P01] on cities_slug_unique, 3 of 3 slice-closeout runs:
+ * RebuildCanonicalCityHubsTest inserted hamburg before berlin while
+ * RecomputeCityHubsTest inserted berlin before hamburg).
+ *
+ * A cycle needs a test that WAITS while it HOLDS a key, so only tests that
+ * write two or more fixed registry keys take the lock:
+ *   - two rows or cells with fixed keys (cities.slug, city_cells.geohash),
+ *     in any order — the order is not something to rely on, it changes
+ *     with the next fixture edit;
+ *   - a fixed OSM triple plus any other fixed key;
+ *   - ONE row carrying both a fixed slug and a fixed OSM id — a single
+ *     INSERT holds the slug while it waits on the triple.
+ * A test that writes one fixed key can make another wait briefly, but never
+ * waits while holding anything, so it is safe without the lock. Called
+ * from the beforeEach of every file with such a test — add the call when a
+ * new test creates two hubs, two cells, or a row with a pinned OSM id.
+ *
+ * A different key from the badge lock, so the two fixture families never
+ * wait on each other. A file that needs both calls them in the order they
+ * are defined here (badges, then cities): two locks taken in opposite
+ * orders deadlock.
+ */
+function serializeCityRegistryWrites(): void
+{
+    DB::statement('SELECT pg_advisory_xact_lock(?)', [1651365402]);
+}

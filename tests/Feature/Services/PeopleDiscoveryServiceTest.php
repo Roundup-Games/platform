@@ -5,11 +5,12 @@ namespace Tests\Feature\Services;
 use App\Enums\ParticipantRole;
 use App\Enums\RelationshipType;
 use App\Jobs\UpdateUserDiscoveryCache;
+use App\Models\City;
 use App\Models\GameSystem;
-use App\Models\Location;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\UserRelationship;
+use App\Services\Geohash;
 use App\Services\PeopleDiscoveryService;
 use App\Services\ProfileVisibilityResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -19,11 +20,9 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
-use Tests\Traits\CreatesUsers;
 
 class PeopleDiscoveryServiceTest extends TestCase
 {
-    use CreatesUsers;
     use DatabaseTransactions;
 
     private PeopleDiscoveryService $service;
@@ -111,8 +110,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_self_from_results()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $other = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $other = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
 
@@ -124,8 +123,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_blocked_users()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $blocked = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $blocked = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         UserRelationship::create([
             'user_id' => $viewer->id,
@@ -142,8 +141,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_users_who_blocked_viewer()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $blocker = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $blocker = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         UserRelationship::create([
             'user_id' => $blocker->id,
@@ -160,8 +159,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_already_followed_users()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $followed = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $followed = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         UserRelationship::create([
             'user_id' => $viewer->id,
@@ -178,8 +177,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_incomplete_profiles()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $incomplete = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, [
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $incomplete = $this->createMemberAt(self::LAT + 0.001, self::LNG, [
             'profile_complete' => false,
         ]);
 
@@ -192,8 +191,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_disabled_users()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $disabled = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, [
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $disabled = $this->createMemberAt(self::LAT + 0.001, self::LNG, [
             'is_disabled' => true,
         ]);
 
@@ -206,8 +205,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_excludes_users_with_hidden_location()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $hidden = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, [
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $hidden = $this->createMemberAt(self::LAT + 0.001, self::LNG, [
             'privacy_settings' => ['location' => 'nobody'],
         ]);
 
@@ -220,14 +219,24 @@ class PeopleDiscoveryServiceTest extends TestCase
     // ── Tier Expansion ──
 
     #[Test]
-    public function it_expands_to_tier_2_when_few_results_in_tier_1()
+    public function it_expands_to_the_adjacent_tiles_then_the_parent_cell()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
-        $nearby1 = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
-        $nearby2 = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $nearby1 = $this->createMemberAt(self::LAT + 0.001, self::LNG);
+        $nearby2 = $this->createMemberAt(self::LAT + 0.002, self::LNG);
 
-        $farUser = $this->createUserWithLocation(52.5636, 13.5352);
+        // Just north of the tile's edge: an adjacent tile (D361) is tier 2.
+        $adjacent = $this->createMemberAt(52.5636, 13.5352);
+
+        // The south-west corner of the parent cell u33: not adjacent to the
+        // viewer's tile, so only the widening to the parent cell (D060)
+        // finds them — tier 3.
+        $corner = Geohash::cellCentre('u330');
+        $parentCell = $this->createMemberAt($corner['lat'], $corner['lng']);
+
+        $this->assertSame('u33e', $adjacent->home_geohash_4, 'Fixture: the member is in an adjacent tile');
+        $this->assertSame('u330', $parentCell->home_geohash_4, 'Fixture: the member is beyond the neighbourhood');
 
         $results = $this->discover($viewer, self::LAT, self::LNG, 12);
 
@@ -238,7 +247,88 @@ class PeopleDiscoveryServiceTest extends TestCase
 
         $this->assertEquals(1, $tierMap[$nearby1->id] ?? null);
         $this->assertEquals(1, $tierMap[$nearby2->id] ?? null);
-        $this->assertEquals(2, $tierMap[$farUser->id] ?? null);
+        $this->assertEquals(2, $tierMap[$adjacent->id] ?? null);
+        $this->assertEquals(3, $tierMap[$parentCell->id] ?? null);
+    }
+
+    #[Test]
+    public function it_ranks_neighbors_by_their_home_cell_tier()
+    {
+        // At neighborhood precision a member is stored at the centre of their
+        // cell (D352), so the tier follows the cell: the viewer's own cell and
+        // every other cell of its tile are tier 1, and a cell of the
+        // neighbouring tile under the same 3-character prefix is tier 2.
+        $berlin = City::factory()->canonical(['city' => 'Berlin'])->create();
+
+        $viewer = User::factory()->withHomeArea($berlin, 'u33db')->create(['profile_complete' => true]);
+        $sameCell = User::factory()->withHomeArea($berlin, 'u33db')->create(['profile_complete' => true]);
+        $sameTile = User::factory()->withHomeArea($berlin, 'u33dc')->create(['profile_complete' => true]);
+        $nextTile = User::factory()->withHomeArea($berlin, 'u33eh')->create(['profile_complete' => true]);
+
+        $this->assertSame('u33d', $viewer->home_geohash_4);
+        $this->assertSame('u33d', $sameTile->home_geohash_4);
+        $this->assertSame('u33e', $nextTile->home_geohash_4);
+
+        // The job hands the service the member's stored home coordinates.
+        $home = $viewer->homeCoordinates();
+
+        $results = $this->discover($viewer, $home['lat'], $home['lng']);
+
+        $tiers = [];
+        $distances = [];
+        foreach ($results->items() as $item) {
+            $tiers[$item['user']->id] = $item['tier'];
+            $distances[$item['user']->id] = $item['distance_km'];
+        }
+
+        $this->assertEquals(1, $tiers[$sameCell->id] ?? null);
+        $this->assertEquals(1, $tiers[$sameTile->id] ?? null);
+        $this->assertEquals(2, $tiers[$nextTile->id] ?? null);
+
+        // Distances run between stored cell centres: none inside one cell.
+        $this->assertEquals(0.0, $distances[$sameCell->id] ?? null);
+        $this->assertGreaterThan(0, $distances[$sameTile->id] ?? 0);
+    }
+
+    #[Test]
+    public function it_ignores_the_residual_columns_of_a_deleted_hub()
+    {
+        // An admin deleting a hub nulls its members' home_city_id (ON DELETE
+        // SET NULL) and leaves the tile and coordinates on the row: that
+        // member has no position, whatever the residual tile says.
+        $kept = City::factory()->canonical(['latitude' => self::LAT, 'longitude' => self::LNG])->create();
+        $removed = City::factory()->canonical(['latitude' => self::LAT + 0.001, 'longitude' => self::LNG])->create();
+
+        $viewer = User::factory()->withHomeArea($kept)->create(['profile_complete' => true]);
+        $orphaned = User::factory()->withHomeArea($removed)->create(['profile_complete' => true]);
+        $removed->delete();
+        $orphaned->refresh();
+
+        $this->assertNull($orphaned->home_city_id);
+        $this->assertSame($viewer->home_geohash_4, $orphaned->home_geohash_4, 'Fixture: the residual tile is the queried tile');
+
+        $results = $this->discover($viewer, self::LAT, self::LNG);
+
+        $ids = collect($results->items())->pluck('user.id');
+        $this->assertFalse($ids->contains($orphaned->id), 'No hub, no position: residual columns place nobody');
+    }
+
+    #[Test]
+    public function it_ignores_a_member_whose_hub_carries_no_centroid()
+    {
+        // A legacy registry row has no centroid until the rebuild adopts it:
+        // a member on it is placed in no tile.
+        $berlin = City::factory()->canonical(['latitude' => self::LAT, 'longitude' => self::LNG])->create();
+        $legacy = City::factory()->create(['city' => 'Legacy Hub']);
+
+        $viewer = User::factory()->withHomeArea($berlin)->create(['profile_complete' => true]);
+        $unplaced = User::factory()->withHomeArea($legacy)->create(['profile_complete' => true]);
+
+        $this->assertNull($unplaced->home_geohash_4, 'Fixture: no centroid, no tile');
+
+        $results = $this->discover($viewer, self::LAT, self::LNG);
+
+        $this->assertEquals(0, $results->total());
     }
 
     // ── Phase 3: Scoring ──
@@ -246,20 +336,20 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_ranks_users_by_taste_overlap()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $sys2 = GameSystem::factory()->create();
         $sys3 = GameSystem::factory()->create();
 
         $this->attachGameSystems($viewer, [$sys1, $sys2]);
 
-        $candidateA = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidateA = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($candidateA, [$sys1, $sys2]);
 
-        $candidateB = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $candidateB = $this->createMemberAt(self::LAT + 0.002, self::LNG);
         $this->attachGameSystems($candidateB, [$sys1]);
 
-        $candidateC = $this->createUserWithLocation(self::LAT + 0.003, self::LNG);
+        $candidateC = $this->createMemberAt(self::LAT + 0.003, self::LNG);
         $this->attachGameSystems($candidateC, [$sys3]);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
@@ -280,11 +370,11 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_reweights_scoring_when_game_systems_hidden()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, [
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG, [
             'privacy_settings' => ['game_systems' => 'nobody'],
         ]);
         $this->attachGameSystems($candidate, [$sys1]);
@@ -311,14 +401,14 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_computes_correct_jaccard_score()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $sys2 = GameSystem::factory()->create();
         $sys3 = GameSystem::factory()->create();
 
         $this->attachGameSystems($viewer, [$sys1, $sys2]);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($candidate, [$sys2, $sys3]);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
@@ -333,14 +423,14 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_combines_taste_and_social_scores()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
         $team = Team::factory()->create();
         $this->attachToTeam($viewer, $team);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($candidate, [$sys1]);
         $this->attachToTeam($candidate, $team);
 
@@ -356,12 +446,12 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_includes_match_reasons()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
         $this->attachVibes($viewer, ['cooperative']);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($candidate, [$sys1]);
         $this->attachVibes($candidate, ['cooperative']);
 
@@ -383,8 +473,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_finds_users_in_same_geohash_tile_with_distance_and_tier()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
 
@@ -402,10 +492,10 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_paginates_results()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         for ($i = 0; $i < 5; $i++) {
-            $this->createUserWithLocation(self::LAT + 0.001 * ($i + 1), self::LNG);
+            $this->createMemberAt(self::LAT + 0.001 * ($i + 1), self::LNG);
         }
 
         $page1 = $this->discover($viewer, self::LAT, self::LNG, 3, 1);
@@ -421,11 +511,11 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_handles_users_with_no_preferences()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
         $items = $results->items();
@@ -447,8 +537,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_returns_no_location_status_when_viewer_has_no_location()
     {
+        // A member without a home area is the plain factory user.
         $viewer = User::factory()->create([
-            'location_id' => null,
             'profile_complete' => true,
         ]);
 
@@ -464,12 +554,12 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_shows_all_signals_hidden_candidate_with_score_zero_and_nearby_reason()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
         $this->attachVibes($viewer, ['cooperative']);
 
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, [
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG, [
             'privacy_settings' => [
                 'game_systems' => 'nobody',
                 'vibes' => 'nobody',
@@ -500,14 +590,14 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_ranks_all_signals_hidden_candidate_last()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
-        $visibleCandidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $visibleCandidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($visibleCandidate, [$sys1]);
 
-        $hiddenCandidate = $this->createUserWithLocation(self::LAT + 0.002, self::LNG, [
+        $hiddenCandidate = $this->createMemberAt(self::LAT + 0.002, self::LNG, [
             'privacy_settings' => [
                 'game_systems' => 'nobody',
                 'vibes' => 'nobody',
@@ -532,8 +622,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_invalidates_cache_after_follow_action()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         // Warm cache
         $response1 = $this->discoverWarmed($viewer, self::LAT, self::LNG);
@@ -553,8 +643,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_invalidates_cache_after_block_action()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         // Warm cache
         $response1 = $this->discoverWarmed($viewer, self::LAT, self::LNG);
@@ -575,7 +665,7 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_returns_empty_paginator_for_isolated_location()
     {
-        $viewer = $this->createUserWithLocation(71.7069, -42.6043); // Greenland
+        $viewer = $this->createMemberAt(71.7069, -42.6043); // Greenland
 
         // Warm cache (will be empty)
         $this->service->computeAndCache($viewer, 71.7069, -42.6043);
@@ -592,15 +682,15 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function compute_and_cache_returns_same_results_as_discover()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $sys2 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1, $sys2]);
 
-        $candidateA = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $candidateA = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($candidateA, [$sys1, $sys2]);
 
-        $candidateB = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $candidateB = $this->createMemberAt(self::LAT + 0.002, self::LNG);
         $this->attachGameSystems($candidateB, [$sys1]);
 
         $scored = $this->service->computeAndCache($viewer, self::LAT, self::LNG);
@@ -614,8 +704,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function compute_and_cache_stores_results_in_cache()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $candidate = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $candidate = $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         $this->service->computeAndCache($viewer, self::LAT, self::LNG);
 
@@ -630,12 +720,12 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function discover_reads_from_cache_on_page_2()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
         for ($i = 0; $i < 5; $i++) {
-            $c = $this->createUserWithLocation(self::LAT + 0.001 * ($i + 1), self::LNG);
+            $c = $this->createMemberAt(self::LAT + 0.001 * ($i + 1), self::LNG);
             if ($i < 2) {
                 $this->attachGameSystems($c, [$sys1]);
             }
@@ -656,8 +746,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function discover_returns_pending_on_cache_miss()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         // Do NOT warm cache — discover should return pending
         $response = $this->discoverWithStatus($viewer, self::LAT, self::LNG);
@@ -671,8 +761,8 @@ class PeopleDiscoveryServiceTest extends TestCase
     {
         Queue::fake();
 
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
-        $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
+        $this->createMemberAt(self::LAT + 0.001, self::LNG);
 
         // discover() is cache-only — it should never dispatch jobs
         $this->discoverWithStatus($viewer, self::LAT, self::LNG);
@@ -683,7 +773,7 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function should_warm_cache_returns_true_when_cache_cold()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         $this->assertTrue($this->service->shouldWarmCache($viewer, self::LAT, self::LNG));
     }
@@ -691,7 +781,7 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function should_warm_cache_returns_false_when_cache_warm()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         $this->service->computeAndCache($viewer, self::LAT, self::LNG);
 
@@ -701,7 +791,7 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function should_warm_cache_returns_false_when_no_location()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         $this->assertFalse($this->service->shouldWarmCache($viewer, null, null));
     }
@@ -709,7 +799,7 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function compute_and_cache_handles_empty_candidates()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         $scored = $this->service->computeAndCache($viewer, self::LAT, self::LNG);
 
@@ -749,17 +839,17 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function more_shared_game_systems_scores_higher_than_fewer(): void
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $sys2 = GameSystem::factory()->create();
         $sys3 = GameSystem::factory()->create();
 
         $this->attachGameSystems($viewer, [$sys1, $sys2, $sys3]);
 
-        $threeShared = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $threeShared = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($threeShared, [$sys1, $sys2, $sys3]);
 
-        $oneShared = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $oneShared = $this->createMemberAt(self::LAT + 0.002, self::LNG);
         $this->attachGameSystems($oneShared, [$sys1]);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
@@ -776,17 +866,17 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function adding_shared_vibes_increases_score(): void
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $sys2 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1, $sys2]);
         $this->attachVibes($viewer, ['cooperative', 'tactical']);
 
-        $withVibes = $this->createUserWithLocation(self::LAT + 0.001, self::LNG);
+        $withVibes = $this->createMemberAt(self::LAT + 0.001, self::LNG);
         $this->attachGameSystems($withVibes, [$sys1]);
         $this->attachVibes($withVibes, ['cooperative', 'tactical']);
 
-        $withoutVibes = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $withoutVibes = $this->createMemberAt(self::LAT + 0.002, self::LNG);
         $this->attachGameSystems($withoutVibes, [$sys1]);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
@@ -803,12 +893,12 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function mutual_follow_provides_social_bonus(): void
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
         $sys1 = GameSystem::factory()->create();
         $this->attachGameSystems($viewer, [$sys1]);
 
         // One-way follow (candidate→viewer) — NOT mutual, no social bonus
-        $candidateFollowsViewer = $this->createUserWithLocation(self::LAT + 0.002, self::LNG);
+        $candidateFollowsViewer = $this->createMemberAt(self::LAT + 0.002, self::LNG);
         $this->attachGameSystems($candidateFollowsViewer, [$sys1]);
         UserRelationship::create([
             'user_id' => $candidateFollowsViewer->id,
@@ -816,7 +906,7 @@ class PeopleDiscoveryServiceTest extends TestCase
             'type' => RelationshipType::Follow,
         ]);
 
-        $noFollow = $this->createUserWithLocation(self::LAT + 0.003, self::LNG);
+        $noFollow = $this->createMemberAt(self::LAT + 0.003, self::LNG);
         $this->attachGameSystems($noFollow, [$sys1]);
 
         $results = $this->discover($viewer, self::LAT, self::LNG);
@@ -837,17 +927,17 @@ class PeopleDiscoveryServiceTest extends TestCase
     #[Test]
     public function it_resolves_privacy_for_a_candidate_list_identically_to_the_per_candidate_reference()
     {
-        $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+        $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
         $friendsOnly = ['location' => 'everyone', 'game_systems' => 'friends', 'vibes' => 'nobody'];
         $hidden = ['location' => 'nobody'];
 
-        $stranger = $this->createUserWithLocation(self::LAT + 0.001, self::LNG, ['privacy_settings' => $friendsOnly]);
-        $friend = $this->createUserWithLocation(self::LAT + 0.002, self::LNG, ['privacy_settings' => $friendsOnly]);
-        $teammate = $this->createUserWithLocation(self::LAT + 0.003, self::LNG, ['privacy_settings' => $friendsOnly]);
-        $blockedByViewer = $this->createUserWithLocation(self::LAT + 0.004, self::LNG, ['privacy_settings' => $friendsOnly]);
-        $blockedViewer = $this->createUserWithLocation(self::LAT + 0.005, self::LNG, ['privacy_settings' => $friendsOnly]);
-        $defaultsOnly = $this->createUserWithLocation(self::LAT + 0.006, self::LNG, ['privacy_settings' => $hidden]);
+        $stranger = $this->createMemberAt(self::LAT + 0.001, self::LNG, ['privacy_settings' => $friendsOnly]);
+        $friend = $this->createMemberAt(self::LAT + 0.002, self::LNG, ['privacy_settings' => $friendsOnly]);
+        $teammate = $this->createMemberAt(self::LAT + 0.003, self::LNG, ['privacy_settings' => $friendsOnly]);
+        $blockedByViewer = $this->createMemberAt(self::LAT + 0.004, self::LNG, ['privacy_settings' => $friendsOnly]);
+        $blockedViewer = $this->createMemberAt(self::LAT + 0.005, self::LNG, ['privacy_settings' => $friendsOnly]);
+        $defaultsOnly = $this->createMemberAt(self::LAT + 0.006, self::LNG, ['privacy_settings' => $hidden]);
 
         // Mutual follow: friend.
         UserRelationship::create(['user_id' => $viewer->id, 'related_user_id' => $friend->id, 'type' => RelationshipType::Follow]);
@@ -917,10 +1007,10 @@ class PeopleDiscoveryServiceTest extends TestCase
         // Equal counts are the whole assertion — the absolute number is
         // deliberately not pinned.
         $queriesFor = function (int $candidateCount): int {
-            $viewer = $this->createUserWithLocation(self::LAT, self::LNG);
+            $viewer = $this->createMemberAt(self::LAT, self::LNG);
 
             for ($i = 1; $i <= $candidateCount; $i++) {
-                $this->createUserWithLocation(self::LAT + $i * 0.0005, self::LNG, [
+                $this->createMemberAt(self::LAT + $i * 0.0005, self::LNG, [
                     'privacy_settings' => ['game_systems' => 'friends'],
                 ]);
             }
@@ -942,6 +1032,23 @@ class PeopleDiscoveryServiceTest extends TestCase
     }
 
     // ── Helper ──
+
+    /**
+     * A member whose home area is a hub with its centroid at the given
+     * point: they are stored at exactly that point, at the column's seven
+     * decimals, so tiles and distances are the ones the coordinates imply.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createMemberAt(float $lat, float $lng, array $overrides = []): User
+    {
+        $hub = City::factory()->canonical(['latitude' => $lat, 'longitude' => $lng])->create();
+
+        return User::factory()->withHomeArea($hub)->create(array_merge([
+            'profile_complete' => true,
+            'is_disabled' => false,
+        ], $overrides));
+    }
 
     private function findScoreForUser(array $items, User $user): ?float
     {

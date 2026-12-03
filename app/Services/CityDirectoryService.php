@@ -13,6 +13,7 @@ use App\Models\City;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\Badges\BadgesDisplayService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -42,6 +43,12 @@ use Illuminate\Support\Str;
  * activity threshold or the verified-venue threshold — both read through
  * CityHubSettings (DB rows over config cityhubs.*). Non-qualifying cities
  * get a real 404 downstream — never a soft empty page.
+ *
+ * The summary also carries the hub's member count (S03-T05): the members
+ * based in the city, as a real number. It plays no part in qualification
+ * (D134) — a hub does not need members to exist — and it rides the same
+ * cached resolution as the activity counts, which HomeAreaService forgets
+ * on every change of a member's hub.
  */
 class CityDirectoryService
 {
@@ -328,6 +335,29 @@ class CityDirectoryService
     }
 
     /**
+     * How many members are based in a city: its non-anonymised members, by
+     * home area (users.home_city_id, which only HomeAreaService writes).
+     * Counted as they are — never floored, never estimated (R067).
+     *
+     * The resolution carries the number for the hub page, and the scheduled
+     * recompute snapshots it for the admin table — for a row that resolves
+     * to no hub (hidden, or without linked locations) too: the count is a
+     * fact about the registry row, not about the page, and must not go
+     * stale there.
+     *
+     * home_city_id alone is the membership test. A member whose hub was
+     * deleted holds no home city, whatever else the row still carries, and
+     * is therefore in nobody's count (K023).
+     */
+    public function memberCount(City $city): int
+    {
+        return User::query()
+            ->whereBelongsTo($city, 'homeCity')
+            ->notAnonymized()
+            ->count();
+    }
+
+    /**
      * Cache wrapper. The closure ALWAYS returns an array — Cache::remember
      * does not persist null returns (they re-run the closure), so negative
      * resolutions are encoded as status-only arrays instead.
@@ -397,6 +427,7 @@ class CityDirectoryService
             upcomingCampaignsCount: $this->countUpcomingCampaigns($locationIds),
             upcomingEventsCount: $this->countUpcomingEvents($locationIds),
             verifiedVenuesCount: $this->countVerifiedVenues($locationIds),
+            membersCount: $this->memberCount($city),
             featured: $city->featured === true,
             intro: $city->getTranslations('intro'),
             seoTitle: $city->getTranslations('seo_title'),

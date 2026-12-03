@@ -60,7 +60,9 @@ function cityIndexQualifyingBerlin(int $games = 3): Location
     return $berlin;
 }
 
+// Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
 beforeEach(function () {
+    serializeCityRegistryWrites();
     // Resolutions (positive AND negative) are cached; flush per test for isolation.
     Cache::flush();
 });

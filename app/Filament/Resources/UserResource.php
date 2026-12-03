@@ -184,13 +184,18 @@ class UserResource extends Resource
                                     ->maxValue(50)
                                     ->nullable()
                                     ->helperText('Maximum short links per entity for this GM. Leave empty for default (10).'),
-                                Select::make('location_id')
-                                    ->label('Location')
-                                    ->relationship('linkedLocation', 'address')
-                                    ->getOptionLabelFromRecordUsing(fn ($record) => $record->address ?? $record->city ?? ($record->latitude.', '.$record->longitude))
-                                    ->searchable()
-                                    ->preload()
-                                    ->helperText('Geocoded location from profile or onboarding.'),
+                                // A home area is where a member lives, never something an admin
+                                // sets: HomeAreaService is its only writer (D351). Shown, not
+                                // editable — and '—' for the residual columns a deleted hub
+                                // leaves behind, since homeArea() is null without a hub.
+                                Placeholder::make('home_city')
+                                    ->label('Home Area — City Hub')
+                                    ->content(fn (?User $record): string => $record?->homeArea()?->cityName() ?? '—')
+                                    ->helperText('The city hub the member belongs to. Set by the member on their profile; read-only here.'),
+                                Placeholder::make('home_district')
+                                    ->label('Home Area — Neighborhood')
+                                    ->content(fn (?User $record): string => $record?->homeArea()?->districtName() ?? '—')
+                                    ->helperText('The district of the member\'s neighborhood cell, as the geocoder named it. Empty when the member chose a city hub only.'),
                             ]),
                     ]),
 
