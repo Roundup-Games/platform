@@ -237,7 +237,7 @@ describe('the real flow', function () {
             $response->assertDontSeeHtml('id="'.$id.'"');
         }
 
-        foreach ([__('location.field_address'), __('common.field_phone_number'), __('common.field_gender'), __('profile.field_username')] as $label) {
+        foreach ([__('location.field_address'), __('common.field_gender'), __('profile.field_username')] as $label) {
             $response->assertDontSee($label);
         }
     });
@@ -291,7 +291,6 @@ describe('the real flow', function () {
         expect($stored->profile_complete)->toBeFalse()
             ->and($stored->homeArea()?->precision)->toBe(HomeAreaPrecision::Hub)
             ->and($stored->homeArea()?->cityName())->toBe('Berlin')
-            ->and($stored->location_id)->toBeNull()
             ->and(Location::query()->count())->toBe($locations);
 
         // The browser relays the event to the page: onboarding finishes.
@@ -333,7 +332,6 @@ describe('the real flow', function () {
             ->and($fresh->profile_version)->toBe(1)
             ->and($fresh->profile_updated_at)->not->toBeNull()
             ->and($fresh->hasHomeArea())->toBeFalse()
-            ->and($fresh->location_id)->toBeNull()
             ->and(onboardingEvents($client))->toBe(['onboarding.area_shown', 'onboarding.area_skipped', 'onboarding.completed'])
             ->and(onboardingProperties($client))->toBe([
                 ['hint_source' => null],

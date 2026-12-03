@@ -69,6 +69,18 @@ it('shows the home city and neighborhood as read-only placeholders', function ()
     expect(preg_match('/\bname="[^"]*location_id[^"]*"/', $page->html()))->toBe(0);
 });
 
+it('renders no phone input', function () {
+    // users.phone went with the cut-over (S07-T01): the contact phone an
+    // admin sets is an event's, never a member's.
+    $member = User::factory()->create();
+
+    actingAs($this->platformAdmin);
+
+    $html = Livewire\Livewire::test(EditUser::class, ['record' => $member->getKey()])->html();
+
+    expect(preg_match('/\b(?:name|id|wire:model(?:\.live)?)="phone"/', $html))->toBe(0);
+});
+
 it('leaves the home area untouched when an admin saves the form', function () {
     $hub = City::factory()->canonical(['city' => 'Hubstadt', 'latitude' => 52.52, 'longitude' => 13.405])->create();
     $member = User::factory()->withHomeArea($hub, 'u33dc')->create(['home_district' => 'Kreuzberg']);

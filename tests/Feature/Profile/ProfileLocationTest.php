@@ -86,7 +86,6 @@ it('renders no address input and no phone input', function () {
     Livewire::actingAs($user)
         ->test(Show::class)
         ->assertDontSeeHtml('id="profile-phone"')
-        ->assertDontSee(__('common.field_phone'))
         ->assertDontSeeHtml('id="lp-city"')
         ->assertDontSeeHtml('id="lp-address"')
         ->assertDontSeeHtml('id="lp-neighborhood"')
@@ -119,7 +118,6 @@ it('removes the area and clears every home column', function () {
         ->and($fresh->home_district)->toBeNull()
         ->and($fresh->home_source)->toBeNull()
         ->and($fresh->home_set_at)->toBeNull()
-        ->and($fresh->location_id)->toBeNull()
         ->and(Location::count())->toBe(0);
 
     // It was the service that cleared it: its own log line names the member and the hub left.
@@ -155,7 +153,6 @@ it('persists a change through HomeAreaService', function () {
         ->and($fresh->home_source)->toBe(HomeAreaService::SOURCE_DECLARED)
         ->and($fresh->home_set_at)->not->toBeNull()
         ->and($fresh->home_latitude)->not->toBeNull()
-        ->and($fresh->location_id)->toBeNull()
         ->and(Location::count())->toBe(0);
 
     // It was the service that wrote it: its own log line names the member, the hub, the

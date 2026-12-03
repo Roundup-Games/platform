@@ -33,11 +33,12 @@ class LocationMergeService
      * 3. Turn the source into a tombstone (merged_into_id) instead of deleting it.
      * 4. Return counts per table.
      *
-     * The users step stays until users.location_id is removed (M086/S07).
+     * A member is not among the references: a home area is a hub, not a
+     * venue (D351), so a merge never moves a member.
      *
      * @param  Location  $source  The location to merge away (becomes a tombstone).
      * @param  Location  $target  The location to merge into (kept).
-     * @return array{games: int, events: int, campaigns: int, users: int, source_id: string, target_id: string}
+     * @return array{games: int, events: int, campaigns: int, source_id: string, target_id: string}
      *
      * @throws \Throwable
      */
@@ -76,10 +77,6 @@ class LocationMergeService
                 ->where('location_id', $sourceId)
                 ->update(['location_id' => $targetId, 'updated_at' => $now]);
 
-            $users = DB::table('users')
-                ->where('location_id', $sourceId)
-                ->update(['location_id' => $targetId, 'updated_at' => $now]);
-
             // The tombstone write. save() (not a mass update) so the model
             // events fire: Location's saving hook sees isMerged() and leaves
             // the slug alone, and the observers treat the row like any other
@@ -91,7 +88,6 @@ class LocationMergeService
                 'games' => $games,
                 'events' => $events,
                 'campaigns' => $campaigns,
-                'users' => $users,
             ];
         });
 

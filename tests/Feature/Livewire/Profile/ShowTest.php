@@ -253,8 +253,7 @@ describe('home area block', function () {
             ->assertSeeHtml(__('location.field_your_area'))
             ->assertSeeHtml(__('location.content_area_reason'))
             ->assertSeeHtml('data-area-state="list"')
-            ->assertDontSeeHtml('id="profile-phone"')
-            ->assertDontSee(__('common.field_phone'));
+            ->assertDontSeeHtml('id="profile-phone"');
     });
 
     it('offers Change and Remove, and never Skip, for a member with an area', function () {

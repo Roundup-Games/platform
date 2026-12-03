@@ -58,7 +58,6 @@ use Spatie\Translatable\HasTranslations;
 
 /**
  * @property-read Game[] $ownedGames
- * @property-read Location|null $linkedLocation
  * @property-read City|null $homeCity
  * @property-read GoogleCalendarConnection|null $googleCalendarConnection
  * @property-read GMProfile|null $gmProfile
@@ -98,7 +97,6 @@ use Spatie\Translatable\HasTranslations;
     'gender',
     'gender_consent',
     'pronouns',
-    'phone',
     'privacy_settings',
     'notification_settings',
     'weekly_digest_enabled',
@@ -117,7 +115,6 @@ use Spatie\Translatable\HasTranslations;
     'timezone',
     'timezone_manually_set',
     'location',
-    'location_id',
     // A member's home area (D351): written only by HomeAreaService — listed
     // fillable because the service fills them in one go, not because a
     // request may write them.
@@ -371,14 +368,6 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
     public function escalatedTickets(): MorphMany
     {
         return $this->morphMany(Ticket::class, 'requester');
-    }
-
-    /**
-     * @return BelongsTo<Location, $this>
-     */
-    public function linkedLocation()
-    {
-        return $this->belongsTo(Location::class, 'location_id');
     }
 
     /**

@@ -208,60 +208,6 @@ class GeocodingServiceTest extends TestCase
         Http::assertSent(fn ($request) => $request->hasHeader('User-Agent', 'Roundup Games/'.app()->version()));
     }
 
-    // ── Reverse Geocode ────────────────────────────────
-
-    #[Test]
-    public function reverse_geocode_returns_address_for_coordinates()
-    {
-        Http::fake([
-            'nominatim.example.com/reverse*' => Http::response([
-                'display_name' => 'Brandenburg Gate, Pariser Platz, Berlin, Germany',
-                'address' => [
-                    'road' => 'Pariser Platz',
-                    'city' => 'Berlin',
-                    'country' => 'Germany',
-                ],
-            ], 200),
-        ]);
-
-        $result = $this->service->reverseGeocode(52.5163, 13.3777);
-
-        $this->assertNotNull($result);
-        $this->assertStringContainsString('Brandenburg Gate', $result['display_name']);
-        $this->assertEquals('Berlin', $result['address']['city']);
-    }
-
-    #[Test]
-    public function reverse_geocode_returns_null_on_error_response()
-    {
-        Http::fake([
-            'nominatim.example.com/reverse*' => Http::response([
-                'error' => 'Unable to geocode',
-            ], 200),
-        ]);
-
-        $result = $this->service->reverseGeocode(0, 0);
-
-        $this->assertNull($result);
-    }
-
-    #[Test]
-    public function reverse_geocode_caches_results()
-    {
-        Http::fake([
-            'nominatim.example.com/reverse*' => Http::response([
-                'display_name' => 'Test Location',
-                'address' => ['city' => 'Test City'],
-            ], 200),
-        ]);
-
-        $result1 = $this->service->reverseGeocode(52.5, 13.4);
-        $result2 = $this->service->reverseGeocode(52.5, 13.4);
-
-        $this->assertEquals($result1, $result2);
-        Http::assertSentCount(1);
-    }
-
     // ── Reverse City (zoom=10, two-decimal point) ─────
 
     #[Test]
@@ -632,14 +578,14 @@ class GeocodingServiceTest extends TestCase
         });
 
         $this->service->geocode('Brandenburg Gate, Berlin');
-        $this->service->reverseGeocode(52.5163, 13.3777);
         $this->service->reverseCity(52.5163, 13.3777);
         $this->service->reverseDistrict(52.5163, 13.3777);
         $this->service->searchCities('Brandenburg Gate, Berlin');
         $this->service->searchPlaces('Brandenburg Gate, Berlin');
+        // Sixth call: the empty branch, so geocoding.no_result stays covered.
+        $this->service->geocode('Potsdam');
         $this->service->searchNeighborhoods('Mitte', ['minLat' => 52.4, 'maxLat' => 52.6, 'minLng' => 13.3, 'maxLng' => 13.5]);
         $this->service->searchPlaces('Mitte');
-        $this->service->geocode('Potsdam');
 
         $records = $this->logRecords();
 

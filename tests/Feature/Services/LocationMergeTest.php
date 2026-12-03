@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Event;
 use App\Models\Game;
 use App\Models\GameSystem;
@@ -51,15 +52,6 @@ describe('FK reassignment', function () {
         expect($campaign->fresh()->location_id)->toBe($this->target->id);
     });
 
-    test('merge reassigns users from source to target', function () {
-        $user = User::factory()->create(['location_id' => $this->source->id]);
-
-        $result = $this->service->merge($this->source, $this->target);
-
-        expect($result['users'])->toBe(1);
-        expect($user->fresh()->location_id)->toBe($this->target->id);
-    });
-
     test('merge reassigns all FK types together', function () {
         $game = Game::factory()->create(['location_id' => $this->source->id]);
         $event = Event::factory()->create(['location_id' => $this->source->id]);
@@ -68,7 +60,6 @@ describe('FK reassignment', function () {
             'owner_id' => User::factory()->create(),
             'game_system_id' => GameSystem::factory()->create(),
         ]);
-        $user = User::factory()->create(['location_id' => $this->source->id]);
 
         $result = $this->service->merge($this->source, $this->target);
 
@@ -78,8 +69,23 @@ describe('FK reassignment', function () {
             'games' => 1,
             'events' => 1,
             'campaigns' => 1,
-            'users' => 1,
         ]);
+    });
+
+    // A member's home area is a hub, not a venue (D351): a member is not a
+    // reference a merge moves. The result carries no users count, and a
+    // member on the source's hub keeps their area as it is.
+    test('merge leaves the members of the source hub where they are', function () {
+        $hub = City::factory()->canonical()->create();
+        $source = Location::factory()->inCity($hub)->create(['name' => 'Source in hub']);
+        $member = User::factory()->withHomeArea($hub, 'u33dc')->create(['home_district' => 'Kreuzberg']);
+        // Both sides read from the row, so the set time compares to the second.
+        $before = $member->fresh()->only(['home_city_id', 'home_precision', 'home_latitude', 'home_longitude', 'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at']);
+
+        $result = $this->service->merge($source, $this->target);
+
+        expect($result)->not->toHaveKey('users')
+            ->and($member->fresh()->only(array_keys($before)))->toEqual($before);
     });
 });
 
@@ -162,7 +168,6 @@ describe('merge with no dependencies', function () {
         expect($result['games'])->toBe(0);
         expect($result['events'])->toBe(0);
         expect($result['campaigns'])->toBe(0);
-        expect($result['users'])->toBe(0);
     });
 });
 

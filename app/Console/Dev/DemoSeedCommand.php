@@ -15,12 +15,14 @@ use App\Enums\RelationshipType;
 use App\Enums\VibeFlag;
 use App\Enums\Visibility;
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\MembershipType;
 use App\Models\User;
 use Carbon\Carbon;
+use Database\Factories\UserFactory;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -40,6 +42,19 @@ class DemoSeedCommand extends Command
     public const MARKER = '[TEST]';
 
     private const PASSWORD = 'Demo1234!';
+
+    /**
+     * The demo hubs: each demo city's centroid — the centre allVenueData()
+     * scatters the city's venues around. A demo member's home area is their
+     * city's hub (D351); the seeder finds the registry row or creates it.
+     *
+     * @var array<string, array{lat: float, lng: float}>
+     */
+    private const HOME_HUBS = [
+        'Berlin' => ['lat' => 52.5200, 'lng' => 13.4050],
+        'Hamburg' => ['lat' => 53.5511, 'lng' => 9.9937],
+        'München' => ['lat' => 48.1351, 'lng' => 11.5820],
+    ];
 
     // ── Runtime state ──────────────────────────────────────────────
 
@@ -90,6 +105,9 @@ class DemoSeedCommand extends Command
 
     /** @var array<string, string> user ID => assigned city */
     private array $userCityMap = [];
+
+    /** @var array<string, City> demo city => its hub, resolved on first use */
+    private array $homeHubs = [];
 
     /** @var array<string, int> table => row count for dry-run summary */
     private array $dryCounts = [];
@@ -1023,7 +1041,7 @@ class DemoSeedCommand extends Command
                     'email_verified_at' => now(),
                     'bio' => 'Gaming enthusiast based in '.$city.'. '.self::MARKER,
                     'pronouns' => $userPronouns,
-                    'location_id' => $locs[array_rand($locs)],
+                    ...$this->homeAreaColumns($city),
                     'preferred_language' => mt_rand(0, 1) === 1 ? 'de' : 'en',
                     'profile_complete' => true,
                     'profile_version' => 1,
@@ -1197,17 +1215,61 @@ class DemoSeedCommand extends Command
         // Fallback: query DB (real mode only, for any user not in map)
         if (! $this->dryRun) {
             $user = User::find($userId);
-            if ($user?->location_id !== null) {
-                $loc = Location::find($user->location_id);
-                if ($loc !== null) {
-                    $this->warn("cityForUser fallback hit for {$userId} — map may be incomplete.");
+            $hub = $user?->homeCity;
+            if ($hub !== null) {
+                $this->warn("cityForUser fallback hit for {$userId} — map may be incomplete.");
 
-                    return $this->userCityMap[$userId] = $loc->city ?? 'Berlin';
-                }
+                return $this->userCityMap[$userId] = $hub->city;
             }
         }
 
         return 'Berlin';
+    }
+
+    /**
+     * A demo member's home area: their city's hub at hub precision, with the
+     * columns UserFactory::homeArea() derives — the home-area factory state,
+     * written as part of the bulk row. HomeAreaService is not called: it
+     * refreshes caches and queues a job per member, and this seeder writes
+     * thousands of rows in batches.
+     *
+     * @return array{home_latitude: string|null, home_longitude: string|null, home_geohash_4: string|null, home_geohash_5: string|null, home_city_id: string|null, home_precision: string, home_district: null, home_source: null, home_set_at: \Illuminate\Support\Carbon}
+     */
+    private function homeAreaColumns(string $city): array
+    {
+        return UserFactory::homeArea($this->homeHub($city));
+    }
+
+    /**
+     * The hub of a demo city: the registry row the environment already has
+     * under the city's slug, else a canonical row the seeder creates — a
+     * fresh demo database has no hubs, and a member's home area needs one.
+     * In a dry run nothing is written: the hub is an unsaved model carrying
+     * the centroid, which is all homeArea() reads.
+     *
+     * Hubs are registry rows and outlive demo:teardown, like the game
+     * systems this seeder requires: the teardown removes the cohort, not the
+     * places it names.
+     */
+    private function homeHub(string $city): City
+    {
+        if (isset($this->homeHubs[$city])) {
+            return $this->homeHubs[$city];
+        }
+
+        $centre = self::HOME_HUBS[$city];
+        $identity = [
+            'city' => $city,
+            'slug' => Str::slug($city),
+            'latitude' => $centre['lat'],
+            'longitude' => $centre['lng'],
+        ];
+
+        $slug = $identity['slug'];
+
+        return $this->homeHubs[$city] = $this->dryRun
+            ? City::factory()->canonical($identity)->make()
+            : (City::query()->where('slug', $slug)->first() ?? City::factory()->canonical($identity)->create());
     }
 
     // =========================================================================

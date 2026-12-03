@@ -54,7 +54,7 @@ All public pages are locale-prefixed (`/{locale}/...`), SEO-optimized with sitem
 | Team Detail | `/teams/{slug}` | Team profile with active roster | ✅ Complete |
 | GM Directory | `/gms` | Game Master directory filterable by specialization, game system, rating; sortable by rated/reviewed/sessions/newest; evergreen intro copy in both locales | ✅ Complete |
 | City Hubs Index | `/cities` | Directory of live city hubs — a hub appears automatically when a city's public activity around verified venues crosses the qualifying threshold | ✅ Complete |
-| City Hub | `/cities/{slug}` | Per-city landing page bundling upcoming public games, campaigns, events, and verified venues for a local scene | ✅ Complete |
+| City Hub | `/cities/{slug}` | Per-city landing page bundling upcoming public games, campaigns, events, and verified venues for a local scene, plus the number of members based in the area (a real count, never floored). One hub per canonical OpenStreetMap city (§3.8) | ✅ Complete |
 | Public Profiles | `/u/{slug}` | Public user profiles with visibility-scoped content | ✅ Complete |
 
 ### 1.3 SEO & Performance Infrastructure
@@ -105,8 +105,9 @@ All public pages are locale-prefixed (`/{locale}/...`), SEO-optimized with sitem
 
 | Feature | Description | Status |
 |---------|-------------|--------|
-| 4-Step Profile Wizard | Location (with browser geolocation) → Identity (pronouns, gender with GDPR consent) → Contact (phone) → Preferences (game systems, vibes) | ✅ Complete |
-| Guest Location Carryover | Browser geolocation from guest browsing persists into onboarding | ✅ Complete |
+| Area Screen | One skippable screen, "Where do you play?" — a fresh account confirms a suggested city hub in one tap, searches the hub registry, or skips and is asked again on the dashboard. It replaces the four-step wizard; no address and no phone number are asked anywhere (§3.8) | ✅ Complete |
+| Home Area Suggestion | A browser position is snapped to a geohash cell in the browser first; only the rounded cell centre reaches the geocoder, and the cell suggests a hub (optionally refined to a neighborhood) the member confirms | ✅ Complete |
+| Join Intent Carryover | A pending Discord join or share-link destination survives the area screen and is honoured afterwards | ✅ Complete |
 
 ### 2.3 User Profile
 
@@ -116,14 +117,15 @@ All public pages are locale-prefixed (`/{locale}/...`), SEO-optimized with sitem
 | Avatar Upload | Image upload with Spatie Media Library, 150×150 thumbnail | ✅ Complete |
 | Game System Preferences | Favorite/avoid game systems with automatic expansion implication logic | ✅ Complete |
 | Vibe Preferences | 6 paired sliders + 8 standalone tri-state flags for play style | ✅ Complete |
-| Privacy Controls | Field-level visibility settings (location, game systems, vibes, campaigns, teams, friends list, stats) — each settable to everyone/friends/nobody | ✅ Complete |
+| Privacy Controls | Field-level visibility settings (home city, game systems, vibes, campaigns, teams, friends list, stats) — each settable to everyone/friends/nobody | ✅ Complete |
+| Home Area | Area editor in the profile (the shared AreaPicker in profile mode — Change / Remove, never Skip): a member sets, changes or removes a home area (a city hub, optionally refined to a neighborhood). No address and no phone field exists. The public profile shows "Berlin area" or "Berlin - Mitte", subject to the home-city visibility (§3.8) | ✅ Complete |
 | Notification Preferences | Per-category channel selection (database, email, push) | ✅ Complete |
 | Calendar Sync | Google Calendar connection in Settings: connect/disconnect, per-source toggles (games, campaign sessions, events), status row with last sync, revoked re-auth banner — managed sync ships default-off pending Google scope verification (D300) | ✅ Complete |
 | Social Links | Configurable social platform URLs (Discord, Mastodon, etc.) with validation | ✅ Complete |
 | Public Profile | SEO-optimized public profile with visibility-scoped content, follow/block actions | ✅ Complete |
 | Authenticated Profile | Full profile viewer with games, campaigns, GM reviews, reliability badge, team memberships | ✅ Complete |
 | Reliability Score | Computed from attendance history: attended (+1), late_cancel (−0.3), no_show (−1). Tiers: New / Active / Reliable (>95%) | ✅ Complete |
-| Profile Slug | User-chosen URL slug for public profiles | ✅ Complete |
+| Profile Slug | URL slug generated from the display name at sign-up; shown read-only in the profile (it cannot be changed) | ✅ Complete |
 
 ### 2.4 Personal AI Agents (MCP)
 
@@ -234,6 +236,18 @@ All public pages are locale-prefixed (`/{locale}/...`), SEO-optimized with sitem
 | Categories & Mechanics | Taxonomy managed via admin panel, with similar-item cross-references | ✅ Complete |
 | Platform Scores | Popularity scores computed daily with type-specific weights | ✅ Complete |
 
+### 3.8 Places: Home Areas, City Hubs & Venues
+
+Places come in three layers with one writer each (glossary §4: a member has an *area*, a city has one *city hub*, a place where a session happens is a *Location* — a verified one is a *venue*).
+
+| Layer | What it is | Written by | Rules |
+|-------|-----------|------------|-------|
+| Home area | On the user row, never a `Location` row: `home_city_id` (the hub), `home_precision` (hub or neighborhood), `home_latitude`/`home_longitude` (exactly the hub centroid or the cell centre), the derived tiles `home_geohash_4`/`home_geohash_5`, `home_district` (the neighborhood's name), `home_source` (browser, declared or import) and `home_set_at` | `HomeAreaService` only — `setHub()`, `setNeighborhood()`, `clear()`, and the bulk paths `refreshHubPrecision()`/`moveHub()` | A reader requires `home_city_id` (`hasHomeArea()`); a device fix arrives as a geohash-5 cell and is resolved through the hub registry; nearby-people retrieval runs on `home_geohash_4` over the cell and its eight neighbours; a home area is never the default venue; the profile and onboarding show "Berlin area" or "Berlin - Mitte", never an address |
+| City hub | `cities`: one row per canonical OpenStreetMap city — identity is `osm_type` + `osm_id` + `osm_class` (partial unique index), `wikidata_id` is the cross-walk key, plus a centroid, `geohash_4` and `members_count`. `city_cells` maps one geohash cell to exactly one hub, so each cell costs one upstream lookup | `CityRegistryService` only — `findOrCreateCanonical()`, `adoptCanonical()`, `resolveForCell()`, `linkToCity()`; merges go through `CityMergeService` | Saving a `Location` never creates a hub and never calls the network; admin forms pick an existing hub by label and reach the geocoder only through the explicit "Link hub from coordinates" action; a hub is listed on `/cities` once its public activity or verified-venue count crosses the configured threshold |
+| Venue | `locations`: identity is the OpenStreetMap object (`osm_type` + `osm_id` + `osm_class`, unique over live rows) with Wikidata as cross-walk; Nominatim's `place_id` is kept only to match legacy rows. The lifecycle is derived, not stored: merged, else verified, else suggested | `VenueIntakeService` only — `resolveOrCreatePlace()` runs inside the game's, campaign's or event's save transaction | Intake: a host picks from geocoder candidates (`VenuePicker`; the browser holds only a server-issued candidate key) or types a name that is saved without a map pin; anyone can propose (`/propose-venue`) and a member can claim a public venue page (`/venue/{slug}/claim`); an admin verifies (public page `/venue/{slug}`, directory `/venues`) or merges ("Merge into…": a tombstone that keeps redirecting its slug and is hidden by the `unmerged` scope); unverified orphans are pruned nightly (§8) |
+
+**Stewardship:** all Nominatim traffic goes through `GeocodingService` (§14.2). It is reached only from explicit paths — the area picker's actions, the venue intake service, the drift sweep (which re-geocodes to find stale coordinates), the registry rebuild and an admin endpoint — never from model hooks, observers or factories. `locations:drift-sweep` (daily) flags near-duplicate and stale-geocoded venues without changing anything; `locations:prune-orphans` (daily, `locations.prune` log line) deletes unverified, unreferenced, unmerged rows after a 24-hour grace period; `cityhubs:rebuild-canonical` is the one-time, unscheduled rebuild that gives every registry row its canonical identity and collapses suffixed duplicates into the bare slug. The cut-over that moves members from legacy location rows onto hub areas (`App\Services\HomeAreaBackfill`) has no command: it runs inside its migration, before `users.location_id` and `users.phone` are dropped, and is a no-op afterwards.
+
 ---
 
 ## 4. Social & Community
@@ -254,14 +268,14 @@ All public pages are locale-prefixed (`/{locale}/...`), SEO-optimized with sitem
 
 | Feature | Description | Status |
 |---------|-------------|--------|
-| Nearby People Discovery | Geohash-based geographic matching with tier expansion (4-char → 3-char → 2-char) | ✅ Complete |
+| Nearby People Discovery | Geohash-based geographic matching on members' home-area tiles (`users.home_geohash_4`) with tiered expansion — same tile, then its eight neighbours, then the parent prefix | ✅ Complete |
 | Taste Compatibility | Jaccard similarity scoring on game system preferences + vibe flags | ✅ Complete |
 | Privacy-Gated | Existing privacy settings control discoverability; no separate toggle | ✅ Complete |
 | Score Composition | 70% taste compatibility + 30% social proof, with graceful reweighting for private fields | ✅ Complete |
 | Discovery Cache | Async cache warming via Redis with per-user ShouldBeUnique jobs | ✅ Complete |
-| Guest Support | Location-gated guest browsing via browser geolocation + localStorage | ✅ Complete |
+| Guest Support | Location-gated guest browsing: the browser fix stays in the browser (localStorage) and callers receive only a geohash-5 cell; one rate-limit budget backs every browser-position bridge | ✅ Complete |
 | Proximity Search | 10km bounding box pre-filter + Haversine sort for games/events | ✅ Complete |
-| Hub Detection | Geographic concentration detection via location_id GROUP BY, cached by geohash tile | ✅ Complete |
+| Hub Resolution | A geohash cell resolves to one canonical city hub through the `city_cells` cache (one geocoder lookup per cell); hubs are registry rows, never an ad-hoc grouping of location rows | ✅ Complete |
 
 ### 4.3 Reviews
 
@@ -395,7 +409,7 @@ A corpus render harness re-renders every class in both locales and machine-enfor
 
 The admin panel at `/admin` provides comprehensive back-office management.
 
-**Resources:** one admin resource per managed entity — Users, Teams, Games, Campaigns, Events, Membership Types, Game Systems (with conditional BGG/TTRPG sections and taxonomy management), Categories and Mechanics (with similar-item cross-references), Cities and Locations (venues), Departments, Tickets, Badge Definitions, BGG Sync Logs — with relation managers for rosters/registrations and per-entity SEO overrides where relevant.
+**Resources:** one admin resource per managed entity — Users, Teams, Games, Campaigns, Events, Membership Types, Game Systems (with conditional BGG/TTRPG sections and taxonomy management), Categories and Mechanics (with similar-item cross-references), Cities (canonical hub identity, read-only) and Locations (venues: a lifecycle column and filter — suggested / verified / merged —, OSM identity, merged-into, drift status, verify / unverify, "Merge into…" with a redirecting tombstone, "Link hub from coordinates", and a "Prune orphans (dry-run)" page action), Departments, Tickets, Badge Definitions, BGG Sync Logs — with relation managers for rosters/registrations and per-entity SEO overrides where relevant.
 
 **Report pages:**
 - Event Attendance Report — filterable table with CSV export
@@ -458,16 +472,18 @@ Verified against `routes/console.php`; all one-server guarded where order matter
 | Every 10 min | Discovery cache sweep | (windowed sweep for active viewers — see above) |
 | Every 15 min | Google Calendar reconcile | Drift-heal synced calendars: one bounded job per active connection (config cadence, default 15 min) |
 | Every 30 min | Attendance sweeps | Resolve reports, auto-complete sessions, send nudges |
-| Hourly | City hub recompute | Refresh per-city hub activity |
+| Hourly | City hub recompute | `cityhubs:recompute`: re-warm every known city summary cache, refresh curated-city snapshot columns, invalidate the cities sitemap |
 | Daily 02:00 | Auto-close resolved | Close resolved helpdesk tickets |
 | Daily 03:00 | Platform scores | Recompute game system popularity scores |
 | Daily 03:00 | Short link pruning | Expire/soft-delete old short links, hard-delete analytics |
 | Daily 03:15 | Subscription expiry | Expire ended memberships |
 | Daily 03:30 | Activity purging | Helpdesk activity log cleanup |
+| Daily 04:10 | Location orphan prune | `locations:prune-orphans`: delete unverified, unmerged location rows that no game, campaign or event references, after a 24 h grace period; verified venues and merge tombstones are never candidates |
 | Daily 04:30 | Export pruning | Delete expired GDPR export ZIPs |
 | Daily 04:45 | Failed-job pruning | Trim the failed-jobs table |
 | Daily 05:00 | Data audit | Integrity audit across participant rosters and counters |
 | Daily 05:15 | Data repair | Auto-repair audit findings |
+| Daily 05:30 | Location drift sweep | `locations:drift-sweep`: flag near-duplicate and stale-geocoded venues for admin review without changing anything |
 | Daily 06:00 | Discord digest | Publish the daily calendar digest per guild |
 | Daily 06:30 | Badge sweep + observability digest | Award earned badges; email the ops digest |
 | Daily 06:45 | Badge rarity | Recompute badge rarity distribution |
@@ -494,7 +510,7 @@ Verified against `routes/console.php`; all one-server guarded where order matter
 | Cookie Consent | Spatie cookie consent with analytics gating (respects DNT header) | ✅ Complete |
 | Profile Privacy | Field-level visibility controls (6 fields, 3 levels each) | ✅ Complete |
 | Notification Unsubscribe | One-click per-category unsubscribe via signed URLs | ✅ Complete |
-| Geolocation Privacy | Geohash grid snapping for privacy defense against trilateration | ✅ Complete |
+| Geolocation Privacy | A member's home area is a city hub plus an optional coarse geohash-5 cell, never a precise position; a browser fix is snapped to a cell in the browser and only rounded cell centres are sent to the geocoder (reverse lookups at zoom 10 for cities, 13 for districts); the privacy page describes every use (D360) | ✅ Complete |
 | Policy Update Notices | Global banner for privacy/terms policy updates with acceptance tracking | ✅ Complete |
 | Algorithm Transparency | Public page explaining discovery and matching algorithms | ✅ Complete |
 
@@ -572,7 +588,7 @@ Verified against `routes/console.php`; all one-server guarded where order matter
 | Offline Queue | Queued actions sync when connectivity restored | ✅ Complete |
 | Update Toast | New version notification | ✅ Complete |
 | Install Prompt | Smart install prompt with eligibility gating | ✅ Complete |
-| PWA Eligibility | Score-based: 2 of 3 (visit days, game participation, social investment) + baseline (profile + location) | ✅ Complete |
+| PWA Eligibility | Score-based: 2 of 3 (visit days, game participation, social investment) + baseline (completed profile + a home area) | ✅ Complete |
 | Visit Tracking | Daily app visit tracking for engagement metrics and PWA eligibility | ✅ Complete |
 | Push Notifications | Web Push API with VAPID authentication | ✅ Complete |
 
@@ -610,7 +626,7 @@ Verified against `routes/console.php`; all one-server guarded where order matter
 | Helpdesk | Escalated (custom integration) |
 | Payments | Laravel Cashier — Paddle |
 | Analytics | PostHog (custom integration) |
-| Geocoding | Nominatim (OpenStreetMap) with 1-hour cache |
+| Geocoding | Nominatim (OpenStreetMap) behind `GeocodingService` only: app-wide limit of one request per second, per-lookup caching with a negative cache (30 days for city and district cells), no autocomplete (search-as-you-type runs over the hub registry), rounded cell centres only, an env-switchable endpoint (`services.nominatim`) and OSM attribution in the footer |
 | BGG Integration | Custom XML API client |
 | Translatable Content | spatie/laravel-translatable |
 | Web Push | Minishlink/WebPush (VAPID) |
@@ -659,7 +675,10 @@ Three-tier scoped RBAC via `ScopedRoleService`:
 | `waitlist:sweep-expired-confirmations` | Handle expired waitlist confirmations |
 | `badges:sweep` / `badges:rarity` / `badges:sync` | Award earned badges, recompute rarity, sync definitions |
 | `subscriptions:expire` | Expire ended memberships |
-| `cityhubs:recompute` | Refresh per-city hub activity |
+| `cityhubs:recompute` | Re-warm city summary caches, refresh curated-city snapshots, invalidate the cities sitemap |
+| `cityhubs:rebuild-canonical {--dry-run}` | One-time registry rebuild around canonical OpenStreetMap identities: bare slugs stay, suffixed duplicates collapse into them (idempotent; not scheduled) |
+| `locations:prune-orphans {--dry-run} {--hours=24}` | Delete unverified, unreferenced, unmerged location rows past the grace period (scheduled 04:10) |
+| `locations:drift-sweep` | Flag near-duplicate and stale-geocoded venues for admin review (scheduled 05:30) |
 | `discovery:sweep-active` | Recompute discovery caches for active users |
 | `data:audit` / `data:repair` | Integrity audit and auto-repair |
 | `observability:scan` / `observability:digest` | Error-pattern scanning and the ops digest |
@@ -680,6 +699,11 @@ One-off migration/backfill commands (`locations:backfill-slugs`, `users:backfill
 from git history if a fresh environment ever needs them. `demo:seed`, `demo:teardown`,
 and `posthog:test-event` live in `App\Console\Dev` and are registered only outside
 production (see AppServiceProvider::boot).
+
+The place-model cut-over has no command of its own (§3.8): `App\Services\HomeAreaBackfill`
+runs inside the `remove_legacy_member_location_and_phone_from_users` migration and is a
+no-op afterwards. `cityhubs:rebuild-canonical` is run once, supervised, after that deploy —
+never scheduled.
 
 ---
 

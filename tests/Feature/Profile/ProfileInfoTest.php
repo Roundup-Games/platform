@@ -3,7 +3,6 @@
 use App\Enums\ContentLanguage;
 use App\Livewire\Profile\Show;
 use App\Models\GameSystem;
-use App\Models\Location;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
@@ -35,22 +34,17 @@ it('can save profile information', function () {
         ->pronouns->toBe('they/them');
 });
 
-// ── Retired columns (M086/S04-T03) ────────────────────
-// users.phone and users.location_id exist until S07 drops them (the slice's
-// integration closure). The profile owns neither any more: a save must leave
-// whatever a member carried from before exactly as it is — never cleared,
-// never written.
+// ── Home area (M086/S04-T03, S07-T01) ────────────────
+// users.phone and users.location_id are gone with the cut-over (S07-T01).
+// Where a member is, is their home area, written by HomeAreaService alone:
+// a profile save must leave it exactly as it is — never cleared, never
+// written.
 
-it('leaves the retired phone and location columns untouched on save', function () {
-    $legacyLocation = Location::factory()->create([
-        'city' => 'Tokyo',
-        'country' => 'JP',
-    ]);
-    $user = User::factory()->create([
-        'profile_complete' => true,
-        'phone' => '+49 151 1234567',
-        'location_id' => $legacyLocation->id,
-    ]);
+it('leaves the home area untouched on save', function () {
+    $hub = createHubCity('Tokyo', 35.6762, 139.6503);
+    $user = User::factory()->withHomeArea($hub, 'u33dc')->create(['profile_complete' => true]);
+    $homeColumns = ['home_city_id', 'home_precision', 'home_latitude', 'home_longitude', 'home_geohash_4', 'home_geohash_5', 'home_district', 'home_source', 'home_set_at'];
+    $before = $user->fresh()->only($homeColumns);
 
     Livewire::actingAs($user)
         ->test(Show::class)
@@ -59,10 +53,8 @@ it('leaves the retired phone and location columns untouched on save', function (
         ->assertHasNoErrors()
         ->assertSet('saved', true);
 
-    expect($user->fresh())
-        ->name->toBe('Updated Name')
-        ->phone->toBe('+49 151 1234567')
-        ->location_id->toBe($legacyLocation->id);
+    expect($user->fresh()->name)->toBe('Updated Name')
+        ->and($user->fresh()->only($homeColumns))->toEqual($before);
 });
 
 it('can save game preferences independently', function () {

@@ -102,21 +102,6 @@ class GeocodingService
     }
 
     /**
-     * Reverse geocode coordinates to an address.
-     *
-     * @param  float  $lat  Latitude
-     * @param  float  $lng  Longitude
-     * @return array{display_name: string, address: array, raw: array}|null
-     * @return array<string, mixed>|null
-     */
-    public function reverseGeocode(float $lat, float $lng): ?array
-    {
-        $cacheKey = "geocode:reverse:{$lat},{$lng}";
-
-        return $this->rememberNullable('reverse_geocode', $cacheKey, fn () => $this->fetchReverseGeocode($lat, $lng));
-    }
-
-    /**
      * Resolve a point to its city: the city-level administrative object Nominatim
      * returns at zoom=10, carrying the stable OSM identity hubs are keyed on (D357).
      *
@@ -675,29 +660,6 @@ class GeocodingService
             'display_name' => is_string($first['display_name'] ?? null) ? $first['display_name'] : '',
             'place_id' => to_string_id($first['place_id'] ?? null),
             'raw' => $first,
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
-    private function fetchReverseGeocode(float $lat, float $lng): ?array
-    {
-        $result = $this->get('reverse_geocode', 'reverse', [
-            'lat' => $lat,
-            'lon' => $lng,
-            'format' => 'json',
-            'addressdetails' => 1,
-        ]);
-
-        if ($result === null || isset($result['error'])) {
-            return null;
-        }
-
-        return [
-            'display_name' => is_string($result['display_name'] ?? null) ? $result['display_name'] : '',
-            'address' => is_array($result['address'] ?? null) ? $result['address'] : [],
-            'raw' => $result,
         ];
     }
 

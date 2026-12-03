@@ -177,11 +177,10 @@ describe('forGameType - carry-forward', function () {
 
     it('never offers the member home as the venue when the last session had none', function () {
         // Dossier finding D11: a host's home row used to be pre-selected as the
-        // venue for a first game. Neither the home area nor the legacy location
-        // row the old onboarding still writes is ever the default venue — only
-        // a previous game's venue travels forward.
-        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())
-            ->create(['location_id' => Location::factory()]);
+        // venue for a first game. The home area is never the default venue
+        // (D351; the legacy location row went with the cut-over, S07-T01) —
+        // only a previous game's venue travels forward.
+        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())->create();
 
         createDefaultsGame($host, ['game_type' => GameType::Ttrpg->value]);
 
@@ -224,8 +223,7 @@ describe('forCampaign', function () {
 
     it('never offers the member home as the venue', function () {
         // The campaign path carried the same home fallback as forGameType().
-        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())
-            ->create(['location_id' => Location::factory()]);
+        $host = User::factory()->withHomeArea(City::factory()->canonical()->create())->create();
 
         createDefaultsGame($host, ['game_type' => GameType::Ttrpg->value]);
 

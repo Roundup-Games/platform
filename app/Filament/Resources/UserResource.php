@@ -108,9 +108,6 @@ class UserResource extends Resource
                                     ->required()
                                     ->maxLength(255)
                                     ->unique(ignoreRecord: true),
-                                TextInput::make('phone')
-                                    ->tel()
-                                    ->maxLength(255),
                                 Select::make('gender')
                                     ->options([
                                         'male' => 'Male',

@@ -323,10 +323,6 @@ class LocationResource extends Resource
                     ->label('Events')
                     ->counts('events')
                     ->toggleable(),
-                TextColumn::make('users_count')
-                    ->label('Users')
-                    ->counts('users')
-                    ->toggleable(),
                 TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()
@@ -434,7 +430,7 @@ class LocationResource extends Resource
                     ->visible(fn (Location $record): bool => ! $record->isMerged())
                     ->modalWidth(Width::Large)
                     ->modalHeading('Merge Location')
-                    ->modalDescription('Select the venue this duplicate should resolve to. Every reference (games, events, campaigns, users) moves to the target, and this location becomes a tombstone instead of being deleted: its id and old URL keep resolving to the target, while it leaves every listing. It stays visible here under Lifecycle = Merged.')
+                    ->modalDescription('Select the venue this duplicate should resolve to. Every reference (games, events, campaigns) moves to the target, and this location becomes a tombstone instead of being deleted: its id and old URL keep resolving to the target, while it leaves every listing. It stays visible here under Lifecycle = Merged.')
                     ->form([
                         FormSelect::make('target_location_id')
                             ->label('Target Location')
@@ -491,11 +487,10 @@ class LocationResource extends Resource
                             ->title('Locations merged successfully')
                             ->success()
                             ->body(sprintf(
-                                'Moved %d games, %d events, %d campaigns, %d users to %s. The duplicate is kept as a tombstone that resolves to it; it is listed only under Lifecycle = Merged.',
+                                'Moved %d games, %d events, %d campaigns to %s. The duplicate is kept as a tombstone that resolves to it; it is listed only under Lifecycle = Merged.',
                                 $result['games'],
                                 $result['events'],
                                 $result['campaigns'],
-                                $result['users'],
                                 $target->name
                             ))
                             ->send();
@@ -513,7 +508,6 @@ class LocationResource extends Resource
         return [
             LocationResource\RelationManagers\GamesRelationManager::class,
             LocationResource\RelationManagers\EventsRelationManager::class,
-            LocationResource\RelationManagers\UsersRelationManager::class,
         ];
     }
 

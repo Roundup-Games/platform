@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Campaign;
+use App\Models\City;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
@@ -13,7 +14,7 @@ use Tests\Traits\CapturesLogRecords;
 uses(CapturesLogRecords::class);
 
 it('deletes orphan locations with zero references and keeps the referenced and the recent ones', function () {
-    // An orphan (no games, events, campaigns, users referencing it)
+    // An orphan (no games, events or campaigns referencing it)
     Location::factory()->create([
         'source' => 'manual',
         'name' => 'Orphan Location',
@@ -45,6 +46,27 @@ it('deletes orphan locations with zero references and keeps the referenced and t
     expect(Location::where('name', 'Orphan Location')->exists())->toBeFalse()
         ->and(Location::where('name', 'Referenced Location')->exists())->toBeTrue()
         ->and(Location::where('name', 'Recent Orphan')->exists())->toBeTrue();
+});
+
+it('does not count a member of a location hub as a reference', function () {
+    // A member's home area is the hub, never one of its venues (D351; the
+    // users check went with users.location_id, S07-T01): a member on the
+    // hub keeps none of its venues from the prune.
+    $hub = City::factory()->canonical()->create();
+    Location::factory()->inCity($hub)->create([
+        'source' => 'manual',
+        'is_verified' => false,
+        'name' => 'Unreferenced Hub Venue',
+        'created_at' => now()->subDays(2),
+    ]);
+    User::factory()->withHomeArea($hub)->create();
+
+    $this->artisan('locations:prune-orphans')
+        ->expectsOutput('Deleted 1 orphan location(s).')
+        ->assertSuccessful();
+
+    expect(Location::where('name', 'Unreferenced Hub Venue')->exists())->toBeFalse()
+        ->and(User::query()->whereBelongsTo($hub, 'homeCity')->count())->toBe(1);
 });
 
 it('prunes an unverified orphan whatever its source', function (string $source) {

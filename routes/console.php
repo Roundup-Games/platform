@@ -266,7 +266,7 @@ Schedule::command('model:prune')->dailyAt('05:45')->onOneServer();
 Schedule::command('locations:drift-sweep')->dailyAt('05:30')->onOneServer()->emailOutputOnFailure(config('observability.ops_recipients'));
 
 // Location hygiene — the orphan prune (D361): unverified rows that no game,
-// campaign, event or user references, older than the 24h grace period,
+// campaign or event references, older than the 24h grace period,
 // whatever their source. Unlike the sweep above this one deletes, so it
 // carries the overlap mutex too; a failed run pages the ops inbox and the
 // count is in the `locations.prune` log line.

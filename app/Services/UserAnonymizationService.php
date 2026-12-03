@@ -122,22 +122,20 @@ class UserAnonymizationService
             // a deleted paddle_id must be handled gracefully by the webhook
             // controller (lookup returns null → log and skip).
             //
-            // location_id (FK) must be nulled to fully strip geographic data.
-            // The home-area columns go with it on the same quiet write: an
-            // anonymized member keeps no hub, cell, district or coordinates
-            // (D351). This is a row strip, not HomeAreaService::clear() — that
-            // fires model events and queues a discovery job for a member who
-            // is being deleted, and step 7 invalidates the caches here.
+            // The home-area columns are geographic data and go on the same
+            // quiet write: an anonymized member keeps no hub, cell, district
+            // or coordinates (D351). This is a row strip, not
+            // HomeAreaService::clear() — that fires model events and queues a
+            // discovery job for a member who is being deleted, and step 7
+            // invalidates the caches here.
             $user->forceFill([
                 'name' => 'Deleted User',
                 'email' => "deleted-{$uuid}@deleted.roundup.games",
                 'password' => Str::random(64),
-                'phone' => null,
                 'gender' => null,
                 'pronouns' => null,
                 'avatar_url' => null,
                 'bio' => null,
-                'location_id' => null,
                 'home_city_id' => null,
                 'home_precision' => null,
                 'home_latitude' => null,

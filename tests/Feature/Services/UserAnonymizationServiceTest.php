@@ -57,7 +57,6 @@ describe('UserAnonymizationService integration', function () {
 
     it('hard-deletes Tier 1 private data', function () {
         $user = User::factory()->create([
-            'phone' => '+1234567890',
             'gender' => 'non-binary',
             'pronouns' => 'they/them',
             'bio' => 'A test bio',
@@ -307,7 +306,6 @@ describe('UserAnonymizationService integration', function () {
         $user = User::factory()->withHomeArea($hub, 'u33dc')->create([
             'name' => 'Jane Doe',
             'email' => 'jane@example.com',
-            'phone' => '+1234567890',
             'gender' => 'female',
             'pronouns' => 'she/her',
             'bio' => 'A passionate gamer',
@@ -329,14 +327,13 @@ describe('UserAnonymizationService integration', function () {
 
         expect($fresh->name)->toBe('Deleted User')
             ->and($fresh->email)->toMatch('/^deleted-[0-9a-f-]+@deleted\.roundup\.games$/')
-            ->and($fresh->phone)->toBeNull()
             ->and($fresh->gender)->toBeNull()
             ->and($fresh->pronouns)->toBeNull()
             ->and($fresh->avatar_url)->toBeNull()
             ->and($fresh->bio)->toBeNull()
-            // Geographic data is stripped in full: the legacy location_id and
-            // every home-area column (D351). Nothing answers a position any more.
-            ->and($fresh->location_id)->toBeNull()
+            // Geographic data is stripped in full: every home-area column
+            // (D351). The legacy location_id is gone with the cut-over
+            // (S07-T01); nothing answers a position any more.
             ->and($fresh->only(anonymizedHomeAreaColumns()))->toBe(array_fill_keys(anonymizedHomeAreaColumns(), null))
             ->and($fresh->hasHomeArea())->toBeFalse()
             ->and($fresh->geohash4())->toBeNull()
@@ -443,7 +440,7 @@ describe('UserAnonymizationService integration', function () {
         // ── Setup: Create a user with a rich data graph ──
 
         $user = $this->createSubscribedGm(
-            ['name' => 'Rich User', 'phone' => '+15551234567', 'bio' => 'Test bio', 'profile_complete' => true],
+            ['name' => 'Rich User', 'bio' => 'Test bio', 'profile_complete' => true],
         );
         $userId = $user->id;
 
@@ -578,14 +575,13 @@ describe('UserAnonymizationService integration', function () {
         $fresh = User::find($userId);
         expect($fresh->name)->toBe('Deleted User')
             ->and($fresh->email)->toMatch('/^deleted-[0-9a-f-]+@deleted\.roundup\.games$/')
-            ->and($fresh->phone)->toBeNull()
             ->and($fresh->gender)->toBeNull()
             ->and($fresh->pronouns)->toBeNull()
             ->and($fresh->avatar_url)->toBeNull()
             ->and($fresh->bio)->toBeNull()
-            // Geographic data is stripped in full: the legacy location_id and
-            // every home-area column (D351).
-            ->and($fresh->location_id)->toBeNull()
+            // Geographic data is stripped in full: every home-area column
+            // (D351). The legacy location_id is gone with the cut-over
+            // (S07-T01).
             ->and($fresh->only(anonymizedHomeAreaColumns()))->toBe(array_fill_keys(anonymizedHomeAreaColumns(), null))
             ->and($fresh->anonymized_at)->not->toBeNull()
             ->and($fresh->isAnonymized())->toBeTrue();

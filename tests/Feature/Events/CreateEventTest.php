@@ -14,7 +14,6 @@ use App\Services\VenueIntakeService;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Livewire\Features\SupportTesting\Testable;
-use RuntimeException;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;

@@ -15,7 +15,6 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
-use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\Traits\CapturesLogRecords;
 

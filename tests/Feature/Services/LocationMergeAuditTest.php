@@ -26,7 +26,7 @@ beforeEach(function () {
 
 // ── Core behaviour: FK reassignment + source tombstone + counts ─────────
 //
-// merge() reassigns location_id across games/events/campaigns/users inside a
+// merge() reassigns location_id across games/events/campaigns inside a
 // DB::transaction and turns the source into a tombstone (merged_into_id),
 // which the `unmerged` global scope hides from every default read. The
 // previous version of this file asserted ONLY the merged_by log context — a
@@ -39,7 +39,6 @@ describe('merge mechanics', function () {
         $game = Game::factory()->create(['location_id' => $this->source->id]);
         $event = Event::factory()->create(['location_id' => $this->source->id]);
         $campaign = Campaign::factory()->create(['location_id' => $this->source->id]);
-        $user = User::factory()->create(['location_id' => $this->source->id]);
 
         // Silence the merge-completed log so it doesn't bleed into other tests.
         Log::shouldReceive('info')->zeroOrMoreTimes();
@@ -49,8 +48,7 @@ describe('merge mechanics', function () {
         // Every FK was reassigned to the target.
         expect($game->fresh()->location_id)->toBe($this->target->id)
             ->and($event->fresh()->location_id)->toBe($this->target->id)
-            ->and($campaign->fresh()->location_id)->toBe($this->target->id)
-            ->and($user->fresh()->location_id)->toBe($this->target->id);
+            ->and($campaign->fresh()->location_id)->toBe($this->target->id);
 
         // The source location was kept as a tombstone, not deleted: it still
         // exists, points at the target, and is invisible to a default read.
@@ -66,7 +64,6 @@ describe('merge mechanics', function () {
             'games' => 1,
             'events' => 1,
             'campaigns' => 1,
-            'users' => 1,
         ]);
     });
 
@@ -78,7 +75,7 @@ describe('merge mechanics', function () {
         expect($result)->toHaveKey('games', 0)
             ->and($result)->toHaveKey('events', 0)
             ->and($result)->toHaveKey('campaigns', 0)
-            ->and($result)->toHaveKey('users', 0);
+            ->and($result)->not->toHaveKey('users');
 
         expect(($this->tombstone)()?->merged_into_id)->toBe($this->target->id);
         expect(Location::find($this->source->id))->toBeNull();

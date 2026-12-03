@@ -293,14 +293,6 @@ class Location extends Model implements TicketSubject
     }
 
     /**
-     * @return HasMany<User, $this>
-     */
-    public function users(): HasMany
-    {
-        return $this->hasMany(User::class);
-    }
-
-    /**
      * @return BelongsTo<User, $this>
      */
     public function managedBy(): BelongsTo

@@ -7,6 +7,7 @@ use App\Models\City;
 use App\Models\User;
 use App\Services\Geohash;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -78,11 +79,9 @@ class UserFactory extends Factory
             'trial_ends_at' => null,
             'last_login_at' => null,
             'slug' => null,
-            'location_id' => null,
             'bio' => null,
             'avatar_url' => null,
             'pronouns' => null,
-            'phone' => null,
             'gender' => null,
             'privacy_settings' => null,
             'notification_settings' => null,
@@ -134,7 +133,18 @@ class UserFactory extends Factory
     /**
      * A member with a home area (D351, D352), stored the way HomeAreaService
      * stores it: hub precision when only a hub is given, neighborhood
-     * precision when a cell is given too.
+     * precision when a cell is given too. The columns come from homeArea().
+     *
+     * @throws InvalidArgumentException when no hub is given, or the cell is not a 5-character geohash cell
+     */
+    public function withHomeArea(?City $city = null, ?string $cell = null): static
+    {
+        return $this->state(fn (): array => self::homeArea($city, $cell));
+    }
+
+    /**
+     * The nine home-area columns of a member on a hub — and, with a cell, in
+     * one neighborhood — stored the way HomeAreaService stores it.
      *
      * The columns are derived here from the hub's centroid and the cell's
      * centre, exactly as the service derives them, and no service is called:
@@ -144,9 +154,14 @@ class UserFactory extends Factory
      * members nowhere (coordinates and tiles null), as it does for the
      * service.
      *
+     * A plain array, not only a factory state: a bulk seeder writes the same
+     * shape row by row without going through the factory (demo:seed does).
+     *
+     * @return array{home_latitude: string|null, home_longitude: string|null, home_geohash_4: string|null, home_geohash_5: string|null, home_city_id: string|null, home_precision: string, home_district: null, home_source: null, home_set_at: Carbon}
+     *
      * @throws InvalidArgumentException when no hub is given, or the cell is not a 5-character geohash cell
      */
-    public function withHomeArea(?City $city = null, ?string $cell = null): static
+    public static function homeArea(?City $city, ?string $cell = null): array
     {
         if ($city === null) {
             throw new InvalidArgumentException('A home area needs a hub: pass the city, and optionally the cell of a neighborhood.');
@@ -156,34 +171,36 @@ class UserFactory extends Factory
             throw new InvalidArgumentException('A neighborhood is a 5-character geohash cell.');
         }
 
-        return $this->state(function () use ($city, $cell): array {
-            $latitude = $city->latitude;
-            $longitude = $city->longitude;
+        $latitude = $city->latitude;
+        $longitude = $city->longitude;
 
-            if ($cell !== null) {
-                $centre = Geohash::cellCentre($cell);
+        if ($cell !== null) {
+            $centre = Geohash::cellCentre($cell);
 
-                $latitude = sprintf('%.7F', $centre['lat']);
-                $longitude = sprintf('%.7F', $centre['lng']);
-            }
+            $latitude = sprintf('%.7F', $centre['lat']);
+            $longitude = sprintf('%.7F', $centre['lng']);
+        }
 
-            $placement = $latitude === null || $longitude === null
-                ? ['home_latitude' => null, 'home_longitude' => null, 'home_geohash_4' => null, 'home_geohash_5' => null]
-                : [
-                    'home_latitude' => $latitude,
-                    'home_longitude' => $longitude,
-                    'home_geohash_4' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 4),
-                    'home_geohash_5' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 5),
-                ];
-
-            return [
-                ...$placement,
-                'home_city_id' => $city->getKey(),
-                'home_precision' => ($cell === null ? HomeAreaPrecision::Hub : HomeAreaPrecision::Neighborhood)->value,
-                'home_district' => null,
-                'home_source' => null,
-                'home_set_at' => now(),
+        /** @var array{home_latitude: string|null, home_longitude: string|null, home_geohash_4: string|null, home_geohash_5: string|null} $placement */
+        $placement = $latitude === null || $longitude === null
+            ? ['home_latitude' => null, 'home_longitude' => null, 'home_geohash_4' => null, 'home_geohash_5' => null]
+            : [
+                'home_latitude' => $latitude,
+                'home_longitude' => $longitude,
+                'home_geohash_4' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 4),
+                'home_geohash_5' => Geohash::tilePrefix((float) $latitude, (float) $longitude, 5),
             ];
-        });
+
+        // Null only for an unsaved hub — a seeder's dry run, which writes nothing.
+        $cityKey = $city->getKey();
+
+        return [
+            ...$placement,
+            'home_city_id' => is_string($cityKey) ? $cityKey : null,
+            'home_precision' => ($cell === null ? HomeAreaPrecision::Hub : HomeAreaPrecision::Neighborhood)->value,
+            'home_district' => null,
+            'home_source' => null,
+            'home_set_at' => now(),
+        ];
     }
 }

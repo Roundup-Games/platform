@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
  *
  * A candidate is a location that is neither verified nor a merged tombstone,
  * that is older than the grace period (--hours, 24 by default) and that no
- * game, campaign, event or user references — whatever its source. The grace
+ * game, campaign or event references — whatever its source. The grace
  * period protects a place created moments before its game is saved; a
  * verified venue is never a candidate, and a tombstone keeps resolving to its
  * surviving venue (D358).
@@ -29,7 +29,7 @@ class PruneOrphanLocations extends Command
                             {--dry-run : Show what would be deleted without deleting}
                             {--hours=24 : Only delete orphans older than this many hours}';
 
-    protected $description = 'Remove unverified locations that no game, campaign, event or user references';
+    protected $description = 'Remove unverified locations that no game, campaign or event references';
 
     public function handle(): int
     {
@@ -51,7 +51,6 @@ class PruneOrphanLocations extends Command
             ->where('created_at', '<', $cutoff)
             ->whereDoesntHave('games')
             ->whereDoesntHave('events')
-            ->whereDoesntHave('users')
             ->whereDoesntHave('campaigns');
 
         $count = $orphans->count();

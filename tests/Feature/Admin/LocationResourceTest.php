@@ -458,6 +458,42 @@ describe('Merge action', function () {
         expect($game->fresh()->location_id)->toBe($target->id);
     });
 
+    test('the merge notification counts games, events and campaigns only', function () {
+        // A member's home area is a hub, not a venue (D351; S07-T01): the
+        // merge moved no users and the notification says so by omission.
+        $source = Location::factory()->create(['name' => 'Duplicate Venue']);
+        $target = Location::factory()->create(['name' => 'Correct Venue']);
+        Game::factory()->create(['location_id' => $source->id]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->mountTableAction('merge', $source)
+            ->setTableActionData([
+                'target_location_id' => $target->id,
+            ])
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors()
+            ->assertNotified(
+                Notification::make()
+                    ->title('Locations merged successfully')
+                    ->success()
+                    ->body('Moved 1 games, 0 events, 0 campaigns to Correct Venue. The duplicate is kept as a tombstone that resolves to it; it is listed only under Lifecycle = Merged.')
+            );
+    });
+
+    test('a member is not a reference of a venue: no Users column, no Users relation manager', function () {
+        $hub = createHubCity('Springfield', 39.7817, -89.6501, ['country' => 'USA']);
+        Location::factory()->inCity($hub)->create(['name' => 'Member Hub Venue']);
+        User::factory()->withHomeArea($hub)->create();
+        actingAs($this->platformAdmin);
+
+        $table = Livewire\Livewire::test(ListLocations::class)->instance()->getTable();
+
+        expect($table->getColumns())->not->toHaveKey('users_count')
+            ->and(collect(LocationResource::getRelations())->map(fn (string $manager): string => $manager::getRelationshipName())->all())
+            ->toBe(['games', 'events']);
+    });
+
     test('merge action rejects merging into self', function () {
         $location = Location::factory()->create(['name' => 'Solo Venue']);
         actingAs($this->platformAdmin);
