@@ -265,6 +265,17 @@ Schedule::command('model:prune')->dailyAt('05:45')->onOneServer();
 // Location stewardship — non-destructive drift sweep feeding the LocationResource admin queue
 Schedule::command('locations:drift-sweep')->dailyAt('05:30')->onOneServer()->emailOutputOnFailure(config('observability.ops_recipients'));
 
+// Location hygiene — the orphan prune (D361): unverified rows that no game,
+// campaign, event or user references, older than the 24h grace period,
+// whatever their source. Unlike the sweep above this one deletes, so it
+// carries the overlap mutex too; a failed run pages the ops inbox and the
+// count is in the `locations.prune` log line.
+Schedule::command('locations:prune-orphans')
+    ->dailyAt('04:10')
+    ->onOneServer()
+    ->withoutOverlapping()
+    ->emailOutputOnFailure(config('observability.ops_recipients'));
+
 // Horizon metrics snapshot (powers the throughput/wait-time graphs).
 // onOneServer for consistency: harmless with one scheduler container, but a
 // second scheduler (mis-configured cron, replica worker) must not double-write

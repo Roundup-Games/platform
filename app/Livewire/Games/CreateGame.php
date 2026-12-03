@@ -7,6 +7,7 @@ use App\Enums\ExperienceLevel;
 use App\Enums\GameStatus;
 use App\Enums\GameType;
 use App\Enums\Visibility;
+use App\Exceptions\VenueCandidateUnavailable;
 use App\Livewire\Concerns\BuildsSessionForm;
 use App\Models\Event;
 use App\Models\Game;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -127,7 +129,7 @@ class CreateGame extends Component
             // Max dimensions guard against decompression-bomb spikes during
             // Spatie's og/thumb conversions (defense-in-depth).
             'cover_image' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120', Rule::dimensions()->maxWidth(4096)->maxHeight(4096)],
-        ], $this->translatableValidationRules(
+        ], $this->pendingPlaceRules(), $this->translatableValidationRules(
             ['name' => 'required|string|max:255', 'description' => 'nullable|string|max:5000'],
             $this->language,
         ));
@@ -463,99 +465,107 @@ class CreateGame extends Component
             $safetyRules = $this->comfort_notes !== '' ? ['comfort_notes' => $this->comfort_notes] : null;
         }
 
-        $game = app(SessionCreationService::class)->create(
-            authenticatedUser(),
-            'game',
-            [
-                'validated' => $validated,
-                'translatable' => $this->buildTranslatableValues(
-                    ['name', 'description'],
-                    $validated['language'],
-                    $validated,
-                ),
-                'safety_rules' => $safetyRules,
-                'vibe_flags' => $this->selectedVibeFlags(),
-                'bench_mode' => $this->bench_mode,
-                'complexity' => $this->complexity !== null && $this->complexity !== '' && $this->complexity !== '0' ? $this->complexity : null,
-                'min_reliability_preference' => $validated['min_reliability_preference'] !== null && $validated['min_reliability_preference'] !== '' && $validated['min_reliability_preference'] !== '0' ? $validated['min_reliability_preference'] : null,
-                'cover_image' => $this->cover_image,
-                'recreates_game_id' => $recreateTarget?->id,
-            ],
-            makeModel: function (array $context) use ($hostingEvent): Game {
-                $game = Game::create([
-                    'owner_id' => $context['owner_id'],
-                    // Linked recreate (D318/D319): carried on the NEW game; the
-                    // offence on the predecessor resolves after the transaction
-                    // commits (SessionCreationService::create).
-                    'recreates_game_id' => $context['recreates_game_id'],
-                    'host_note' => $context['validated']['host_note'] ?? null,
-                    'name' => $context['translatable']['name'],
-                    'game_type' => $context['validated']['game_type'],
-                    'date_time' => $context['validated']['date_time'],
-                    'signup_cutoff_at' => $context['validated']['signup_cutoff_at'] !== null && $context['validated']['signup_cutoff_at'] !== '' ? $context['validated']['signup_cutoff_at'] : null,
-                    'description' => $context['translatable']['description'],
-                    'expected_duration' => $context['validated']['expected_duration'] !== null && $context['validated']['expected_duration'] !== '' ? $context['validated']['expected_duration'] : 2,
-                    'price' => $context['validated']['price'] !== null && $context['validated']['price'] !== '' ? $context['validated']['price'] : 0,
-                    'language' => $context['validated']['language'],
-                    'location_id' => $this->location_id,
-                    'location' => ['details' => ''],
-                    'location_instructions' => $context['validated']['location_instructions'] ?? null,
-                    'status' => GameStatus::Scheduled,
-                    'visibility' => $context['validated']['visibility'],
-                    'minimum_requirements' => $context['validated']['minimum_requirements'] !== null && $context['validated']['minimum_requirements'] !== [] ? $context['validated']['minimum_requirements'] : null,
-                    'safety_rules' => $context['safety_rules'],
-                    'min_players' => $context['validated']['min_players'] ?? 2,
-                    'max_players' => $context['validated']['max_players'] ?? 6,
-                    'experience_level' => $context['validated']['experience_level'],
-                    'complexity' => $context['complexity'],
-                    'vibe_flags' => $context['vibe_flags'] !== [] ? $context['vibe_flags'] : null,
-                    'min_reliability_preference' => $context['min_reliability_preference'],
-                    'bench_mode' => $context['bench_mode'],
-                ]);
+        try {
+            $game = app(SessionCreationService::class)->create(
+                authenticatedUser(),
+                'game',
+                [
+                    'validated' => $validated,
+                    'translatable' => $this->buildTranslatableValues(
+                        ['name', 'description'],
+                        $validated['language'],
+                        $validated,
+                    ),
+                    'safety_rules' => $safetyRules,
+                    'vibe_flags' => $this->selectedVibeFlags(),
+                    'bench_mode' => $this->bench_mode,
+                    'complexity' => $this->complexity !== null && $this->complexity !== '' && $this->complexity !== '0' ? $this->complexity : null,
+                    'min_reliability_preference' => $validated['min_reliability_preference'] !== null && $validated['min_reliability_preference'] !== '' && $validated['min_reliability_preference'] !== '0' ? $validated['min_reliability_preference'] : null,
+                    'cover_image' => $this->cover_image,
+                    'recreates_game_id' => $recreateTarget?->id,
+                    ...$this->pendingPlaceDraft(),
+                ],
+                makeModel: function (array $context) use ($hostingEvent): Game {
+                    $game = Game::create([
+                        'owner_id' => $context['owner_id'],
+                        // Linked recreate (D318/D319): carried on the NEW game; the
+                        // offence on the predecessor resolves after the transaction
+                        // commits (SessionCreationService::create).
+                        'recreates_game_id' => $context['recreates_game_id'],
+                        'host_note' => $context['validated']['host_note'] ?? null,
+                        'name' => $context['translatable']['name'],
+                        'game_type' => $context['validated']['game_type'],
+                        'date_time' => $context['validated']['date_time'],
+                        'signup_cutoff_at' => $context['validated']['signup_cutoff_at'] !== null && $context['validated']['signup_cutoff_at'] !== '' ? $context['validated']['signup_cutoff_at'] : null,
+                        'description' => $context['translatable']['description'],
+                        'expected_duration' => $context['validated']['expected_duration'] !== null && $context['validated']['expected_duration'] !== '' ? $context['validated']['expected_duration'] : 2,
+                        'price' => $context['validated']['price'] !== null && $context['validated']['price'] !== '' ? $context['validated']['price'] : 0,
+                        'language' => $context['validated']['language'],
+                        'location_id' => $context['location_id'],
+                        'location' => ['details' => ''],
+                        'location_instructions' => $context['validated']['location_instructions'] ?? null,
+                        'status' => GameStatus::Scheduled,
+                        'visibility' => $context['validated']['visibility'],
+                        'minimum_requirements' => $context['validated']['minimum_requirements'] !== null && $context['validated']['minimum_requirements'] !== [] ? $context['validated']['minimum_requirements'] : null,
+                        'safety_rules' => $context['safety_rules'],
+                        'min_players' => $context['validated']['min_players'] ?? 2,
+                        'max_players' => $context['validated']['max_players'] ?? 6,
+                        'experience_level' => $context['validated']['experience_level'],
+                        'complexity' => $context['complexity'],
+                        'vibe_flags' => $context['vibe_flags'] !== [] ? $context['vibe_flags'] : null,
+                        'min_reliability_preference' => $context['min_reliability_preference'],
+                        'bench_mode' => $context['bench_mode'],
+                    ]);
 
-                // Host-a-table context: link the new table to its umbrella
-                // event via the relation API (associate(), not a raw event_id
-                // write — Eloquent baseline R2). Detach-never-destroy semantics
-                // live on the FK (nullOnDelete); attaching here only ever sets
-                // the link.
-                if ($hostingEvent !== null) {
-                    $game->event()->associate($hostingEvent);
-                    $game->save();
-                }
+                    // Host-a-table context: link the new table to its umbrella
+                    // event via the relation API (associate(), not a raw event_id
+                    // write — Eloquent baseline R2). Detach-never-destroy semantics
+                    // live on the FK (nullOnDelete); attaching here only ever sets
+                    // the link.
+                    if ($hostingEvent !== null) {
+                        $game->event()->associate($hostingEvent);
+                        $game->save();
+                    }
 
-                return $game;
-            },
-            afterSync: function (Game $game) use ($hostingEvent): void {
-                // M063/S06/T02: the pivot sync fires no model events, so the
-                // umbrella's derived offered-systems cache (aggregated across
-                // tables) is flushed here. GameObserver::saved already flushed on
-                // the associate+save above, but THIS sync is what changes the
-                // union — a concurrent read between the two would otherwise pin
-                // a stale offering for the cache TTL.
-                if ($hostingEvent !== null) {
-                    $hostingEvent->flushOfferedSystemsCache();
-                }
-            },
-            onCreated: function (Game $game) use ($hostingEvent): void {
-                $logContext = [
-                    'game_id' => $game->id,
-                    'name' => $game->name,
-                    'game_type' => $game->game_type?->value,
-                    'owner_id' => Auth::id(),
-                    'event_id' => $hostingEvent?->id,
-                ];
+                    return $game;
+                },
+                afterSync: function (Game $game) use ($hostingEvent): void {
+                    // M063/S06/T02: the pivot sync fires no model events, so the
+                    // umbrella's derived offered-systems cache (aggregated across
+                    // tables) is flushed here. GameObserver::saved already flushed on
+                    // the associate+save above, but THIS sync is what changes the
+                    // union — a concurrent read between the two would otherwise pin
+                    // a stale offering for the cache TTL.
+                    if ($hostingEvent !== null) {
+                        $hostingEvent->flushOfferedSystemsCache();
+                    }
+                },
+                onCreated: function (Game $game) use ($hostingEvent): void {
+                    $logContext = [
+                        'game_id' => $game->id,
+                        'name' => $game->name,
+                        'game_type' => $game->game_type?->value,
+                        'owner_id' => Auth::id(),
+                        'event_id' => $hostingEvent?->id,
+                    ];
 
-                if ($this->clone !== null && $this->clone !== '') {
-                    $logContext['source_game_id'] = $this->clone;
-                }
+                    if ($this->clone !== null && $this->clone !== '') {
+                        $logContext['source_game_id'] = $this->clone;
+                    }
 
-                if ($game->recreates_game_id !== null) {
-                    $logContext['recreates_game_id'] = $game->recreates_game_id;
-                }
+                    if ($game->recreates_game_id !== null) {
+                        $logContext['recreates_game_id'] = $game->recreates_game_id;
+                    }
 
-                Log::info('Game created', $logContext);
-            },
-        );
+                    Log::info('Game created', $logContext);
+                },
+            );
+        } catch (VenueCandidateUnavailable|InvalidArgumentException) {
+            // The chosen place can no longer be resolved: nothing was written.
+            $this->rejectUnavailablePlace();
+
+            return;
+        }
 
         // The linked recreate is consumed — the replacement is published. Drop
         // the param so the recreate notice cannot outlive the save.

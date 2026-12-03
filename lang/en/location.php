@@ -80,4 +80,18 @@ return [
     'content_elsewhere_results' => 'Found elsewhere',
     'content_no_elsewhere_results' => 'Nothing found there either. Try another name.',
     'action_skip_for_now' => 'Skip for now',
+    // ── VenuePicker v2: add a place (M086/S05-T03) ───────────────────────────
+    // A host never creates a place by searching: the geocoder's candidates are
+    // chosen here, and the place is created only when the game or campaign saves.
+    'action_add_place' => 'Add a place',
+    'field_place_name' => 'Name of the place',
+    'placeholder_place_name' => 'Café, store, or any other place',
+    'placeholder_place_city' => 'City (narrows the search)',
+    'content_place_candidates' => 'Choose the right one:',
+    'action_choose_place' => 'Choose',
+    'content_no_place_matches' => 'We couldn\'t find that place.',
+    'action_use_name_as_entered' => 'Use ":name" as entered',
+    'hint_place_typed_fallback' => 'The place is saved without a map pin. Players see the name and address you typed.',
+    'content_place_created_on_save' => 'New place — added when you save',
+    'error_place_no_longer_available' => 'The place you chose is no longer available. Please choose it again.',
 ];

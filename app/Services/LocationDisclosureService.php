@@ -197,9 +197,19 @@ class LocationDisclosureService
      * independently. No LocationPolicy is introduced because the rule is "is a
      * public venue", a property of the location's nature, not a per-viewer
      * authorization decision.
+     *
+     * A merged tombstone has no public page of its own (D358): it keeps its
+     * slug only so the old URL can redirect to the survivor (VenueDetail), and
+     * a caller holding a tombstone — <x-venue-link>, the Location saving hook's
+     * slug generation — must render or generate nothing. Null type or not, a
+     * tombstone fails closed here like a null location.
      */
     public function isPublicVenuePage(?Location $location): bool
     {
+        if ($location === null || $location->isMerged()) {
+            return false;
+        }
+
         return $this->isVerifiedCommercialVenue($location)
             || $this->isManagedCommercialVenue($location);
     }

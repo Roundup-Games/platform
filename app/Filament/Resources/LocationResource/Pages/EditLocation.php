@@ -14,6 +14,9 @@ class EditLocation extends EditRecord
     {
         return [
             DeleteAction::make(),
+
+            // The explicit hub link, where a create lands (D366).
+            LocationResource::linkHubAction(),
         ];
     }
 

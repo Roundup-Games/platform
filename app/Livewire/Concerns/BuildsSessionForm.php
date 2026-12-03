@@ -6,12 +6,18 @@ use App\Enums\ContentLanguage;
 use App\Enums\ExperienceLevel;
 use App\Enums\GameType;
 use App\Enums\VibeFlag;
+use App\Exceptions\VenueCandidateUnavailable;
+use App\Livewire\Components\VenuePicker;
 use App\Models\GameSystem;
+use App\Services\VenueIntakeService;
 use App\Services\VenueTrustService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
+use LogicException;
 
 /**
  * Shared form machinery for the twin session-creation Livewire forms
@@ -46,6 +52,21 @@ trait BuildsSessionForm
     public ?string $host_note = null;
 
     public ?string $location_id = null;
+
+    /**
+     * The server-held key of a place the host chose that does not exist yet
+     * (M086/S05-T03). It travels next to location_id and is resolved into a
+     * row by VenueIntakeService when the form saves — never before: nothing in
+     * `locations` exists until the save. Written only by the picker's
+     * place-selected event; it is request-carried, so every form validates it.
+     */
+    public ?string $pending_place_key = null;
+
+    /** The typed name of a pending place: the fallback the save resolves when the geocoder found nothing. */
+    public ?string $pending_place_name = null;
+
+    /** The typed address of a pending place, for the same fallback. */
+    public ?string $pending_place_address = null;
 
     public string $location_instructions = '';
 
@@ -94,16 +115,25 @@ trait BuildsSessionForm
 
     // ── Event Listeners ──────────────────────────────────
 
-    #[On('location-selected')]
-    public function onLocationSelected(string $locationId, string $city, ?string $address = null): void
+    /**
+     * The picker's choice: a stored venue (its row id, no key) or a place
+     * that does not exist yet (a server-held key plus the typed name and
+     * address the save falls back to).
+     */
+    #[On('place-selected')]
+    public function onLocationSelected(?string $candidateKey, string $label, ?string $locationId, ?string $address = null): void
     {
         $this->location_id = $locationId;
+        $this->pending_place_key = $candidateKey;
+        $this->pending_place_name = $candidateKey === null ? null : $label;
+        $this->pending_place_address = $candidateKey === null ? null : $address;
     }
 
     #[On('location-removed')]
     public function onLocationRemoved(): void
     {
         $this->location_id = null;
+        $this->clearPendingPlace();
     }
 
     #[On('location-instructions-updated')]
@@ -321,6 +351,125 @@ trait BuildsSessionForm
         }
 
         return false;
+    }
+
+    // ── Pending place (M086/S05-T03) ────────────────────
+
+    /**
+     * Validation for the pending-place fields every session form carries next
+     * to location_id. The key's content is the intake's to judge: an unknown,
+     * expired or foreign key fails the save with the "choose it again"
+     * message, never a format error.
+     *
+     * @return array<string, array<int, string>>
+     */
+    protected function pendingPlaceRules(): array
+    {
+        return [
+            'pending_place_key' => ['nullable', 'string', 'max:64'],
+            'pending_place_name' => ['nullable', 'string', 'max:255'],
+            'pending_place_address' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * Whether the form carries a place that does not exist yet.
+     */
+    protected function hasPendingPlace(): bool
+    {
+        return $this->pending_place_key !== null && $this->pending_place_key !== '';
+    }
+
+    /**
+     * The session-creation draft entries that carry a pending place to
+     * SessionCreationService::create(), which resolves the key inside its
+     * transaction.
+     *
+     * @return array{place_key: string|null, place_name: string|null, place_address: string|null}
+     */
+    protected function pendingPlaceDraft(): array
+    {
+        return [
+            'place_key' => $this->pending_place_key,
+            'place_name' => $this->pending_place_name,
+            'place_address' => $this->pending_place_address,
+        ];
+    }
+
+    /**
+     * The location row the pending place stands with: the row the intake
+     * resolves or creates now, for a form that writes location_id itself (the
+     * edit forms). Call it inside the save's transaction and only when
+     * hasPendingPlace() is true, as late as possible: a place is created only
+     * when the edit actually saves, and an edit the agreement lock refuses
+     * afterwards takes the new row back with it. The form's state is left
+     * alone here — adoptResolvedPlace() carries the row id and forgets the
+     * key once the transaction has committed, so a refused save keeps the key
+     * and can simply be retried.
+     *
+     * @throws ValidationException when the key can no longer be resolved — the pending fields are dropped, nothing is written
+     */
+    protected function resolvePendingPlaceId(): string
+    {
+        $key = $this->pending_place_key;
+
+        if ($key === null || $key === '') {
+            throw new LogicException('resolvePendingPlaceId() is called only for a pending place.');
+        }
+
+        try {
+            return to_string_id(app(VenueIntakeService::class)
+                ->resolveOrCreatePlace($key, authenticatedUser(), $this->pending_place_name, $this->pending_place_address)
+                ->getKey());
+        } catch (VenueCandidateUnavailable|InvalidArgumentException) {
+            $this->dropUnavailablePlace();
+
+            throw ValidationException::withMessages(['location_id' => __('location.error_place_no_longer_available')]);
+        }
+    }
+
+    /**
+     * After the save committed with a freshly resolved place: the form carries
+     * the row id now, so a repeated save reuses the row, and the key is gone.
+     */
+    protected function adoptResolvedPlace(string $locationId): void
+    {
+        $this->location_id = $locationId;
+        $this->clearPendingPlace();
+    }
+
+    /**
+     * Fail the save because the chosen place can no longer be resolved: the
+     * pending fields are dropped, the message lands on the picker's spot, and
+     * the picker is asked to start over. Nothing has been written — the intake
+     * throws before the transaction does anything else.
+     */
+    protected function rejectUnavailablePlace(): void
+    {
+        $this->dropUnavailablePlace();
+        $this->addError('location_id', __('location.error_place_no_longer_available'));
+    }
+
+    /**
+     * Drop a pending place the save refused, on both sides of the picker.
+     *
+     * The picker is a child of this form, and a plain dispatch bubbles up the
+     * component tree only — it never reaches descendants. The reset is therefore
+     * addressed to the picker by name, so its confirmed selection goes with the
+     * form's pending fields and the host chooses again from an empty picker.
+     */
+    private function dropUnavailablePlace(): void
+    {
+        $this->location_id = null;
+        $this->clearPendingPlace();
+        $this->dispatch('place-selection-expired')->to(VenuePicker::class);
+    }
+
+    protected function clearPendingPlace(): void
+    {
+        $this->pending_place_key = null;
+        $this->pending_place_name = null;
+        $this->pending_place_address = null;
     }
 
     // ── Private Helpers ──────────────────────────────────

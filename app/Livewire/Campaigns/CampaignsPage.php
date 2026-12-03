@@ -18,9 +18,11 @@ use App\Services\Roster;
 use App\Traits\EditsVenueLocation;
 use App\Traits\HandlesInvitations;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 use RalphJSmit\Laravel\SEO\Support\SEOData;
@@ -66,11 +68,29 @@ class CampaignsPage extends Component
 
     public bool $edit_venue_searched = false;
 
-    public string $edit_address_city = '';
-
-    public string $edit_address_street = '';
-
     public string $edit_address_mode = 'venue';
+
+    // ── Place intake state (edit modal, M086/S05-T04) ──
+    // A place the host chose but the save has not resolved yet is a
+    // server-held key and nothing else: no row exists until saveCampaignEdit().
+
+    public string $edit_place_name = '';
+
+    public string $edit_place_address = '';
+
+    public string $edit_place_city = '';
+
+    /** The server-held list the last place search produced; read back by index when the host chooses. */
+    #[Locked]
+    public ?string $edit_place_search_key = null;
+
+    /** @var array<int, array{name: string, display_name: string}> the candidates as shown — text only, never the place data */
+    public array $edit_place_candidates = [];
+
+    public bool $edit_place_searched = false;
+
+    /** The server-held key of a place that does not exist yet; resolved by the save, never by a search. */
+    public ?string $edit_candidate_key = null;
 
     // ── Edit Campaign ──────────────────────────────────────
 
@@ -84,16 +104,8 @@ class CampaignsPage extends Component
         $this->edit_description = $campaign->description ?? '';
         $this->edit_session_duration = $campaign->session_duration > 0 ? (string) $campaign->session_duration : '';
         $this->edit_visibility = $campaign->visibility->value ?? 'private';
-        $this->edit_location_id = $campaign->location_id;
         $this->edit_location_instructions = $campaign->location_instructions ?? '';
-        $this->edit_location_name = $campaign->linkedLocation->name ?? '';
-        $this->edit_location_city = $campaign->linkedLocation->city ?? '';
-        $this->edit_location_address = $campaign->linkedLocation->address ?? '';
-
-        if ($campaign->location_id !== null && $campaign->linkedLocation !== null) {
-            $this->edit_address_city = $campaign->linkedLocation->city ?? '';
-            $this->edit_address_street = $campaign->linkedLocation->address ?? '';
-        }
+        $this->editShowLocation($campaign->location_id, $campaign->linkedLocation);
     }
 
     public function cancelEdit(): void
@@ -103,7 +115,9 @@ class CampaignsPage extends Component
             'edit_location_id', 'edit_location_instructions',
             'edit_location_name', 'edit_location_city', 'edit_location_address',
             'edit_venue_query', 'edit_venue_results', 'edit_venue_searched',
-            'edit_address_city', 'edit_address_street', 'edit_address_mode',
+            'edit_address_mode', 'edit_candidate_key',
+            'edit_place_name', 'edit_place_address', 'edit_place_city',
+            'edit_place_search_key', 'edit_place_candidates', 'edit_place_searched',
         ]);
     }
 
@@ -134,6 +148,13 @@ class CampaignsPage extends Component
             'edit_visibility' => Visibility::validationRule(),
             'edit_location_id' => 'nullable|uuid|exists:locations,id',
             'edit_location_instructions' => 'nullable|string|max:1000',
+            // A place chosen in the modal travels as its server-held key (and the
+            // typed fallbacks). The key's content is the intake's to judge: an
+            // unknown, expired or foreign key fails below with the choose-again
+            // message, never a format error.
+            'edit_candidate_key' => 'nullable|string|max:64',
+            'edit_location_name' => 'nullable|string|max:255',
+            'edit_location_address' => 'nullable|string|max:255',
         ]);
 
         // Gate public visibility
@@ -159,28 +180,41 @@ class CampaignsPage extends Component
         if ($campaign->visibility?->value !== $this->edit_visibility) {
             $changes['visibility'] = $this->edit_visibility;
         }
-        if ($campaign->location_id !== $this->edit_location_id) {
-            $changes['location_id'] = $this->edit_location_id !== '' ? $this->edit_location_id : null;
-        }
-        if (($campaign->location_instructions ?? '') !== $this->edit_location_instructions) {
-            $changes['location_instructions'] = $this->edit_location_instructions !== '' ? $this->edit_location_instructions : null;
-        }
 
-        if ($changes === []) {
-            $this->cancelEdit();
+        // The venue is settled inside the save's transaction, because a place
+        // chosen in the modal becomes a row here and only here: when the edit is
+        // actually saved (never on a search, never on a cancel), and under the
+        // same transaction as the write — an edit the agreement lock refuses
+        // below takes the new row back with it.
+        $applied = DB::transaction(function () use ($campaign, $changes): bool {
+            $locationId = $this->resolvedEditLocationId();
 
-            return;
-        }
+            if ($campaign->location_id !== $locationId) {
+                $changes['location_id'] = $locationId;
+            }
+            if (($campaign->location_instructions ?? '') !== $this->edit_location_instructions) {
+                $changes['location_instructions'] = $this->edit_location_instructions !== '' ? $this->edit_location_instructions : null;
+            }
 
-        // The ONE write path for owner field changes. It is deliberately NOT
-        // wrapped in a try/catch: when a Tier-1 change hits an agreement-locked
-        // campaign it throws a ValidationException that Livewire places in the
-        // error bag — the modal stays open and renders the reason, and nothing
-        // below runs, so a refused edit never flashes a success.
-        app(AgreementEditService::class)->apply($campaign, $changes, authenticatedUser());
+            if ($changes === []) {
+                return false;
+            }
+
+            // The ONE write path for owner field changes. It is deliberately NOT
+            // wrapped in a try/catch: when a Tier-1 change hits an agreement-locked
+            // campaign it throws a ValidationException that Livewire places in the
+            // error bag — the modal stays open and renders the reason, and nothing
+            // below runs, so a refused edit never flashes a success.
+            app(AgreementEditService::class)->apply($campaign, $changes, authenticatedUser());
+
+            return true;
+        });
 
         $this->cancelEdit();
-        session()->flash('success', __('campaigns.flash_campaign_updated'));
+
+        if ($applied) {
+            session()->flash('success', __('campaigns.flash_campaign_updated'));
+        }
     }
 
     /** Reveal 15 more community-feed items (load-more, not numbered pages). */

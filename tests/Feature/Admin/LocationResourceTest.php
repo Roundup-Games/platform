@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\VenueType;
+use App\Filament\Resources\LocationResource;
 use App\Filament\Resources\LocationResource\Pages\CreateLocation;
 use App\Filament\Resources\LocationResource\Pages\EditLocation;
 use App\Filament\Resources\LocationResource\Pages\ListLocations;
@@ -9,17 +10,18 @@ use App\Models\CityCell;
 use App\Models\Game;
 use App\Models\Location;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Traits\CapturesLogRecords;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertDatabaseHas;
-use function Pest\Laravel\assertDatabaseMissing;
 use function Pest\Laravel\get;
 
 uses(CapturesLogRecords::class);
@@ -149,6 +151,66 @@ describe('CRUD operations', function () {
             'city' => 'Springfield',
             'country' => 'USA',
         ]);
+    });
+
+    // M086/S10-T03: a venue an admin creates is admin approval (D358), so the
+    // create page defaults to verified — an unverified unreferenced row is
+    // pruned after 24 h whatever its source (D361) — and stamps its source.
+    test('the create page offers Verified Venue on by default', function () {
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->assertFormSet(['is_verified' => true]);
+    });
+
+    test('a venue created in the back office is verified from the start and carries the admin source', function () {
+        actingAs($this->platformAdmin);
+        City::factory()->create(['city' => 'Springfield', 'slug' => 'springfield']);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->fillForm([
+                'name' => 'Back Office Venue',
+                'address' => '1 Admin Way',
+                'city' => 'Springfield',
+                'country' => 'USA',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $venue = Location::query()->where('name', 'Back Office Venue')->firstOrFail();
+
+        expect($venue->is_verified)->toBeTrue()
+            ->and($venue->venueStatus())->toBe(Location::VENUE_STATUS_VERIFIED)
+            ->and($venue->source)->toBe('admin');
+    });
+
+    test('an admin can create a suggested row on purpose', function () {
+        actingAs($this->platformAdmin);
+        City::factory()->create(['city' => 'Springfield', 'slug' => 'springfield']);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->fillForm([
+                'name' => 'Suggested Venue',
+                'address' => '2 Admin Way',
+                'city' => 'Springfield',
+                'country' => 'USA',
+                'is_verified' => false,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $venue = Location::query()->where('name', 'Suggested Venue')->firstOrFail();
+
+        expect($venue->is_verified)->toBeFalse()
+            ->and($venue->source)->toBe('admin');
+    });
+
+    test('the edit form shows the stored flag, never the create default', function () {
+        $unverified = Location::factory()->create(['is_verified' => false]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $unverified->getRouteKey()])
+            ->assertFormSet(['is_verified' => false]);
     });
 
     test('Platform Admin can edit a location via Filament', function () {
@@ -371,7 +433,7 @@ describe('Unverify action', function () {
 // ── Merge Action ────────────────────────────────────
 
 describe('Merge action', function () {
-    test('merge action reassigns games and deletes source', function () {
+    test('merge action reassigns games and keeps the source as a tombstone', function () {
         $source = Location::factory()->create(['name' => 'Duplicate Venue']);
         $target = Location::factory()->create(['name' => 'Correct Venue']);
         $game = Game::factory()->create(['location_id' => $source->id]);
@@ -386,10 +448,12 @@ describe('Merge action', function () {
             ->callMountedTableAction()
             ->assertHasNoTableActionErrors();
 
-        // Source should be deleted
-        assertDatabaseMissing('locations', ['id' => $source->id]);
+        // Source is kept as a tombstone pointing at the target (D358)...
+        assertDatabaseHas('locations', ['id' => $source->id, 'merged_into_id' => $target->id]);
+        // ...and the `unmerged` scope hides it from every default read.
+        expect(Location::find($source->id))->toBeNull();
         // Target should still exist
-        assertDatabaseHas('locations', ['id' => $target->id]);
+        assertDatabaseHas('locations', ['id' => $target->id, 'merged_into_id' => null]);
         // Game should be reassigned
         expect($game->fresh()->location_id)->toBe($target->id);
     });
@@ -600,5 +664,310 @@ describe('Link hub action', function () {
         Livewire\Livewire::test(ListLocations::class)
             ->assertTableActionVisible('linkHub', record: $placed)
             ->assertTableActionHidden('linkHub', record: $unplaced);
+    });
+
+    // M086/S10-T03: Filament lands on the edit page after a create, so the
+    // explicit link is one click away there too — the same action, the same
+    // rule (D366: a link is an admin action on the record, never a save).
+    test('is offered on the edit page under the same rule and links the same way', function () {
+        locationResourceFakeReverse(locationResourceNominatimBody('Springfield', 'us', 62422));
+        $location = Location::factory()->create([
+            'city' => 'Some typed label',
+            'country' => 'USA',
+            'latitude' => 39.7817,
+            'longitude' => -89.6501,
+        ]);
+        $unplaced = Location::factory()->create(['latitude' => null, 'longitude' => null]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+            ->assertActionVisible('linkHub')
+            ->callAction('linkHub')
+            ->assertHasNoActionErrors()
+            ->assertNotified(
+                Notification::make()
+                    ->title('City hub linked')
+                    ->body('Springfield — /cities/springfield (discovered)')
+                    ->success()
+            );
+
+        $city = City::query()->where('osm_id', 62422)->firstOrFail();
+
+        expect($location->fresh()->city_id)->toBe($city->id)
+            ->and($location->fresh()->city)->toBe('Some typed label');
+
+        Http::assertSentCount(1);
+
+        // No coordinates, no action — as in the list.
+        Livewire\Livewire::test(EditLocation::class, ['record' => $unplaced->getRouteKey()])
+            ->assertActionHidden('linkHub');
+    });
+});
+
+// ── Lifecycle and identity (D357, D358) ──────────
+
+// The lifecycle is derived (Location::venueStatus()): suggested, verified
+// or merged. This resource is the one reader that opts out of the `unmerged`
+// scope, so the exclusion is explicit in the lifecycle filter: a tombstone
+// is visible only when the filter says "merged".
+describe('Lifecycle', function () {
+    test('the lifecycle column reads each row\'s state', function () {
+        $suggested = Location::factory()->create(['name' => 'Host Place']);
+        $verified = Location::factory()->verifiedVenue()->create(['name' => 'Public Venue']);
+        $tombstone = Location::factory()->mergedInto($verified)->create(['name' => 'Duplicate Venue']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->assertTableColumnStateSet('lifecycle', 'Suggested', $suggested)
+            ->assertTableColumnStateSet('lifecycle', 'Verified', $verified)
+            ->filterTable('lifecycle', 'merged')
+            ->assertTableColumnStateSet('lifecycle', 'Merged', $tombstone);
+    });
+
+    test('the lifecycle filter lists one state at a time', function (string $state) {
+        $suggested = Location::factory()->create(['name' => 'Host Place']);
+        $verified = Location::factory()->verifiedVenue()->create(['name' => 'Public Venue']);
+        $tombstone = Location::factory()->mergedInto($verified)->create(['name' => 'Duplicate Venue']);
+        actingAs($this->platformAdmin);
+
+        $rows = ['suggested' => $suggested, 'verified' => $verified, 'merged' => $tombstone];
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->filterTable('lifecycle', $state)
+            ->assertCanSeeTableRecords([$rows[$state]])
+            ->assertCanNotSeeTableRecords(array_values(array_diff_key($rows, [$state => true])));
+    })->with(['suggested', 'verified', 'merged']);
+
+    test('a tombstone is hidden by default and visible under the merged filter', function () {
+        $survivor = Location::factory()->create(['name' => 'Surviving Venue']);
+        $tombstone = Location::factory()->mergedInto($survivor)->create(['name' => 'Duplicate Venue']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->assertCanSeeTableRecords([$survivor])
+            ->assertCanNotSeeTableRecords([$tombstone])
+            ->filterTable('lifecycle', 'merged')
+            ->assertCanSeeTableRecords([$tombstone])
+            ->assertCanNotSeeTableRecords([$survivor]);
+    });
+
+    test('the merged-into column names the survivor and links to its edit page', function () {
+        $survivor = Location::factory()->create(['name' => 'Surviving Venue']);
+        $tombstone = Location::factory()->mergedInto($survivor)->create(['name' => 'Duplicate Venue']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->filterTable('lifecycle', 'merged')
+            ->assertTableColumnStateSet('merged_into', 'Surviving Venue', $tombstone)
+            // Under the filter the survivor is not a row of its own, so its
+            // name and edit URL can only come from the tombstone's column.
+            ->assertSee('Surviving Venue')
+            ->assertSeeHtml(LocationResource::getUrl('edit', ['record' => $survivor]));
+    });
+
+    test('the OSM identity column names the object and reads absent without one', function () {
+        $identified = Location::factory()->create([
+            'name' => 'Identified Place',
+            'osm_type' => 'N',
+            'osm_id' => 1234567,
+            'osm_class' => 'amenity',
+            'wikidata_id' => 'Q1234',
+        ]);
+        $legacy = Location::factory()->create(['name' => 'Legacy Place']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->assertTableColumnStateSet('osm_identity', 'node 1234567 (amenity)', $identified)
+            ->assertTableColumnStateSet('osm_identity', '—', $legacy)
+            ->assertTableColumnStateSet('merged_into', '—', $identified);
+    });
+
+    test('no state-changing action is offered on a tombstone', function () {
+        $survivor = Location::factory()->create(['name' => 'Surviving Venue']);
+        // Unverified with coordinates, so verify, merge and link hub would
+        // all be offered; and a verified one, so that only the lifecycle
+        // can hide unverify.
+        $unverified = Location::factory()->mergedInto($survivor)->create([
+            'name' => 'Unverified Duplicate',
+            'latitude' => 39.7817,
+            'longitude' => -89.6501,
+        ]);
+        $verified = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'name' => 'Verified Duplicate',
+        ]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->filterTable('lifecycle', 'merged')
+            ->assertTableActionVisible('edit', record: $unverified)
+            ->assertTableActionHidden('verify', record: $unverified)
+            ->assertTableActionHidden('merge', record: $unverified)
+            ->assertTableActionHidden('linkHub', record: $unverified)
+            ->assertTableActionHidden('unverify', record: $verified);
+    });
+
+    test('a tombstone is never merged again, even when the merge action is invoked directly', function () {
+        $survivor = Location::factory()->create(['name' => 'Surviving Venue']);
+        $tombstone = Location::factory()->mergedInto($survivor)->create(['name' => 'Duplicate Venue']);
+        $third = Location::factory()->create(['name' => 'Third Venue']);
+        actingAs($this->platformAdmin);
+
+        // Replays the wire calls a crafted request would make past the
+        // hidden action. Whether Filament refuses the hidden action or the
+        // closure's own re-check does, nothing may be merged.
+        Livewire\Livewire::test(ListLocations::class)
+            ->filterTable('lifecycle', 'merged')
+            ->mountTableAction('merge', $tombstone)
+            ->setTableActionData(['target_location_id' => $third->id])
+            ->callMountedTableAction()
+            ->assertNotNotified(
+                Notification::make()
+                    ->title('Locations merged successfully')
+                    ->success()
+            );
+
+        assertDatabaseHas('locations', ['id' => $tombstone->id, 'merged_into_id' => $survivor->id]);
+        assertDatabaseHas('locations', ['id' => $third->id, 'merged_into_id' => null]);
+    });
+
+    test('the edit page opens a tombstone and shows what it merged into', function () {
+        $survivor = Location::factory()->create(['name' => 'Surviving Venue']);
+        $tombstone = Location::factory()->mergedInto($survivor)->create([
+            'name' => 'Duplicate Venue',
+            'osm_type' => 'N',
+            'osm_id' => 1234567,
+            'osm_class' => 'amenity',
+            'wikidata_id' => 'Q1234',
+        ]);
+        actingAs($this->platformAdmin);
+
+        get('/admin/locations/'.$tombstone->getKey().'/edit')->assertSuccessful();
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $tombstone->getRouteKey()])
+            ->assertSee('Surviving Venue')
+            ->assertSeeHtml(LocationResource::getUrl('edit', ['record' => $survivor]))
+            ->assertSee('node 1234567 (amenity)')
+            ->assertSee('Q1234');
+    });
+
+    test('the edit form shows a live venue\'s identity read-only and saving leaves it unchanged', function () {
+        $location = locationResourceHubLocation([
+            'name' => 'Identified Venue',
+            'osm_type' => 'W',
+            'osm_id' => 987654,
+            'osm_class' => 'amenity',
+            'wikidata_id' => 'Q5678',
+        ]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $location->getRouteKey()])
+            ->assertSee('Suggested')
+            ->assertSee('way 987654 (amenity)')
+            ->assertSee('Q5678')
+            ->assertDontSee('Merged into')
+            ->fillForm(['name' => 'Renamed Venue'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($location->fresh())
+            ->name->toBe('Renamed Venue')
+            ->osm_type->toBe('W')
+            ->osm_id->toBe(987654)
+            ->osm_class->toBe('amenity')
+            ->wikidata_id->toBe('Q5678')
+            ->merged_into_id->toBeNull();
+    });
+});
+
+// ── Prune orphans (dry-run) ───────────────────────
+
+// A look at the orphan prune (D361), never a run: the header action calls
+// locations:prune-orphans with --dry-run and shows the output. The flag is
+// fixed in the action; the destructive run is the scheduler's.
+describe('Prune orphans (dry-run)', function () {
+    test('deletes nothing', function () {
+        // Three rows the nightly prune separates: an orphan past the grace
+        // period, a verified row and a referenced one.
+        $orphan = Location::factory()->create([
+            'name' => 'Abandoned Place',
+            'city' => 'Springfield',
+            'created_at' => now()->subDays(2),
+        ]);
+        Location::factory()->verifiedVenue()->create([
+            'name' => 'Public Venue',
+            'created_at' => now()->subDays(2),
+        ]);
+        $inUse = Location::factory()->create([
+            'name' => 'Used Place',
+            'created_at' => now()->subDays(2),
+        ]);
+        Game::factory()->create(['location_id' => $inUse->id]);
+        $this->captureLogRecords();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callAction(TestAction::make('pruneOrphansDryRun'))
+            ->assertNotified(
+                Notification::make()
+                    ->title('Prune dry-run — nothing was deleted')
+                    ->body(sprintf(
+                        '[DRY-RUN] Would delete 1 orphan location(s):<br>- %s Abandoned Place (Springfield) created %s',
+                        $orphan->id,
+                        $orphan->created_at->diffForHumans(),
+                    ))
+                    ->info()
+            );
+
+        expect(Location::withoutGlobalScope('unmerged')->count())->toBe(3);
+
+        // The command's own record of the run says dry-run and deleted 0 — and, since
+        // M086/S10-T03, which rows went: none.
+        expect($this->logRecord('locations.prune')['context'])->toBe([
+            'count' => 1,
+            'deleted' => 0,
+            'deleted_ids' => [],
+            'dry_run' => true,
+            'hours' => 24,
+        ]);
+        expect($this->logRecord('Location orphan prune dry-run via admin panel')['context'])
+            ->toBe(['exit_code' => 0, 'requested_by' => $this->platformAdmin->id]);
+    });
+
+    test('reports when there is nothing to prune', function () {
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callAction(TestAction::make('pruneOrphansDryRun'))
+            ->assertNotified(
+                Notification::make()
+                    ->title('Prune dry-run — nothing was deleted')
+                    ->body('No orphan locations found.')
+                    ->info()
+            );
+    });
+
+    test('reports a failed command instead of pretending success', function () {
+        // The dry-run flag is pinned in the call and never taken from the
+        // request; a non-zero exit is a danger notification.
+        Artisan::shouldReceive('call')
+            ->once()
+            ->with('locations:prune-orphans', ['--dry-run' => true])
+            ->andReturn(1);
+        Artisan::shouldReceive('output')->andReturn('SQLSTATE[08006] connection refused');
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListLocations::class)
+            ->callAction(TestAction::make('pruneOrphansDryRun'))
+            ->assertNotified(
+                Notification::make()
+                    ->title('Prune dry-run failed')
+                    ->body('SQLSTATE[08006] connection refused')
+                    ->danger()
+            )
+            ->assertNotNotified(
+                Notification::make()
+                    ->title('Prune dry-run — nothing was deleted')
+                    ->info()
+            );
     });
 });

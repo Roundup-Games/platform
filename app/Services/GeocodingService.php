@@ -24,7 +24,7 @@ use Illuminate\Support\Sleep;
  * here carries a query, an address or a coordinate.
  *
  * @phpstan-type City array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, country_code: string|null, latitude: float, longitude: float}
- * @phpstan-type Place array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, display_name: string, latitude: float, longitude: float, address: array<string, string>, addresstype: string|null, country_code: string|null}
+ * @phpstan-type Place array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, display_name: string, latitude: float, longitude: float, address: array<string, string>, addresstype: string|null, country_code: string|null, place_id: string|null}
  * @phpstan-type Bbox array{minLat: float, maxLat: float, minLng: float, maxLng: float}
  */
 class GeocodingService
@@ -573,6 +573,9 @@ class GeocodingService
      * A result reduced to the Place shape: the city identity plus what a host
      * needs to tell candidates apart (display name, address, address type).
      *
+     * place_id comes along for one reason only: matching existing rows by the
+     * legacy key (D357). It never decides the identity of a new row.
+     *
      * @param  array<mixed>  $result  one Nominatim jsonv2 result
      * @return Place|null
      */
@@ -599,6 +602,7 @@ class GeocodingService
 
         $displayName = $result['display_name'] ?? null;
         $addressType = $result['addresstype'] ?? null;
+        $placeId = $result['place_id'] ?? null;
 
         return [
             'osm_type' => $city['osm_type'],
@@ -612,6 +616,7 @@ class GeocodingService
             'address' => $address,
             'addresstype' => is_string($addressType) ? $addressType : null,
             'country_code' => $city['country_code'],
+            'place_id' => is_int($placeId) || (is_string($placeId) && ctype_digit($placeId)) ? (string) $placeId : null,
         ];
     }
 

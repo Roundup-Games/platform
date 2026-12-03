@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\VenueCandidateUnavailable;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\User;
@@ -38,6 +39,9 @@ use RuntimeException;
  *     min_reliability_preference?: string|null,
  *     cover_image: UploadedFile|null,
  *     recreates_game_id?: string|null,
+ *     place_key?: string|null,
+ *     place_name?: string|null,
+ *     place_address?: string|null,
  * }
  * @phpstan-type SessionCreationContext array{
  *     validated: array<string, mixed>,
@@ -49,6 +53,7 @@ use RuntimeException;
  *     min_reliability_preference: string|null,
  *     pivot_system_ids: list<string>,
  *     owner_id: int|string|null,
+ *     location_id: string|null,
  *     recreates_game_id: string|null,
  * }
  */
@@ -57,6 +62,7 @@ class SessionCreationService
     public function __construct(
         private readonly OwnerParticipantService $ownerParticipants,
         private readonly ShortLinkService $shortLinks,
+        private readonly VenueIntakeService $intake,
     ) {}
 
     /**
@@ -71,6 +77,9 @@ class SessionCreationService
      * @param  (Closure(TModel): void)|null  $afterSync  Model-specific step that must run inside the transaction after the pivot sync (game: flush the hosting event's offered-systems cache).
      * @param  (Closure(TModel): void)|null  $onCreated  Model-specific logging, invoked after the cover upload and before the GM short link (preserves the original log order).
      * @return TModel
+     *
+     * @throws VenueCandidateUnavailable when a pending place key is unknown, expired or foreign — nothing is written
+     * @throws \InvalidArgumentException when a pending fallback place has no name — nothing is written
      */
     public function create(
         User $creator,
@@ -126,6 +135,11 @@ class SessionCreationService
         $model = DB::transaction(function () use ($draft, $creator, $entityType, $makeModel, $afterSync, $vibeFlags, $benchMode, $complexity, $minReliabilityPreference, $pivotSystemIds, $recreatesGameId) {
             $recreatesGameId = $this->claimRecreateLink($recreatesGameId);
 
+            // The one place a venue row is born from a create form: inside this
+            // transaction, before the model is written. An unresolvable key
+            // throws here, so nothing else in the transaction has run.
+            $locationId = $this->resolveLocationId($draft, $creator);
+
             /** @var SessionCreationContext $context */
             $context = [
                 'validated' => $draft['validated'],
@@ -137,6 +151,7 @@ class SessionCreationService
                 'min_reliability_preference' => $minReliabilityPreference,
                 'pivot_system_ids' => $pivotSystemIds,
                 'owner_id' => $creator->getKey(),
+                'location_id' => $locationId,
                 'recreates_game_id' => $recreatesGameId,
             ];
 
@@ -308,6 +323,35 @@ class SessionCreationService
         }
 
         return $recreatesGameId;
+    }
+
+    /**
+     * The location row a draft's place selection stands for: the stored id, or
+     * — when the host chose a place that does not exist yet — the row the
+     * intake resolves or creates for the server-held key (M086/S05-T03). With
+     * no key the validated location_id stands as it is (an existing row).
+     *
+     * @param  SessionCreationDraft  $draft
+     */
+    private function resolveLocationId(array $draft, User $creator): ?string
+    {
+        $key = $draft['place_key'] ?? null;
+
+        if (! is_string($key) || $key === '') {
+            $locationId = $draft['validated']['location_id'] ?? null;
+
+            return is_string($locationId) && $locationId !== '' ? $locationId : null;
+        }
+
+        $name = $draft['place_name'] ?? null;
+        $address = $draft['place_address'] ?? null;
+
+        return to_string_id($this->intake->resolveOrCreatePlace(
+            $key,
+            $creator,
+            is_string($name) && $name !== '' ? $name : null,
+            is_string($address) && $address !== '' ? $address : null,
+        )->getKey());
     }
 
     /**

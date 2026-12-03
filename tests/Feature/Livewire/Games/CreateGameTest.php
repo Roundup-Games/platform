@@ -1,12 +1,17 @@
 <?php
 
+use App\Livewire\Components\VenuePicker;
 use App\Livewire\Games\CreateGame;
 use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\VenueIntakeService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Livewire\Features\SupportTesting\Testable;
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -530,5 +535,261 @@ describe('CreateGame — Translatable Fields', function () {
             ->toContain(__('games.content_attendance_moderate'))
             ->toContain(__('games.content_attendance_strict'))
             ->toContain(__('games.field_attendance_tolerance'));
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// PLACE CHOSEN IN THE PICKER (M086/S05-T03, D357/D358)
+// ═══════════════════════════════════════════════════════════
+// The picker holds the host's choice as a server-held key; the place comes
+// into existence only when the game is saved, through VenueIntakeService.
+// One Http::fake callback per test: callbacks stack (KNOWLEDGE L417).
+
+/**
+ * The café candidate as the intake stores it: node 240109033, Torstraße 1, Berlin.
+ *
+ * @return array<string, mixed>
+ */
+function createGameCafeCandidate(): array
+{
+    return [
+        'osm_type' => 'node',
+        'osm_id' => 240109033,
+        'osm_class' => 'amenity',
+        'wikidata_id' => 'Q1234567',
+        'name' => 'Café Berlin',
+        'display_name' => 'Café Berlin, Torstraße 1, Mitte, Berlin, Deutschland',
+        'latitude' => 52.5288,
+        'longitude' => 13.3994,
+        'address' => [
+            'road' => 'Torstraße',
+            'house_number' => '1',
+            'postcode' => '10119',
+            'city' => 'Berlin',
+            'country_code' => 'DEU',
+        ],
+        'addresstype' => 'amenity',
+        'country_code' => 'DEU',
+        'place_id' => '258812410',
+    ];
+}
+
+/**
+ * The Nominatim /reverse body for Berlin, relation 62422 — the hub a Berlin
+ * place is linked to on creation.
+ *
+ * @return array<string, mixed>
+ */
+function createGameBerlinReverse(): array
+{
+    return [
+        'osm_type' => 'relation',
+        'osm_id' => 62422,
+        'lat' => '52.5173885',
+        'lon' => '13.3951309',
+        'name' => 'Berlin',
+        'display_name' => 'Berlin, Deutschland',
+        'address' => ['city' => 'Berlin', 'country_code' => 'de'],
+        'addresstype' => 'city',
+        'category' => 'boundary',
+        'type' => 'administrative',
+        'extratags' => ['wikidata' => 'Q64'],
+    ];
+}
+
+/**
+ * Answer the hub link's /reverse lookup of a created Berlin place, and refuse
+ * any other request. Call serializeCityRegistryWrites() alongside: the link
+ * creates one registry row with a fixed slug and OSM id.
+ */
+function createGameFakeHubLookup(): void
+{
+    // No return type: Http::response() answers with a promise.
+    Http::fake(function (HttpRequest $request) {
+        if (str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/reverse')) {
+            return Http::response(createGameBerlinReverse(), 200);
+        }
+
+        throw new RuntimeException('Unexpected request while saving: '.$request->method().' '.$request->uri());
+    });
+}
+
+/**
+ * Fail the test on any request at all.
+ */
+function createGameFakeNothing(): void
+{
+    Http::fake(function (HttpRequest $request) {
+        throw new RuntimeException('The save must stay offline (still requested: '.$request->method().' '.$request->uri().')');
+    });
+}
+
+/**
+ * A valid game form for a host who chose a place in the picker: the key (and
+ * the typed fallbacks) travel next to location_id, never a row.
+ */
+function createGameWithPendingPlace(User $user, string $name, string $key, ?string $fallbackName = null, ?string $fallbackAddress = null): Testable
+{
+    return Livewire\Livewire::actingAs($user)
+        ->test(CreateGame::class)
+        ->call('selectType', 'board_game')
+        ->set('name', $name)
+        ->set('game_system_id', GameSystem::factory()->create()->id)
+        ->set('date_time', now()->addDay()->format('Y-m-d\TH:i'))
+        ->set('max_players', 4)
+        ->set('pending_place_key', $key)
+        ->set('pending_place_name', $fallbackName)
+        ->set('pending_place_address', $fallbackAddress);
+}
+
+describe('CreateGame — place chosen in the picker', function () {
+    it('carries the picker choice next to location_id, and clears both on removal', function () {
+        createGameComponent()
+            // A place that does not exist yet: the key and the typed fallbacks.
+            ->dispatch('place-selected', candidateKey: 'venue-candidate:'.str_repeat('a', 32), label: 'Café Berlin', isVenue: false, locationId: null, address: null)
+            ->assertSet('location_id', null)
+            ->assertSet('pending_place_key', 'venue-candidate:'.str_repeat('a', 32))
+            ->assertSet('pending_place_name', 'Café Berlin')
+            ->assertSet('pending_place_address', null)
+            // A stored venue: its row id, and no key.
+            ->dispatch('place-selected', candidateKey: null, label: 'Board Cafe', isVenue: true, locationId: Location::factory()->create()->id, address: null)
+            ->assertSet('pending_place_key', null)
+            ->assertSet('pending_place_name', null)
+            ->assertSet('location_id', fn (?string $id): bool => $id !== null && Location::find($id) !== null)
+            ->dispatch('location-removed')
+            ->assertSet('location_id', null)
+            ->assertSet('pending_place_key', null);
+    });
+
+    it('creates exactly one suggested place with the candidate identity when the game is saved', function () {
+        // Hub-fixture serialization: see serializeCityRegistryWrites() in tests/Pest.php.
+        serializeCityRegistryWrites();
+        createGameFakeHubLookup();
+        $user = createGameTestUser();
+        $key = app(VenueIntakeService::class)->storeCandidates([createGameCafeCandidate()], $user->getKey());
+        $locations = Location::count();
+        $games = Game::count();
+
+        // The key alone is not a place: nothing exists before the save.
+        expect(Location::count())->toBe($locations);
+
+        createGameWithPendingPlace($user, 'Cafe Game', $key, 'Café Berlin')
+            ->call('save')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $place = Location::withoutGlobalScope('unmerged')->where('osm_id', 240109033)->firstOrFail();
+
+        expect(Game::count())->toBe($games + 1)
+            ->and(Location::count())->toBe($locations + 1)
+            ->and($place->source)->toBe('venue')
+            ->and($place->venueStatus())->toBe(Location::VENUE_STATUS_SUGGESTED)
+            ->and($place->is_verified)->toBeFalse()
+            ->and($place->name)->toBe('Café Berlin')
+            ->and($place->address)->toBe('Torstraße 1')
+            ->and($place->city)->toBe('Berlin')
+            ->and($place->osm_type)->toBe('N')
+            ->and($place->osm_class)->toBe('amenity')
+            ->and($place->wikidata_id)->toBe('Q1234567')
+            ->and((float) $place->latitude)->toEqual(52.5288)
+            ->and(Game::where('name->en', 'Cafe Game')->firstOrFail()->location_id)->toBe($place->getKey());
+
+        Http::assertSentCount(1);
+    });
+
+    it('reuses the place when the same key is saved again', function () {
+        serializeCityRegistryWrites();
+        createGameFakeHubLookup();
+        $user = createGameTestUser();
+        // One key outlives the save that resolved it: a second host picking the
+        // same candidate ends on the same row.
+        $key = app(VenueIntakeService::class)->storeCandidates([createGameCafeCandidate()], $user->getKey());
+        $locations = Location::count();
+
+        createGameWithPendingPlace($user, 'First Game', $key, 'Café Berlin')->call('save')->assertRedirect();
+        createGameWithPendingPlace($user, 'Second Game', $key, 'Café Berlin')->call('save')->assertRedirect();
+
+        $places = Location::withoutGlobalScope('unmerged')->where('osm_id', 240109033)->get();
+
+        expect($places)->toHaveCount(1)
+            ->and(Location::count())->toBe($locations + 1)
+            ->and(Game::whereIn('location_id', [$places->first()->getKey()])->count())->toBe(2)
+            // Only the first save asked the hub.
+            ->and(Http::recorded())->toHaveCount(1);
+    });
+
+    it('fails the save with the choose-again message when the key expired, and creates nothing', function () {
+        createGameFakeNothing();
+        $user = createGameTestUser();
+        $key = app(VenueIntakeService::class)->storeCandidates([createGameCafeCandidate()], $user->getKey());
+        $locations = Location::count();
+        $games = Game::count();
+
+        // Candidate lists live thirty minutes.
+        $this->travel(31)->minutes();
+
+        createGameWithPendingPlace($user, 'Expired Place Game', $key, 'Café Berlin')
+            ->call('save')
+            ->assertHasErrors(['location_id'])
+            ->assertNoRedirect()
+            // The message is rendered where the picker sits, and the pending
+            // fields are dropped. The picker is a child of the form: Livewire
+            // renders a child as a stub in a later parent response, so its reset
+            // is asserted as the event addressed to it — what it shows then is
+            // its own test's to pin.
+            ->assertSee(__('location.error_place_no_longer_available'))
+            ->assertSeeHtml('role="alert"')
+            ->assertDispatchedTo(VenuePicker::class, 'place-selection-expired')
+            ->assertSet('pending_place_key', null)
+            ->assertSet('pending_place_name', null)
+            ->assertSet('location_id', null);
+
+        expect(Game::count())->toBe($games)
+            ->and(Location::count())->toBe($locations);
+        Http::assertNothingSent();
+    });
+
+    it('creates a place without coordinates from the typed name when the geocoder had found nothing', function () {
+        createGameFakeNothing();
+        $user = createGameTestUser();
+        $key = app(VenueIntakeService::class)->storeCandidates([], $user->getKey());
+        $locations = Location::count();
+
+        createGameWithPendingPlace($user, 'Home Game', $key, 'My Spot', '12 Side St, Berlin')
+            ->call('save')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        $place = Location::where('name', 'My Spot')->firstOrFail();
+
+        expect(Location::count())->toBe($locations + 1)
+            ->and($place->latitude)->toBeNull()
+            ->and($place->longitude)->toBeNull()
+            ->and($place->osm_id)->toBeNull()
+            ->and($place->address)->toBe('12 Side St, Berlin')
+            ->and($place->source)->toBe('venue')
+            ->and($place->venueStatus())->toBe(Location::VENUE_STATUS_SUGGESTED)
+            ->and(Game::where('name->en', 'Home Game')->firstOrFail()->location_id)->toBe($place->getKey());
+        Http::assertNothingSent();
+    });
+
+    it('validates the request-carried pending place fields and creates nothing when they are malformed', function () {
+        createGameFakeNothing();
+        $user = createGameTestUser();
+        $locations = Location::count();
+
+        createGameWithPendingPlace($user, 'Malformed Key Game', str_repeat('k', 65), 'Café Berlin')
+            ->call('save')
+            ->assertHasErrors(['pending_place_key'])
+            ->assertNoRedirect();
+
+        createGameWithPendingPlace($user, 'Long Name Game', 'venue-candidate:'.str_repeat('b', 32), str_repeat('n', 256), 'Café Berlin')
+            ->call('save')
+            ->assertHasErrors(['pending_place_name'])
+            ->assertNoRedirect();
+
+        expect(Game::count())->toBe(0)
+            ->and(Location::count())->toBe($locations);
+        Http::assertNothingSent();
     });
 });

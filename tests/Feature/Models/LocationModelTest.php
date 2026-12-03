@@ -2,11 +2,15 @@
 
 namespace Tests\Feature\Models;
 
+use App\Enums\VenueType;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\Location;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class LocationModelTest extends TestCase
@@ -67,39 +71,26 @@ class LocationModelTest extends TestCase
         );
     }
 
-    // ── Deduplication (non-trivial upsert logic) ──────────────
+    // ── References (D351, D363; M086 / S07-T01) ───────────────
 
-    public function test_find_or_create_by_place_id_creates_new(): void
+    /**
+     * A member's home area is a hub, never a venue: users.location_id went
+     * with the cut-over, and a location carries no users relation. A merge
+     * and the orphan prune count games, campaigns and events only; the
+     * relation would need that column back.
+     */
+    public function test_a_location_has_no_users_relation(): void
     {
-        $location = Location::findOrCreateByPlaceId('ChIJ_new_place', [
-            'name' => 'New Place',
-            'latitude' => 52.52,
-            'longitude' => 13.40,
-            'city' => 'Berlin',
-            'country' => 'DEU',
-        ]);
-
-        $this->assertDatabaseHas('locations', ['place_id' => 'ChIJ_new_place']);
-        $this->assertEquals('New Place', $location->name);
-        $this->assertTrue($location->wasRecentlyCreated);
+        $this->assertFalse(method_exists(Location::class, 'users'));
     }
 
-    public function test_find_or_create_by_place_id_returns_existing(): void
+    // No find-or-create by place_id any more: VenueIntakeService is the one
+    // creator of venue rows (M086/S05), keyed on the OpenStreetMap identity;
+    // the legacy Google place id survives only as a secondary match basis.
+
+    public function test_a_location_has_no_place_id_creator(): void
     {
-        $existing = Location::factory()->create([
-            'place_id' => 'ChIJ_existing',
-            'name' => 'Existing Place',
-        ]);
-
-        $found = Location::findOrCreateByPlaceId('ChIJ_existing', [
-            'name' => 'Should Not Override',
-            'latitude' => 0,
-            'longitude' => 0,
-        ]);
-
-        $this->assertEquals($existing->id, $found->id);
-        $this->assertEquals('Existing Place', $found->name);
-        $this->assertFalse($found->wasRecentlyCreated);
+        $this->assertFalse(method_exists(Location::class, 'findOrCreateByPlaceId'));
     }
 
     // ── Bounding Box Scope (query logic) ─────────────────────
@@ -175,5 +166,158 @@ class LocationModelTest extends TestCase
         $location->delete();
 
         $this->assertNull($game->fresh()->location_id);
+    }
+
+    // ── Venue lifecycle (D358): venueStatus() is derived, never stored ───
+
+    public function test_venue_status_is_suggested_for_an_unverified_unmerged_row(): void
+    {
+        $location = Location::factory()->create([
+            'is_verified' => false,
+            'venue_type' => VenueType::Cafe,
+        ]);
+
+        $this->assertSame(Location::VENUE_STATUS_SUGGESTED, $location->venueStatus());
+        $this->assertFalse($location->isMerged());
+    }
+
+    public function test_venue_status_is_verified_for_a_verified_row(): void
+    {
+        $location = Location::factory()->verifiedVenue()->create(['venue_type' => VenueType::Cafe]);
+
+        $this->assertSame(Location::VENUE_STATUS_VERIFIED, $location->venueStatus());
+    }
+
+    public function test_venue_status_is_merged_for_a_tombstone_even_when_it_is_verified(): void
+    {
+        $survivor = Location::factory()->verifiedVenue()->create(['venue_type' => VenueType::Cafe]);
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'venue_type' => VenueType::Cafe,
+            'slug' => 'verified-tombstone',
+        ]);
+
+        // A tombstone keeps the is_verified it had; merged still wins.
+        $this->assertTrue($tombstone->is_verified);
+        $this->assertTrue($tombstone->isMerged());
+        $this->assertSame(Location::VENUE_STATUS_MERGED, $tombstone->venueStatus());
+    }
+
+    // ── The `unmerged` global scope ──────────────────────────────────────
+
+    public function test_the_unmerged_scope_hides_a_tombstone_from_every_default_read(): void
+    {
+        $live = Location::factory()->create();
+        $tombstone = Location::factory()->mergedInto($live)->create(['slug' => 'hidden-tombstone']);
+
+        // By key, by slug, and in a listing — a tombstone is never returned.
+        $this->assertNull(Location::find($tombstone->id));
+        $this->assertNull(Location::where('slug', 'hidden-tombstone')->first());
+        $this->assertSame(
+            [$live->id],
+            Location::query()->whereKey([$live->id, $tombstone->id])->pluck('id')->all(),
+        );
+
+        // Opting out is the only way to read one.
+        $this->assertTrue(
+            Location::withoutGlobalScope('unmerged')->whereKey($tombstone->id)->exists(),
+        );
+    }
+
+    public function test_merged_into_resolves_the_survivor_and_merge_survivor_follows_a_chain(): void
+    {
+        $end = Location::factory()->create();
+        $middle = Location::factory()->mergedInto($end)->create();
+        $first = Location::factory()->mergedInto($middle)->create();
+
+        // The relation reads past the scope: the middle hop is a tombstone too.
+        $this->assertTrue($first->mergedInto->is($middle));
+        $this->assertNull($end->mergedInto);
+
+        $this->assertTrue($first->mergeSurvivor()->is($end));
+        $this->assertTrue($middle->mergeSurvivor()->is($end));
+        $this->assertNull($end->mergeSurvivor());
+    }
+
+    public function test_merge_survivor_resolves_a_cycle_to_nothing(): void
+    {
+        $a = Location::factory()->create();
+        $b = Location::factory()->create();
+
+        Location::withoutGlobalScope('unmerged')->whereKey($a->id)->update(['merged_into_id' => $b->id]);
+        Location::withoutGlobalScope('unmerged')->whereKey($b->id)->update(['merged_into_id' => $a->id]);
+
+        // A broken chain resolves to nothing instead of looping.
+        $this->assertNull($a->fresh()->mergeSurvivor());
+        $this->assertNull($b->fresh()->mergeSurvivor());
+    }
+
+    public function test_deleting_a_survivor_takes_its_tombstones_with_it(): void
+    {
+        $survivor = Location::factory()->create();
+        $tombstone = Location::factory()->mergedInto($survivor)->create();
+        $older = Location::factory()->mergedInto($tombstone)->create();
+
+        $survivor->delete();
+
+        // Without this a bare delete would hand every tombstone back its
+        // visibility (merged_into_id is ON DELETE SET NULL).
+        $this->assertNull(Location::withoutGlobalScope('unmerged')->find($tombstone->id));
+        $this->assertNull(Location::withoutGlobalScope('unmerged')->find($older->id));
+    }
+
+    // ── OSM identity (D357) ──────────────────────────────────────────────
+
+    public function test_the_osm_triple_is_unique_among_live_rows_and_free_for_a_tombstone(): void
+    {
+        $live = Location::factory()->create([
+            'osm_type' => 'N',
+            'osm_id' => 1234567,
+            'osm_class' => 'cafe',
+            'wikidata_id' => 'Q123',
+        ]);
+
+        $this->assertSame(1234567, $live->fresh()->osm_id);
+        $this->assertSame('N', $live->fresh()->osm_type);
+
+        // A second live row with the same identity is refused by the database.
+        // The savepoint keeps the test transaction usable after the violation.
+        try {
+            DB::transaction(fn () => Location::factory()->create([
+                'osm_type' => 'N',
+                'osm_id' => 1234567,
+                'osm_class' => 'cafe',
+            ]), 1);
+            $this->fail('A second live venue with the same OSM identity must be refused.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('locations_osm_identity_unique', $e->getMessage());
+        }
+
+        // A tombstone keeps its identity next to the survivor's.
+        $tombstone = Location::factory()->mergedInto($live)->create([
+            'osm_type' => 'N',
+            'osm_id' => 1234567,
+            'osm_class' => 'cafe',
+        ]);
+        $this->assertTrue($tombstone->isMerged());
+
+        // Legacy rows without an identity never collide with each other.
+        Location::factory()->create();
+        Location::factory()->create();
+
+        $this->assertTrue(Location::query()->whereKey($live->id)->exists());
+    }
+
+    public function test_merged_into_id_is_indexed_and_set_null_on_delete(): void
+    {
+        $indexNames = collect(Schema::getIndexes('locations'))->pluck('name');
+
+        $this->assertTrue($indexNames->contains('locations_merged_into_id_index'));
+        $this->assertTrue($indexNames->contains('locations_osm_identity_unique'));
+
+        $foreignKey = collect(Schema::getForeignKeys('locations'))
+            ->firstWhere('name', 'locations_merged_into_id_foreign');
+
+        $this->assertNotNull($foreignKey);
+        $this->assertSame('set null', $foreignKey['on_delete']);
     }
 }

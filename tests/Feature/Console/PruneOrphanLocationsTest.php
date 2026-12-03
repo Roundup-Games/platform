@@ -5,9 +5,15 @@ use App\Models\Game;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\User;
+use App\Support\Scheduling\ScheduleInventory;
+use App\Support\Scheduling\TaskIdentity;
+use Illuminate\Console\Scheduling\Event;
+use Tests\Traits\CapturesLogRecords;
 
-it('deletes orphan manual locations with zero references', function () {
-    // Create an orphan (no games, events, campaigns, users referencing it)
+uses(CapturesLogRecords::class);
+
+it('deletes orphan locations with zero references and keeps the referenced and the recent ones', function () {
+    // An orphan (no games, events, campaigns, users referencing it)
     Location::factory()->create([
         'source' => 'manual',
         'name' => 'Orphan Location',
@@ -15,7 +21,7 @@ it('deletes orphan manual locations with zero references', function () {
         'created_at' => now()->subDays(2),
     ]);
 
-    // Create a referenced manual location (should NOT be deleted)
+    // A referenced location (should NOT be deleted)
     $referenced = Location::factory()->create([
         'source' => 'manual',
         'name' => 'Referenced Location',
@@ -24,7 +30,7 @@ it('deletes orphan manual locations with zero references', function () {
     ]);
     Game::factory()->create(['location_id' => $referenced->id]);
 
-    // Create a recent orphan (should NOT be deleted — too recent)
+    // A recent orphan (should NOT be deleted — too recent)
     Location::factory()->create([
         'source' => 'manual',
         'name' => 'Recent Orphan',
@@ -32,11 +38,24 @@ it('deletes orphan manual locations with zero references', function () {
         'created_at' => now()->subHours(1),
     ]);
 
-    // Create a non-manual orphan (should NOT be deleted)
+    $this->artisan('locations:prune-orphans')
+        ->expectsOutput('Deleted 1 orphan location(s).')
+        ->assertSuccessful();
+
+    expect(Location::where('name', 'Orphan Location')->exists())->toBeFalse()
+        ->and(Location::where('name', 'Referenced Location')->exists())->toBeTrue()
+        ->and(Location::where('name', 'Recent Orphan')->exists())->toBeTrue();
+});
+
+it('prunes an unverified orphan whatever its source', function (string $source) {
+    // Only `manual` used to be covered; the intake's rows and every legacy
+    // source are pruned on the same terms. `admin` is listed on purpose: a
+    // back-office row created unticked (M086/S10-T03) gets no exemption.
     Location::factory()->create([
-        'source' => 'session',
-        'name' => 'Session Orphan',
-        'city' => 'Session',
+        'source' => $source,
+        'is_verified' => false,
+        'name' => 'Orphan Place',
+        'city' => 'Nowhere',
         'created_at' => now()->subDays(2),
     ]);
 
@@ -44,10 +63,45 @@ it('deletes orphan manual locations with zero references', function () {
         ->expectsOutput('Deleted 1 orphan location(s).')
         ->assertSuccessful();
 
-    expect(Location::where('name', 'Orphan Location')->exists())->toBeFalse();
-    expect(Location::where('name', 'Referenced Location')->exists())->toBeTrue();
-    expect(Location::where('name', 'Recent Orphan')->exists())->toBeTrue();
-    expect(Location::where('name', 'Session Orphan')->exists())->toBeTrue();
+    expect(Location::where('name', 'Orphan Place')->exists())->toBeFalse();
+})->with(['manual', 'venue', 'geocode', 'google', 'admin']);
+
+it('keeps a verified orphan', function () {
+    Location::factory()->verifiedVenue()->create([
+        'name' => 'Verified Without Sessions',
+        'city' => 'Somewhere',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    $this->artisan('locations:prune-orphans')
+        ->expectsOutput('No orphan locations found.')
+        ->assertSuccessful();
+
+    expect(Location::where('name', 'Verified Without Sessions')->exists())->toBeTrue();
+});
+
+it('keeps a merged tombstone', function () {
+    // A tombstone that kept neither its verification nor any reference: a
+    // candidate on every other count, exempt because its id keeps resolving.
+    $survivor = Location::factory()->verifiedVenue()->create([
+        'name' => 'Surviving Venue',
+        'city' => 'Somewhere',
+        'created_at' => now()->subDays(2),
+    ]);
+    $tombstone = Location::factory()->create([
+        'source' => 'venue',
+        'is_verified' => false,
+        'name' => 'Merged Away',
+        'city' => 'Nowhere',
+        'created_at' => now()->subDays(2),
+        'merged_into_id' => $survivor->id,
+    ]);
+
+    $this->artisan('locations:prune-orphans')
+        ->expectsOutput('No orphan locations found.')
+        ->assertSuccessful();
+
+    expect(Location::withoutGlobalScope('unmerged')->whereKey($tombstone->id)->exists())->toBeTrue();
 });
 
 it('respects hours option for age cutoff', function () {
@@ -71,6 +125,8 @@ it('respects hours option for age cutoff', function () {
 });
 
 it('dry-run does not delete anything', function () {
+    $this->captureLogRecords();
+
     Location::factory()->create([
         'source' => 'manual',
         'name' => 'Dry Run Orphan',
@@ -78,11 +134,14 @@ it('dry-run does not delete anything', function () {
         'created_at' => now()->subDays(2),
     ]);
 
+    // One expectation per printed line: each doWrite call satisfies at most one.
     $this->artisan('locations:prune-orphans', ['--dry-run' => true])
-        ->expectsOutputToContain('[DRY-RUN]')
+        ->expectsOutputToContain('[DRY-RUN] Would delete 1 orphan location(s):')
+        ->expectsOutputToContain('Dry Run Orphan')
         ->assertSuccessful();
 
-    expect(Location::where('name', 'Dry Run Orphan')->exists())->toBeTrue();
+    expect(Location::where('name', 'Dry Run Orphan')->exists())->toBeTrue()
+        ->and($this->logRecord('locations.prune')['context']['deleted_ids'])->toBe([]);
 });
 
 it('does not delete locations referenced by campaigns', function () {
@@ -118,7 +177,7 @@ it('does not delete locations referenced by campaigns', function () {
 
 it('rejects an invalid --hours and preserves data instead of widening the delete window', function () {
     // A manual-source orphan older than 24h that a valid run would delete.
-    $orphan = Location::factory()->create([
+    Location::factory()->create([
         'source' => 'manual',
         'name' => 'Guard Test Orphan',
         'city' => 'Nowhere',
@@ -137,4 +196,39 @@ it('rejects an invalid --hours and preserves data instead of widening the delete
 
     // Data preserved: the orphan survives every invalid invocation.
     expect(Location::where('name', 'Guard Test Orphan')->exists())->toBeTrue();
+});
+
+it('logs the pruned count and the ids it deleted', function () {
+    $this->captureLogRecords();
+
+    $orphans = Location::factory()->count(2)->create([
+        'source' => 'venue',
+        'is_verified' => false,
+        'created_at' => now()->subDays(2),
+    ]);
+
+    $this->artisan('locations:prune-orphans')->assertSuccessful();
+
+    $expectedIds = $orphans->modelKeys();
+    sort($expectedIds);
+
+    $record = $this->logRecord('locations.prune');
+    expect($record)->not->toBeNull()
+        ->and($record['context']['count'])->toBe(2)
+        ->and($record['context']['deleted'])->toBe(2)
+        ->and($record['context']['deleted_ids'])->toBe($expectedIds)
+        ->and($record['context']['dry_run'])->toBeFalse()
+        ->and($record['context']['hours'])->toBe(24);
+});
+
+it('is scheduled nightly with an overlap guard', function () {
+    // The scheduler entry is the other half of the prune (D361): a deleted
+    // chain call here fails this pin, not production.
+    $event = collect(ScheduleInventory::events())
+        ->first(fn (Event $event): bool => TaskIdentity::command($event) === 'locations:prune-orphans');
+
+    expect($event)->not->toBeNull()
+        ->and($event->expression)->toBe('10 4 * * *')
+        ->and($event->onOneServer)->toBeTrue()
+        ->and($event->withoutOverlapping)->toBeTrue();
 });

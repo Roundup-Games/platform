@@ -8,6 +8,7 @@ use App\Enums\ExperienceLevel;
 use App\Enums\GameType;
 use App\Enums\Recurrence;
 use App\Enums\Visibility;
+use App\Exceptions\VenueCandidateUnavailable;
 use App\Livewire\Concerns\BuildsSessionForm;
 use App\Models\Campaign;
 use App\Services\CreateDefaultsService;
@@ -17,6 +18,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -88,7 +90,7 @@ class CreateCampaign extends Component
             // Max dimensions guard against decompression-bomb spikes during
             // Spatie's og/thumb conversions (defense-in-depth).
             'cover_image' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120', Rule::dimensions()->maxWidth(4096)->maxHeight(4096)],
-        ], $this->translatableValidationRules(
+        ], $this->pendingPlaceRules(), $this->translatableValidationRules(
             ['name' => 'required|string|max:255', 'description' => 'nullable|string|max:10000'],
             $this->language,
         ));
@@ -131,55 +133,63 @@ class CreateCampaign extends Component
             return;
         }
 
-        $campaign = app(SessionCreationService::class)->create(
-            authenticatedUser(),
-            'campaign',
-            [
-                'validated' => $validated,
-                'translatable' => $this->buildTranslatableValues(
-                    ['name', 'description'],
-                    $validated['language'],
-                    $validated,
-                ),
-                'safety_rules' => $validated['safety_rules'] !== null && $validated['safety_rules'] !== [] ? $validated['safety_rules'] : null,
-                'vibe_flags' => $this->selectedVibeFlags(),
-                'bench_mode' => $this->bench_mode,
-                'complexity' => $validated['complexity'] ?? null,
-                'cover_image' => $this->cover_image,
-            ],
-            makeModel: fn (array $context): Campaign => Campaign::create([
-                'owner_id' => $context['owner_id'],
-                'game_type' => $context['validated']['game_type'],
-                'location_id' => $this->location_id,
-                'location_instructions' => $context['validated']['location_instructions'] ?? null,
-                'name' => $context['translatable']['name'],
-                'description' => $context['translatable']['description'],
-                'host_note' => $context['validated']['host_note'] ?? null,
-                'recurrence' => $context['validated']['recurrence'],
-                'time_of_day' => $context['validated']['time_of_day'],
-                'session_duration' => $context['validated']['session_duration'] !== null && $context['validated']['session_duration'] !== '' ? $context['validated']['session_duration'] : null,
-                'price_per_session' => $context['validated']['price_per_session'] !== null && $context['validated']['price_per_session'] !== '' ? $context['validated']['price_per_session'] : 0,
-                'language' => $context['validated']['language'],
-                'status' => CampaignStatus::Active,
-                'visibility' => $context['validated']['visibility'],
-                'minimum_requirements' => $context['validated']['minimum_requirements'] !== null && $context['validated']['minimum_requirements'] !== [] ? $context['validated']['minimum_requirements'] : null,
-                'safety_rules' => $context['safety_rules'],
-                'min_players' => $context['validated']['min_players'],
-                'max_players' => $context['validated']['max_players'],
-                'experience_level' => $context['validated']['experience_level'],
-                'complexity' => $context['complexity'],
-                'vibe_flags' => $context['vibe_flags'] !== [] ? $context['vibe_flags'] : null,
-                'bench_mode' => $context['bench_mode'],
-            ]),
-            onCreated: function (Campaign $campaign): void {
-                Log::info('Campaign created', [
-                    'campaign_id' => $campaign->id,
-                    'name' => $campaign->name,
-                    'game_type' => $campaign->game_type?->value,
-                    'owner_id' => Auth::id(),
-                ]);
-            },
-        );
+        try {
+            $campaign = app(SessionCreationService::class)->create(
+                authenticatedUser(),
+                'campaign',
+                [
+                    'validated' => $validated,
+                    'translatable' => $this->buildTranslatableValues(
+                        ['name', 'description'],
+                        $validated['language'],
+                        $validated,
+                    ),
+                    'safety_rules' => $validated['safety_rules'] !== null && $validated['safety_rules'] !== [] ? $validated['safety_rules'] : null,
+                    'vibe_flags' => $this->selectedVibeFlags(),
+                    'bench_mode' => $this->bench_mode,
+                    'complexity' => $validated['complexity'] ?? null,
+                    'cover_image' => $this->cover_image,
+                    ...$this->pendingPlaceDraft(),
+                ],
+                makeModel: fn (array $context): Campaign => Campaign::create([
+                    'owner_id' => $context['owner_id'],
+                    'game_type' => $context['validated']['game_type'],
+                    'location_id' => $context['location_id'],
+                    'location_instructions' => $context['validated']['location_instructions'] ?? null,
+                    'name' => $context['translatable']['name'],
+                    'description' => $context['translatable']['description'],
+                    'host_note' => $context['validated']['host_note'] ?? null,
+                    'recurrence' => $context['validated']['recurrence'],
+                    'time_of_day' => $context['validated']['time_of_day'],
+                    'session_duration' => $context['validated']['session_duration'] !== null && $context['validated']['session_duration'] !== '' ? $context['validated']['session_duration'] : null,
+                    'price_per_session' => $context['validated']['price_per_session'] !== null && $context['validated']['price_per_session'] !== '' ? $context['validated']['price_per_session'] : 0,
+                    'language' => $context['validated']['language'],
+                    'status' => CampaignStatus::Active,
+                    'visibility' => $context['validated']['visibility'],
+                    'minimum_requirements' => $context['validated']['minimum_requirements'] !== null && $context['validated']['minimum_requirements'] !== [] ? $context['validated']['minimum_requirements'] : null,
+                    'safety_rules' => $context['safety_rules'],
+                    'min_players' => $context['validated']['min_players'],
+                    'max_players' => $context['validated']['max_players'],
+                    'experience_level' => $context['validated']['experience_level'],
+                    'complexity' => $context['complexity'],
+                    'vibe_flags' => $context['vibe_flags'] !== [] ? $context['vibe_flags'] : null,
+                    'bench_mode' => $context['bench_mode'],
+                ]),
+                onCreated: function (Campaign $campaign): void {
+                    Log::info('Campaign created', [
+                        'campaign_id' => $campaign->id,
+                        'name' => $campaign->name,
+                        'game_type' => $campaign->game_type?->value,
+                        'owner_id' => Auth::id(),
+                    ]);
+                },
+            );
+        } catch (VenueCandidateUnavailable|InvalidArgumentException) {
+            // The chosen place can no longer be resolved: nothing was written.
+            $this->rejectUnavailablePlace();
+
+            return;
+        }
 
         session()->flash('success', __('campaigns.flash_campaign_name_created_successfully', ['name' => $campaign->name]));
 

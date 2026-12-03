@@ -3,6 +3,7 @@
 use App\Enums\VenueType;
 use App\Models\Location;
 use App\Models\User;
+use App\Services\LocationMergeService;
 use Illuminate\Support\Str;
 
 /*
@@ -195,6 +196,56 @@ describe('slug stability', function () {
         $venue->save();
 
         expect($venue->fresh()->slug)->toBe($slug);
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
+// MERGED TOMBSTONES (D358) — never slugged, always seen by the probe
+// ═══════════════════════════════════════════════════════════
+
+// A tombstone keeps the slug it had so its old URL resolves through the
+// VenueDetail redirect. That only holds if (a) the saving hook never mints a
+// slug for a merged row and (b) the uniqueness probe sees tombstones — behind
+// the `unmerged` scope it would hand a new venue a tombstone's slug, and the
+// insert would fail on locations_slug_unique.
+
+describe('merged tombstones and slugs', function () {
+    it('does not slug a merged tombstone of a verified commercial venue on create', function () {
+        $survivor = autoSlugCreateLocation(['name' => 'Survivor Bar']);
+
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'name' => 'Gone Bar',
+            'venue_type' => VenueType::Bar,
+            'is_verified' => true,
+        ]);
+
+        expect($tombstone->slug)->toBeNull();
+    });
+
+    it('does not generate a slug when a slug-less verified venue is merged', function () {
+        $target = autoSlugCreateLocation(['name' => 'Survivor Bar']);
+        $source = autoSlugCreateLocation(['name' => 'Merged Bar']);
+        Location::query()->whereKey($source->id)->update(['slug' => null]);
+
+        app(LocationMergeService::class)->merge($source, $target);
+
+        $tombstone = Location::withoutGlobalScope('unmerged')->find($source->id);
+
+        expect($tombstone)->not->toBeNull()
+            ->and($tombstone->slug)->toBeNull();
+    });
+
+    it('never hands a new venue the slug of a merged tombstone', function () {
+        $survivor = autoSlugCreateLocation(['name' => 'Survivor Bar']);
+        Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'name' => 'Taken Name',
+            'venue_type' => VenueType::Bar,
+            'slug' => 'taken-name',
+        ]);
+
+        $venue = autoSlugCreateLocation(['name' => 'Taken Name']);
+
+        expect($venue->slug)->toBe('taken-name-2');
     });
 });
 

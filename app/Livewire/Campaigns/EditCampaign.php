@@ -17,6 +17,7 @@ use App\Traits\BuildsTranslatableFormFields;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -112,7 +113,7 @@ class EditCampaign extends Component
             // Max dimensions guard against decompression-bomb spikes during
             // Spatie's og/thumb conversions (defense-in-depth).
             'cover_image' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120', Rule::dimensions()->maxWidth(4096)->maxHeight(4096)],
-        ], $this->translatableValidationRules(
+        ], $this->pendingPlaceRules(), $this->translatableValidationRules(
             ['name' => 'required|string|max:255', 'description' => 'nullable|string|max:10000'],
             $this->language,
         ));
@@ -339,9 +340,28 @@ class EditCampaign extends Component
                 = $this->game_type === 'gathering' ? $systemIds : ($systemIds[0] ?? null);
         }
 
-        app(AgreementEditService::class)->apply($this->campaign, $changes, authenticatedUser(), function (Game|Campaign $entity) use ($systemIds): void {
-            $entity->gameSystems()->sync($systemIds);
-        });
+        $save = function (array $changes) use ($systemIds): void {
+            app(AgreementEditService::class)->apply($this->campaign, $changes, authenticatedUser(), function (Game|Campaign $entity) use ($systemIds): void {
+                $entity->gameSystems()->sync($systemIds);
+            });
+        };
+
+        if ($this->hasPendingPlace()) {
+            // A place chosen in the picker is settled inside the save's
+            // transaction, as the inline modal settles it: the row is created
+            // only when the edit actually saves, and an edit the agreement
+            // lock refuses takes the new row back with it. The form keeps the
+            // key until the commit, so a refused save can simply be retried.
+            $this->adoptResolvedPlace(DB::transaction(function () use ($changes, $save): string {
+                $changes['location_id'] = $locationId = $this->resolvePendingPlaceId();
+
+                $save($changes);
+
+                return $locationId;
+            }));
+        } else {
+            $save($changes);
+        }
 
         if ($systemChanged) {
             $this->campaign->load('gameSystems');
@@ -464,6 +484,10 @@ class EditCampaign extends Component
             'recurrence' => $validated['recurrence'],
             'time_of_day' => $validated['time_of_day'],
             'language' => $validated['language'],
+            // The form's stored venue. A place the host just chose in the
+            // picker is not a row yet: save() resolves it inside the save's
+            // transaction, and the picker itself never creates one
+            // (M086/S05-T03).
             'location_id' => $this->location_id,
             'location_instructions' => $validated['location_instructions'] ?? null,
             'visibility' => $validated['visibility'],

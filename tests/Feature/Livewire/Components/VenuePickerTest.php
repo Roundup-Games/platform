@@ -2,20 +2,170 @@
 
 use App\Enums\VenueType;
 use App\Livewire\Components\VenuePicker;
+use App\Models\City;
 use App\Models\Location;
 use App\Models\User;
-use App\Services\GeocodingService;
+use App\Services\VenueIntakeService;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
+//
+// VenuePicker v2 (M086/S05-T03): the picker chooses, the parent's save creates.
+// A stored venue is emitted as its row id; a place that does not exist yet is
+// emitted as a server-held candidate key. No locations row exists before the
+// parent saves — every test that reaches a choice asserts the count.
+//
+// One Http::fake callback per test: callbacks stack, a second one never
+// replaces the first (KNOWLEDGE L417). Anything a host must see or click is
+// asserted on the rendered HTML, never on a state flag alone.
+
 beforeEach(function () {
+    Cache::flush();
     $this->user = User::factory()->create();
 });
 
-// ── Venue Search ─────────────────────────────────────────
+// ── Fixtures ──────────────────────────────────────────────
+
+/**
+ * The Nominatim /search body for one café: node 240109033, amenity/cafe,
+ * Torstraße 1, Berlin.
+ *
+ * @return array<string, mixed>
+ */
+function pickerCafeResult(): array
+{
+    return [
+        'osm_type' => 'node',
+        'osm_id' => 240109033,
+        'lat' => '52.5288',
+        'lon' => '13.3994',
+        'name' => 'Café Berlin',
+        'display_name' => 'Café Berlin, Torstraße 1, Mitte, Berlin, Deutschland',
+        'address' => [
+            'road' => 'Torstraße',
+            'house_number' => '1',
+            'postcode' => '10119',
+            'city' => 'Berlin',
+            'country_code' => 'de',
+        ],
+        'addresstype' => 'amenity',
+        'category' => 'amenity',
+        'type' => 'cafe',
+        'place_id' => 258812410,
+        'extratags' => [
+            'wikidata' => 'Q1234567',
+        ],
+    ];
+}
+
+/**
+ * What GeocodingService::searchPlaces() makes of pickerCafeResult().
+ *
+ * @return array<string, mixed>
+ */
+function pickerCafeCandidate(): array
+{
+    return [
+        'osm_type' => 'node',
+        'osm_id' => 240109033,
+        'osm_class' => 'amenity',
+        'wikidata_id' => 'Q1234567',
+        'name' => 'Café Berlin',
+        'display_name' => 'Café Berlin, Torstraße 1, Mitte, Berlin, Deutschland',
+        'latitude' => 52.5288,
+        'longitude' => 13.3994,
+        'address' => [
+            'road' => 'Torstraße',
+            'house_number' => '1',
+            'postcode' => '10119',
+            'city' => 'Berlin',
+            'country_code' => 'DEU',
+        ],
+        'addresstype' => 'amenity',
+        'country_code' => 'DEU',
+        'place_id' => '258812410',
+    ];
+}
+
+/**
+ * $count Nominatim /search rows, each a distinct place in Berlin.
+ *
+ * @return list<array<string, mixed>>
+ */
+function pickerManyResults(int $count): array
+{
+    return array_map(static fn (int $i): array => [
+        'osm_type' => 'node',
+        'osm_id' => 240109000 + $i,
+        'lat' => '52.5288',
+        'lon' => '13.3994',
+        'name' => 'Place '.$i,
+        'display_name' => 'Place '.$i.', Torstraße, Berlin, Deutschland',
+        'address' => [
+            'road' => 'Torstraße',
+            'house_number' => (string) $i,
+            'postcode' => '10119',
+            'city' => 'Berlin',
+            'country_code' => 'de',
+        ],
+        'addresstype' => 'amenity',
+        'category' => 'amenity',
+        'type' => 'cafe',
+        'place_id' => 258812400 + $i,
+    ], range(0, $count - 1));
+}
+
+/**
+ * Answer the one /search the picker makes, and refuse any other request.
+ */
+function pickerFakeSearch(array $body): void
+{
+    // No return type: Http::response() answers with a promise.
+    Http::fake(function (HttpRequest $request) use ($body) {
+        if (str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/search')) {
+            return Http::response($body, 200);
+        }
+
+        throw new RuntimeException('Unexpected request while searching: '.$request->method().' '.$request->uri());
+    });
+}
+
+/**
+ * Fail the test on any request at all: the picker must stay offline.
+ */
+function pickerFakeNothing(): void
+{
+    Http::fake(function (HttpRequest $request) {
+        throw new RuntimeException('The picker must stay offline (still requested: '.$request->method().' '.$request->uri.')');
+    });
+}
+
+/**
+ * The query string of a recorded request, as it was sent.
+ *
+ * @return array<string, string>
+ */
+function pickerSentQuery(int $index): array
+{
+    $recorded = Http::recorded();
+    parse_str((string) parse_url($recorded[$index][0]->url(), PHP_URL_QUERY), $query);
+
+    return $query;
+}
+
+function pickerAsHost(User $user): Testable
+{
+    return Livewire::actingAs($user)->test(VenuePicker::class);
+}
+
+// ── Venue search (the default mode) ───────────────────────
 
 it('renders with no location set and shows venue CTA', function () {
     Livewire::test(VenuePicker::class)
         ->assertSet('locationId', null)
+        ->assertSet('candidateKey', null)
         ->assertSet('locationConfirmed', false)
         ->assertSee(__('venues.action_choose_venue'));
 });
@@ -34,7 +184,7 @@ it('renders with existing venue pre-selected', function () {
         ->assertSee('Test Cafe');
 });
 
-it('dispatches location-selected when venue is selected', function () {
+it('emits the row id of a stored venue and creates nothing', function () {
     $venue = Location::factory()->create([
         'is_verified' => true,
         'venue_type' => VenueType::Cafe,
@@ -44,15 +194,23 @@ it('dispatches location-selected when venue is selected', function () {
         'latitude' => 52.52,
         'longitude' => 13.41,
     ]);
+    $count = Location::count();
 
-    Livewire::test(VenuePicker::class)
+    pickerAsHost($this->user)
         ->call('startEditing')
         ->call('selectVenue', $venue->id)
-        ->assertDispatched('location-selected', function ($name, $params) use ($venue) {
+        ->assertDispatched('place-selected', function (string $name, array $params) use ($venue) {
             return $params['locationId'] === $venue->id
-                && $params['isVenue'] === true;
+                && $params['isVenue'] === true
+                && $params['candidateKey'] === null
+                && $params['label'] === 'Board Cafe';
         })
-        ->assertSet('locationConfirmed', true);
+        ->assertSet('locationConfirmed', true)
+        ->assertSet('candidateKey', null)
+        ->assertSee('Board Cafe')
+        ->assertDontSee(__('location.content_place_created_on_save'));
+
+    expect(Location::count())->toBe($count);
 });
 
 it('shows error for non-existent venue selection', function () {
@@ -82,14 +240,17 @@ it('searches venues and returns results', function () {
         ->assertSee('Board Game Cafe');
 });
 
-// ── Mode Switching ───────────────────────────────────────
+// ── Mode switching ────────────────────────────────────────
 
-it('switches between venue and address mode', function () {
+it('switches between the venue and the place mode', function () {
     Livewire::test(VenuePicker::class)
         ->call('startEditing')
         ->assertSet('mode', 'venue')
-        ->call('switchMode', 'address')
-        ->assertSet('mode', 'address')
+        ->assertSeeHtml('wire:click="switchMode(\'place\')"')
+        ->call('switchMode', 'place')
+        ->assertSet('mode', 'place')
+        ->assertSee(__('location.action_add_place'))
+        ->assertSeeHtml('wire:click="searchPlace"')
         ->call('switchMode', 'venue')
         ->assertSet('mode', 'venue');
 });
@@ -101,9 +262,195 @@ it('ignores invalid mode values', function () {
         ->assertSet('mode', 'venue');
 });
 
-// ── Location Removal ─────────────────────────────────────
+// ── Add a place ───────────────────────────────────────────
 
-it('dispatches location-removed and clears state', function () {
+it('requires a name before searching the geocoder', function () {
+    pickerFakeNothing();
+
+    Livewire::test(VenuePicker::class)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeAddress', 'Torstraße 1')
+        ->call('searchPlace')
+        ->assertHasErrors('placeName')
+        ->assertSet('placeSearchPerformed', false);
+
+    Http::assertNothingSent();
+});
+
+it('makes one geocoder search for name, address and city in the default country, and shows at most five candidates', function () {
+    pickerFakeSearch(pickerManyResults(7));
+    $count = Location::count();
+
+    $component = Livewire::test(VenuePicker::class)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->set('placeAddress', 'Torstraße 1')
+        ->set('placeCity', 'Berlin')
+        ->call('searchPlace')
+        ->assertSet('placeSearchPerformed', true)
+        ->assertSee(__('location.content_place_candidates'))
+        ->assertSee('Place 0')
+        ->assertSee('Place 4')
+        ->assertSeeHtml('wire:click="chooseCandidate(4)"')
+        ->assertDontSee('Place 5')
+        ->assertDontSeeHtml('wire:click="chooseCandidate(5)"');
+
+    Http::assertSentCount(1);
+    $query = pickerSentQuery(0);
+    expect($query['q'])->toBe('Café Berlin, Torstraße 1, Berlin')
+        ->and($query['countrycodes'])->toBe('de')
+        // The state holds text to show and a key — never the candidates' place data.
+        ->and($component->instance()->candidates)->toHaveCount(5)
+        ->and(array_keys($component->instance()->candidates[0]))->toBe(['name', 'display_name'])
+        ->and($component->instance()->candidateKey)->toBeNull()
+        ->and(Location::count())->toBe($count);
+});
+
+it('defaults the country to the home area of the host, and searches that country', function () {
+    $city = City::factory()->create(['city' => 'Wien', 'country' => 'AUT']);
+    $this->user->forceFill(['home_city_id' => $city->id])->save();
+    pickerFakeSearch([]);
+
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->assertSet('placeCountry', 'AUT')
+        ->assertSeeHtml('<option value="AUT" selected>')
+        ->set('placeName', 'Café Wien')
+        ->call('searchPlace');
+
+    expect(pickerSentQuery(0)['countrycodes'])->toBe('at');
+    Http::assertSentCount(1);
+});
+
+it('defaults the country to Germany when the host has no home area', function () {
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->assertSet('placeCountry', 'DEU')
+        ->assertSeeHtml('<option value="DEU" selected>');
+});
+
+it('defaults the country to Germany for nobody signed in', function () {
+    Livewire::test(VenuePicker::class)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->assertSet('placeCountry', 'DEU');
+});
+
+it('choosing a candidate holds it server-side and emits a key, not a row', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+    $count = Location::count();
+
+    $component = pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->assertSee('Café Berlin')
+        ->assertSee('Café Berlin, Torstraße 1, Mitte, Berlin, Deutschland')
+        ->call('chooseCandidate', 0)
+        ->assertDispatched('place-selected', function (string $name, array $params) {
+            return str_starts_with($params['candidateKey'], 'venue-candidate:')
+                && $params['label'] === 'Café Berlin'
+                && $params['isVenue'] === false
+                && $params['locationId'] === null
+                && $params['address'] === null;
+        })
+        ->assertSet('locationConfirmed', true)
+        ->assertSet('locationId', null)
+        ->assertSet('editing', false)
+        // The confirmed state says what will happen, and what players will see.
+        ->assertSee(__('location.content_place_created_on_save'))
+        ->assertSee(__('location.content_preview_area'))
+        ->assertDontSeeHtml('wire:click="chooseCandidate(0)"');
+
+    $key = $component->instance()->candidateKey;
+
+    expect($key)->toMatch('/^venue-candidate:[0-9a-f]{32}$/')
+        // The ONE candidate the host chose is what the save will resolve.
+        ->and(app(VenueIntakeService::class)->candidate($key, $this->user->getKey()))->toBe([pickerCafeCandidate()])
+        ->and(app(VenueIntakeService::class)->candidate($key, User::factory()->create()->getKey()))->toBeNull()
+        ->and($component->instance()->disclosurePreview)->toBe(['level' => 'area', 'address' => null])
+        ->and(Location::count())->toBe($count);
+});
+
+it('refuses a candidate whose search results have expired', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+    $count = Location::count();
+
+    // The server-held search list lives thirty minutes; a choice after that
+    // finds nothing to choose, writes nothing and asks for the search again.
+    $component = pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace');
+
+    $this->travel(31)->minutes();
+
+    $component
+        ->call('chooseCandidate', 0)
+        ->assertHasErrors('placeName')
+        ->assertNotDispatched('place-selected')
+        ->assertSet('locationConfirmed', false)
+        ->assertDontSeeHtml('wire:click="chooseCandidate(0)"');
+
+    Http::assertSentCount(1);
+    expect(Location::count())->toBe($count);
+});
+
+it('a search that finds nothing offers the typed name, and that choice creates nothing', function () {
+    pickerFakeSearch([]);
+    $count = Location::count();
+
+    $component = pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'My Spot')
+        ->set('placeAddress', '12 Side St')
+        ->set('placeCity', 'Berlin')
+        ->call('searchPlace')
+        ->assertSee(__('location.content_no_place_matches'))
+        ->assertSeeHtml('wire:click="useTypedName"')
+        ->call('useTypedName')
+        ->assertDispatched('place-selected', function (string $name, array $params) {
+            return str_starts_with($params['candidateKey'], 'venue-candidate:')
+                && $params['label'] === 'My Spot'
+                && $params['isVenue'] === false
+                && $params['locationId'] === null
+                && $params['address'] === '12 Side St, Berlin';
+        })
+        ->assertSet('locationConfirmed', true)
+        ->assertNotSet('candidateKey', null)
+        ->assertSee('My Spot')
+        ->assertSee('12 Side St, Berlin')
+        ->assertSee(__('location.content_place_created_on_save'));
+
+    $key = $component->instance()->candidateKey;
+
+    // An empty list is a stored value: the save resolves it with the typed name.
+    expect(app(VenueIntakeService::class)->candidate($key, $this->user->getKey()))->toBe([])
+        ->and(Location::count())->toBe($count);
+});
+
+it('offers the typed name even when the candidates are all wrong', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->assertSeeHtml('wire:click="chooseCandidate(0)"')
+        ->assertSeeHtml('wire:click="useTypedName"');
+});
+
+// ── Removal ───────────────────────────────────────────────
+
+it('dispatches location-removed and clears a stored venue', function () {
     $venue = Location::factory()->create([
         'is_verified' => true,
         'name' => 'Test Venue',
@@ -116,8 +463,53 @@ it('dispatches location-removed and clears state', function () {
         ->call('removeLocation')
         ->assertDispatched('location-removed')
         ->assertSet('locationId', null)
+        ->assertSet('candidateKey', null)
+        ->assertSet('label', '')
         ->assertSet('locationConfirmed', false)
-        ->assertSet('city', '');
+        ->assertSee(__('venues.action_choose_venue'));
+});
+
+it('dispatches location-removed and clears a pending place too', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+
+    $component = pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->call('chooseCandidate', 0);
+    expect($component->instance()->candidateKey)->not->toBeNull();
+
+    $component
+        ->call('removeLocation')
+        ->assertDispatched('location-removed')
+        ->assertSet('locationId', null)
+        ->assertSet('candidateKey', null)
+        ->assertSet('label', '')
+        ->assertSet('pendingAddress', null)
+        ->assertSet('locationConfirmed', false)
+        ->assertDontSee(__('location.content_place_created_on_save'));
+});
+
+it('drops the selection when the parent reports the key expired', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->call('chooseCandidate', 0)
+        ->dispatch('place-selection-expired')
+        ->assertSet('candidateKey', null)
+        ->assertSet('label', '')
+        ->assertSet('locationConfirmed', false)
+        ->assertSet('editing', false)
+        // The parent already cleared its side; nothing is announced back.
+        ->assertNotDispatched('location-removed')
+        // And the host starts over from an empty picker: the choose control is on the page.
+        ->assertSee(__('venues.action_choose_venue'))
+        ->assertSeeHtml('wire:click="startEditing"');
 });
 
 // ── Location Instructions ────────────────────────────────
@@ -125,7 +517,7 @@ it('dispatches location-removed and clears state', function () {
 it('dispatches instructions-updated on change', function () {
     Livewire::test(VenuePicker::class)
         ->set('locationInstructions', 'Ring buzzer 3')
-        ->assertDispatched('location-instructions-updated', function ($name, $params) {
+        ->assertDispatched('location-instructions-updated', function (string $name, array $params) {
             return $params['instructions'] === 'Ring buzzer 3';
         });
 });
@@ -137,39 +529,12 @@ it('pre-fills instructions from mount parameter', function () {
 
 it('emits initial instructions on mount when non-empty', function () {
     Livewire::test(VenuePicker::class, ['locationInstructions' => 'Use side door'])
-        ->assertDispatched('location-instructions-updated', function ($name, $params) {
+        ->assertDispatched('location-instructions-updated', function (string $name, array $params) {
             return $params['instructions'] === 'Use side door';
         });
 });
 
-// ── Address Mode ─────────────────────────────────────────
-
-it('shows error when confirming address with empty city', function () {
-    Livewire::test(VenuePicker::class)
-        ->call('startEditing')
-        ->call('switchMode', 'address')
-        ->set('city', '')
-        ->call('confirmAddress')
-        ->assertHasErrors('city');
-});
-
-it('saves address even when geocoding returns no results', function () {
-    $this->mock(GeocodingService::class, function ($mock) {
-        $mock->shouldReceive('geocode')->andReturn(null);
-    });
-
-    Livewire::test(VenuePicker::class)
-        ->call('startEditing')
-        ->call('switchMode', 'address')
-        ->set('city', 'Nonexistent City')
-        ->set('address', '123 Fictional St')
-        ->call('confirmAddress')
-        ->assertSet('locationConfirmed', true)
-        ->assertSet('city', 'Nonexistent City')
-        ->assertDispatched('location-selected');
-});
-
-// ── Guest Location Event (regression) ──────────────────
+// ── Guest Location Event (regression) ────────────────────
 
 it('stores guest location when guest-location-updated is dispatched without throwing BadMethodCallException', function () {
     // Regression for a trait-method alias that registered a second, private
@@ -202,7 +567,7 @@ it('auto-triggers a venue search when guest location arrives while editing', fun
         ->assertSee('Nearby Cafe');
 });
 
-// ── Cancel Editing ───────────────────────────────────────
+// ── Cancel editing ────────────────────────────────────────
 
 it('restores confirmed state on cancel', function () {
     $venue = Location::factory()->create([
@@ -220,7 +585,45 @@ it('restores confirmed state on cancel', function () {
         ->assertSet('editing', false);
 });
 
-// ── Disclosure-Consequence Preview (T08) ────────────────
+it('keeps a pending place when editing is cancelled', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+
+    $component = pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->call('chooseCandidate', 0);
+    $key = $component->instance()->candidateKey;
+
+    $component
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->call('cancelEditing')
+        ->assertSet('editing', false)
+        ->assertSet('locationConfirmed', true)
+        ->assertSet('candidateKey', $key)
+        ->assertSee('Café Berlin');
+});
+
+it('abandoning a search leaves nothing behind', function () {
+    pickerFakeSearch([pickerCafeResult()]);
+    $count = Location::count();
+
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'Café Berlin')
+        ->call('searchPlace')
+        ->call('cancelEditing')
+        ->assertSet('locationConfirmed', false)
+        ->assertSet('candidateKey', null)
+        ->assertNotDispatched('place-selected');
+
+    expect(Location::count())->toBe($count);
+});
+
+// ── Disclosure-Consequence Preview (T08) ─────────────────
 
 it('shows the full-address preview for a verified commercial venue', function () {
     $venue = Location::factory()->create([

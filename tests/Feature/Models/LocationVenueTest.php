@@ -104,4 +104,47 @@ class LocationVenueTest extends TestCase
         $this->assertNotNull($fresh->geohash_4);
         $this->assertEquals(4, strlen($fresh->geohash_4));
     }
+
+    // ── venueStatus() (D358) ──────────────────────────
+
+    public function test_venue_status_is_verified_for_the_verified_venue_state(): void
+    {
+        $location = Location::factory()->verifiedVenue()->create(['place_id' => 'venue_status_verified']);
+
+        $this->assertSame(Location::VENUE_STATUS_VERIFIED, $location->venueStatus());
+    }
+
+    public function test_venue_status_is_suggested_for_a_default_factory_row(): void
+    {
+        $location = Location::factory()->create(['place_id' => 'venue_status_suggested']);
+
+        $this->assertSame(Location::VENUE_STATUS_SUGGESTED, $location->venueStatus());
+        $this->assertFalse($location->isMerged());
+    }
+
+    // ── The `unmerged` scope composes with the local scopes ──────────────
+
+    public function test_a_merged_tombstone_is_excluded_from_verified_and_by_venue_type(): void
+    {
+        $live = Location::factory()->verifiedVenue()->create([
+            'venue_type' => VenueType::Cafe,
+            'place_id' => 'live_cafe',
+        ]);
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($live)->create([
+            'venue_type' => VenueType::Cafe,
+            'place_id' => 'merged_cafe',
+        ]);
+
+        $verifiedIds = Location::verified()
+            ->whereKey([$live->id, $tombstone->id])
+            ->pluck('id')
+            ->all();
+        $this->assertSame([$live->id], $verifiedIds);
+
+        $cafeIds = Location::byVenueType(VenueType::Cafe->value)
+            ->whereKey([$live->id, $tombstone->id])
+            ->pluck('id')
+            ->all();
+        $this->assertSame([$live->id], $cafeIds);
+    }
 }

@@ -88,10 +88,10 @@ class CityHubCacheObserver
      *
      * Game/Event: the cities of BOTH the original and current location
      * (a session can move between clusters). Location: BOTH the original
-     * and current registry row (a location can rename its city or move
-     * clusters — CityRegistryService relinks on save and flushes the
-     * freshly-linked side itself, so the union here is correct regardless
-     * of listener order). City: BOTH the original and current slug — the
+     * and current registry row (an admin edit can re-point a location to
+     * another city). A hub link made by CityRegistryService::linkToCity()
+     * runs no model event and flushes both hub caches itself, so this
+     * observer never sees it. City: BOTH the original and current slug — the
      * registry row IS the slug authority, already normalized. Unknown
      * model types: no slugs — the observer never throws on shape drift.
      *

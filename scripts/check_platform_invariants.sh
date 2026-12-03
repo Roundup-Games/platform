@@ -14,9 +14,11 @@
 #
 # Each check is HIGH-PRECISION (low false-positive) so it can gate CI:
 #   INV-1  visibility rule      → only VisibleToScope defines scopeVisibleTo
-#   INV-2  geohash bbox clause  → only Geohash::applyBounds / applyNeighbourhood
-#                                 (+ ProximityQuery, whose bbox derives from
-#                                 radius, not a tile)
+#   INV-2  bounding-box clause  → no inline whereBetween on a lat/lng column
+#                                 anywhere in app/; the tile box lives only
+#                                 in Geohash::applyBounds / applyNeighbourhood
+#                                 and the radius box only in
+#                                 ProximityQuery::applyBoundingBox
 #   INV-3  nearby scaffold      → scopeNearbyOpen defined only on Game
 #   INV-4  slug algorithm       → transliteration only in SlugService
 #   INV-5  share-token check    → hash_equals token compare only in the trait
@@ -132,24 +134,31 @@ else
     pass "INV-1 no buildVisibilityClause re-implementation"
 fi
 
-# --- INV-2: geohash bbox clause lives only in Geohash (applyBounds / applyNeighbourhood)
-# Geohash takes the coordinate columns as parameters, so it never carries the
-# literal clause: a file that does hold the literal is an inline copy. The one
-# allowlisted copy is ProximityQuery, whose bbox derives from a center+radius,
-# not from a tile. users.home_* is the people query's column pair — an inline
-# copy there is the same drift as one on locations.*.
-bbox_files=$(grep -rlE "whereBetween\('(locations\.latitude|users\.home_latitude)'" app/ 2>/dev/null | sort)
-expected_bbox="app/Services/ProximityQuery.php"
-if [ "$bbox_files" = "$expected_bbox" ]; then
-    pass "INV-2 inline geohash bbox only in ProximityQuery (radius-based); the tile clause is Geohash::applyBounds / applyNeighbourhood"
+# --- INV-2: the bounding-box clause lives in exactly two homes ---------------
+# Geohash::applyBounds / applyNeighbourhood carry the TILE box (they take the
+# coordinate columns as parameters, so they never spell a literal column) and
+# ProximityQuery::applyBoundingBox() carries the RADIUS box (center + radius).
+# A file that spells whereBetween on a literal lat/lng column is an inline
+# copy of one of them. The pattern is qualifier-optional on purpose: until
+# M086/S10-T04 a qualified-only pattern never saw three unqualified radius
+# copies (venue search, discovery proximity, a dead Location scope).
+bbox_copies=$(grep -rlE "whereBetween\(['\"]([a-z_]+\.)?(latitude|longitude|home_latitude|home_longitude)['\"]" app/ 2>/dev/null | sort)
+if [ -z "$bbox_copies" ]; then
+    pass "INV-2 no inline bounding-box clause (tile box: Geohash::applyBounds / applyNeighbourhood; radius box: ProximityQuery::applyBoundingBox)"
 else
-    fail "INV-2 inline bounding box found in: $(echo "$bbox_files" | tr '\n' ' '). Tile math is Geohash::applyBounds / Geohash::applyNeighbourhood; nearby queries compose them (directly or via Game::scopeNearbyOpen). ProximityQuery.php is the only allowlisted inline copy (radius-derived, not tile-derived)."
+    fail "INV-2 inline bounding box found in: $(echo "$bbox_copies" | tr '\n' ' '). Compose Geohash::applyBounds / Geohash::applyNeighbourhood (tile) or ProximityQuery::applyBoundingBox (center + radius); never re-implement the clause."
 fi
-bbox_helpers=$(grep -rlE "function (applyBounds|applyNeighbourhood)\(" app/ 2>/dev/null | sort)
+bbox_helpers=$(grep -rlE "function (applyBounds|applyNeighbourhood|applyBox)\(" app/ 2>/dev/null | sort)
 if [ "$bbox_helpers" = "app/Services/Geohash.php" ]; then
     pass "INV-2 tile bbox helpers (applyBounds, applyNeighbourhood) defined only in Geohash"
 else
     fail "INV-2 the tile bbox clause must live in Geohash::applyBounds / Geohash::applyNeighbourhood only (found: $(echo "$bbox_helpers" | tr '\n' ' ')). Compose the helpers; never re-implement the clause."
+fi
+radius_helpers=$(grep -rlE "function applyBoundingBox\(" app/ 2>/dev/null | sort)
+if [ "$radius_helpers" = "app/Services/ProximityQuery.php" ]; then
+    pass "INV-2 radius bbox helper (applyBoundingBox) defined only in ProximityQuery"
+else
+    fail "INV-2 the radius bbox clause must live in ProximityQuery::applyBoundingBox only (found: $(echo "$radius_helpers" | tr '\n' ' ')). Compose the helper; never re-implement the clause."
 fi
 
 # --- INV-3: the nearby-games scaffold is Game::scopeNearbyOpen --------------

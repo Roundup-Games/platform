@@ -80,6 +80,60 @@ describe('VenueDetail 404 gate', function () {
 });
 
 // ═══════════════════════════════════════════════════════════
+// MERGED VENUES — an old slug keeps resolving (D358)
+// ═══════════════════════════════════════════════════════════
+
+// A duplicate is never deleted: it becomes a tombstone that keeps its slug.
+// The tombstone is invisible to every default read (the `unmerged` scope), so
+// mount() must look past the scope to find it, and the survivor's public page
+// decides whether the old URL redirects or 404s.
+
+describe('VenueDetail merged venue redirect', function () {
+    it('redirects a merged venue slug to the surviving venue page', function () {
+        $survivor = createVerifiedVenue(['name' => 'Survivor Venue']);
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'venue_type' => VenueType::Cafe,
+            'name' => 'Gone Duplicate',
+            'slug' => 'gone-duplicate-'.Str::random(8),
+        ]);
+
+        get(route('venues.detail', ['slug' => $tombstone->slug]))
+            ->assertRedirect(route('venues.detail', ['slug' => $survivor->slug]));
+    });
+
+    it('404s when the survivor has no public slug', function () {
+        $survivor = createVerifiedVenue(['name' => 'Slugless Survivor']);
+
+        // A survivor without a slug has no reachable URL to send anyone to.
+        Location::query()->whereKey($survivor->id)->update(['slug' => null]);
+
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'venue_type' => VenueType::Cafe,
+            'name' => 'Slugless Survivor Duplicate',
+            'slug' => 'slugless-survivor-'.Str::random(8),
+        ]);
+
+        get(route('venues.detail', ['slug' => $tombstone->slug]))->assertNotFound();
+    });
+
+    it('404s when the survivor is not a public venue', function () {
+        // A suggested row (unverified, unmanaged) has no public page.
+        $survivor = Location::factory()->create([
+            'is_verified' => false,
+            'venue_type' => VenueType::Cafe,
+        ]);
+
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'venue_type' => VenueType::Cafe,
+            'name' => 'Suggested Survivor Duplicate',
+            'slug' => 'suggested-survivor-'.Str::random(8),
+        ]);
+
+        get(route('venues.detail', ['slug' => $tombstone->slug]))->assertNotFound();
+    });
+});
+
+// ═══════════════════════════════════════════════════════════
 // ACTIVITY AGGREGATION
 // ═══════════════════════════════════════════════════════════
 

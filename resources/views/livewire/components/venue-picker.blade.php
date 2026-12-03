@@ -9,27 +9,29 @@
 
 <div>
     @if($editing && !$locationConfirmed)
-        {{-- Mode toggle --}}
+        {{-- Mode toggle: reuse a stored venue, or add a place that does not exist yet --}}
         <div class="flex gap-1 mb-4 bg-surface-container-high rounded-lg p-1">
             <button type="button"
                     wire:click="switchMode('venue')"
+                    aria-pressed="{{ $mode === 'venue' ? 'true' : 'false' }}"
                     @class([
                         'flex-1 px-3 py-2 rounded-md text-sm font-medium transition-all duration-150',
                         'bg-primary text-on-primary shadow-xs' => $mode === 'venue',
                         'text-on-surface-variant hover:text-on-surface' => $mode !== 'venue',
                     ])>
-                <span class="material-symbols-outlined text-sm align-middle mr-1" style="font-variation-settings: 'FILL' 1">store</span>
+                <span class="material-symbols-outlined text-sm align-middle mr-1" style="font-variation-settings: 'FILL' 1" aria-hidden="true">store</span>
                 {{ __('venues.action_search_venues') }}
             </button>
             <button type="button"
-                    wire:click="switchMode('address')"
+                    wire:click="switchMode('place')"
+                    aria-pressed="{{ $mode === 'place' ? 'true' : 'false' }}"
                     @class([
                         'flex-1 px-3 py-2 rounded-md text-sm font-medium transition-all duration-150',
-                        'bg-primary text-on-primary shadow-xs' => $mode === 'address',
-                        'text-on-surface-variant hover:text-on-surface' => $mode !== 'address',
+                        'bg-primary text-on-primary shadow-xs' => $mode === 'place',
+                        'text-on-surface-variant hover:text-on-surface' => $mode !== 'place',
                     ])>
-                <span class="material-symbols-outlined text-sm align-middle mr-1">pin_drop</span>
-                {{ __('venues.action_search_address') }}
+                <span class="material-symbols-outlined text-sm align-middle mr-1" aria-hidden="true">add_location</span>
+                {{ __('location.action_add_place') }}
             </button>
         </div>
 
@@ -37,7 +39,7 @@
             {{-- Venue Search Mode --}}
             <div class="space-y-3">
                 <div class="relative">
-                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg" style="font-variation-settings: 'FILL' 1">search</span>
+                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg" style="font-variation-settings: 'FILL' 1" aria-hidden="true">search</span>
                     <input type="text"
                            wire:model="venueQuery"
                            wire:keydown.enter="searchVenues"
@@ -87,7 +89,7 @@
                             </button>
                         @empty
                             <div class="text-center py-6">
-                                <span class="material-symbols-outlined text-3xl text-on-surface-variant/40 mb-2">storefront</span>
+                                <span class="material-symbols-outlined text-3xl text-on-surface-variant/40 mb-2" aria-hidden="true">storefront</span>
                                 <p class="text-sm text-on-surface-variant">{{ __('venues.content_no_venues_found') }}</p>
                                 <a href="{{ route('venues.propose', ['locale' => app()->getLocale()]) }}"
                                    class="text-sm text-primary hover:underline mt-2 inline-block"
@@ -100,30 +102,97 @@
                 @endif
             </div>
         @else
-            {{-- Address Search Mode --}}
+            {{-- Add a place.
+                 A search never creates anything: the candidates are held server-side,
+                 and the place is created only when the game or campaign saves. --}}
             <div class="space-y-4">
                 <div>
-                    <label for="vp-city" class="block text-sm font-medium text-on-surface mb-1">
-                        {{ __('location.field_city') }} <span class="text-error">*</span>
+                    <label for="vp-place-name" class="block text-sm font-medium text-on-surface mb-1">
+                        {{ __('location.field_place_name') }} <span class="text-error">*</span>
                     </label>
-                    <input type="text" id="vp-city" wire:model="city" placeholder="{{ __('location.field_enter_your_city') }}"
+                    <input type="text" id="vp-place-name"
+                           wire:model="placeName"
+                           wire:keydown.enter="searchPlace"
+                           placeholder="{{ __('location.placeholder_place_name') }}"
                            class="w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant" />
-                    @error('city') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                    @error('placeName') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
-                    <label for="vp-address" class="block text-sm font-medium text-on-surface mb-1">
+                    <label for="vp-place-address" class="block text-sm font-medium text-on-surface mb-1">
                         {{ __('location.field_address_optional') }}
                     </label>
-                    <input type="text" id="vp-address" wire:model="address" placeholder="{{ __('location.placeholder_street_address_neighborhood') }}"
+                    <input type="text" id="vp-place-address" wire:model="placeAddress" placeholder="{{ __('location.placeholder_street_address_neighborhood') }}"
                            class="w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant" />
+                    @error('placeAddress') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
                 </div>
 
-                <button type="button" wire:click="confirmAddress"
+                <div>
+                    <label for="vp-place-city" class="block text-sm font-medium text-on-surface mb-1">
+                        {{ __('location.field_city') }}
+                    </label>
+                    <input type="text" id="vp-place-city" wire:model="placeCity" placeholder="{{ __('location.placeholder_place_city') }}"
+                           class="w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant" />
+                    @error('placeCity') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                </div>
+
+                {{-- ISO 3166-1 alpha-3 country select (D173): defaults to the host's home area --}}
+                <div>
+                    <label for="vp-place-country" class="block text-sm font-medium text-on-surface mb-1">
+                        {{ __('location.field_country') }}
+                    </label>
+                    <select id="vp-place-country"
+                            wire:model="placeCountry"
+                            class="w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface">
+                        <option value="">{{ __('location.field_country_select') }}</option>
+                        @foreach (\App\Support\Country::options() as $code => $name)
+                            <option value="{{ $code }}" @selected($code === $placeCountry)>{{ $name }} ({{ $code }})</option>
+                        @endforeach
+                    </select>
+                    @error('placeCountry') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror
+                </div>
+
+                <button type="button" wire:click="searchPlace"
                         class="w-full px-4 py-2.5 bg-primary text-on-primary rounded-xl shadow-md hover:brightness-110 active:scale-95 transition-all duration-150 text-sm font-medium font-heading tracking-tight">
-                    <span wire:loading.remove wire:target="confirmAddress">{{ __('venues.action_save_address') }}</span>
-                    <span wire:loading wire:target="confirmAddress">{{ __('common.content_searching') }}</span>
+                    <span wire:loading.remove wire:target="searchPlace">{{ __('location.action_search') }}</span>
+                    <span wire:loading wire:target="searchPlace">{{ __('common.content_searching') }}</span>
                 </button>
+
+                @if($placeSearchPerformed)
+                    {{-- The candidates the geocoder found: choosing one holds it server-side --}}
+                    <div role="group" aria-label="{{ __('location.content_place_candidates') }}" class="space-y-1 max-h-64 overflow-y-auto">
+                        @forelse($candidates as $index => $candidate)
+                            <button type="button" wire:click="chooseCandidate({{ $index }})"
+                                    class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-surface-container-high transition-colors group">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-sm font-medium text-on-surface truncate group-hover:text-primary transition-colors">
+                                            {{ $candidate['name'] }}
+                                        </p>
+                                        <p class="text-xs text-on-surface-variant truncate">
+                                            {{ $candidate['display_name'] }}
+                                        </p>
+                                    </div>
+                                    <span class="text-xs text-primary shrink-0 opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity">
+                                        {{ __('location.action_choose_place') }}
+                                    </span>
+                                </div>
+                            </button>
+                        @empty
+                            <div class="text-center py-4">
+                                <span class="material-symbols-outlined text-2xl text-on-surface-variant/40 mb-1" aria-hidden="true">search_off</span>
+                                <p class="text-sm text-on-surface-variant">{{ __('location.content_no_place_matches') }}</p>
+                            </div>
+                        @endforelse
+                    </div>
+
+                    {{-- A search is never a dead end: the typed text becomes the place --}}
+                    <button type="button" wire:click="useTypedName"
+                            class="w-full text-left px-3 py-2.5 rounded-lg border border-dashed border-on-surface-variant/30 hover:bg-surface-container-high transition-colors">
+                        <p class="text-sm font-medium text-on-surface">{{ __('location.action_use_name_as_entered', ['name' => $placeName]) }}</p>
+                        <p class="text-xs text-on-surface-variant mt-0.5">{{ __('location.hint_place_typed_fallback') }}</p>
+                    </button>
+                @endif
             </div>
         @endif
 
@@ -132,14 +201,14 @@
             {{ __('common.action_cancel') }}
         </button>
 
-    @elseif($locationConfirmed && $locationId)
-        {{-- Location confirmed --}}
+    @elseif($locationConfirmed && ($locationId || $candidateKey))
+        {{-- Selection confirmed: a stored venue, or a place that is created when the parent saves --}}
         <div class="flex items-center justify-between p-3 bg-surface-container-low rounded-lg">
             <div class="flex items-center gap-2 min-w-0">
                 @if($selectedIsVenue)
-                    <span class="material-symbols-outlined text-lg text-primary shrink-0" style="font-variation-settings: 'FILL' 1">store</span>
+                    <span class="material-symbols-outlined text-lg text-primary shrink-0" style="font-variation-settings: 'FILL' 1" aria-hidden="true">store</span>
                 @else
-                    <span class="material-symbols-outlined text-lg text-primary shrink-0" style="font-variation-settings: 'FILL' 1">pin_drop</span>
+                    <span class="material-symbols-outlined text-lg text-primary shrink-0" style="font-variation-settings: 'FILL' 1" aria-hidden="true">pin_drop</span>
                 @endif
                 <div class="min-w-0">
                     @if($selectedVenue)
@@ -153,10 +222,15 @@
                             </span>
                         @endif
                     @else
-                        <span class="text-sm text-on-surface">{{ $city }}</span>
-                        @if($address)
-                            <p class="text-xs text-on-surface-variant">{{ $address }}</p>
+                        <span class="text-sm text-on-surface font-medium">{{ $label }}</span>
+                        @if($pendingAddress)
+                            <p class="text-xs text-on-surface-variant">{{ $pendingAddress }}</p>
                         @endif
+                    @endif
+                    @if($candidateKey)
+                        <span class="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-tertiary-container/40 text-on-tertiary-container">
+                            {{ __('location.content_place_created_on_save') }}
+                        </span>
                     @endif
                 </div>
             </div>
@@ -201,7 +275,7 @@
         <div class="text-center py-4">
             <button type="button" wire:click="startEditing"
                     class="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary rounded-xl shadow-md hover:brightness-110 active:scale-95 transition-all duration-150 text-sm font-medium font-heading tracking-tight">
-                <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1">store</span>
+                <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1" aria-hidden="true">store</span>
                 {{ __('venues.action_choose_venue') }}
             </button>
             <p class="text-xs text-on-surface-variant/60 mt-2">{{ __('venues.hint_venue_primary_cta') }}</p>

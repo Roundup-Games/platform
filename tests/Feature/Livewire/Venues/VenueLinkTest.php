@@ -118,12 +118,22 @@ describe('VenueLink component', function () {
 
                 return $venue->refresh();
             },
+            'merged tombstone of a verified commercial venue (keeps name + slug, still no link)' => function () {
+                $survivor = venueLinkCreateVenue(['name' => 'Survivor Venue']);
+
+                return Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+                    'venue_type' => VenueType::Cafe,
+                    'name' => 'Gone Duplicate',
+                    'slug' => 'gone-'.Str::random(8),
+                ]);
+            },
             'null location' => fn () => null,
         ];
 
         $noNameLeak = [
             'private (unverified) location' => 'Secret Hideaway',
             'verified-but-Other venue type (excluded by the authority)' => 'Misc Venue',
+            'merged tombstone of a verified commercial venue (keeps name + slug, still no link)' => 'Gone Duplicate',
         ];
 
         foreach ($cases as $label => $makeLocation) {

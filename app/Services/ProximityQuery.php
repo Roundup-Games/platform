@@ -8,6 +8,7 @@ use App\Models\Game;
 use App\Models\Location;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -22,11 +23,41 @@ use Illuminate\Support\Facades\Log;
  *
  * Architecture:
  *   - Bounding box pre-filter uses composite (lat, lng) B-tree index for fast row elimination.
+ *     The radius box is applied in exactly one place — applyBoundingBox() — which the
+ *     hub query here and the venue-search and discovery proximity paths compose (INV-2).
  *   - Haversine formula applied via subquery for precise distance computation.
  *   - Hub results cached per geohash tile prefix (default 15min TTL).
  */
 class ProximityQuery
 {
+    /**
+     * Apply a radius-derived bounding box to a query — the radius counterpart
+     * of Geohash::applyBounds(): where the tile box comes from a geohash
+     * prefix, this one comes from a center and a radius ({@see boundingBox()}).
+     *
+     * The single home of that clause (INV-2): the hub query in this class,
+     * venue search and the discovery proximity subquery compose it, so the
+     * four where clauses exist exactly once. As with the tile box, both
+     * columns are required to be non-null first.
+     *
+     * @template TQuery of \Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function applyBoundingBox(Builder|QueryBuilder $query, BBox $bounds, string $latColumn = 'latitude', string $lngColumn = 'longitude'): Builder|QueryBuilder
+    {
+        // Applied in place: both builders return $this from every clause, so the
+        // caller's builder type flows through unchanged.
+        $query
+            ->whereNotNull($latColumn)
+            ->whereNotNull($lngColumn)
+            ->whereBetween($latColumn, [$bounds->minLat, $bounds->maxLat])
+            ->whereBetween($lngColumn, [$bounds->minLng, $bounds->maxLng]);
+
+        return $query;
+    }
+
     /**
      * Earth radius in kilometers for Haversine calculations.
      */
@@ -167,14 +198,15 @@ class ProximityQuery
         [$distSql, $distBindings] = $this->haversineSql('locations.latitude', 'locations.longitude', $lat, $lng);
 
         // Inner query: join with locations, compute distance, bounding box filter
-        $innerQuery = DB::table("{$table}")
-            ->select("{$table}.*")
-            ->selectRaw("{$distSql} AS distance_km", $distBindings)
-            ->join('locations', "{$table}.location_id", '=', 'locations.id')
-            ->whereNotNull('locations.latitude')
-            ->whereNotNull('locations.longitude')
-            ->whereBetween('locations.latitude', [$bounds->minLat, $bounds->maxLat])
-            ->whereBetween('locations.longitude', [$bounds->minLng, $bounds->maxLng]);
+        $innerQuery = self::applyBoundingBox(
+            DB::table("{$table}")
+                ->select("{$table}.*")
+                ->selectRaw("{$distSql} AS distance_km", $distBindings)
+                ->join('locations', "{$table}.location_id", '=', 'locations.id'),
+            $bounds,
+            'locations.latitude',
+            'locations.longitude',
+        );
 
         // Apply status scope if defined for this entity type
         if (isset($config['status_scope']) && ($options['status_filter'] ?? true) === true) {

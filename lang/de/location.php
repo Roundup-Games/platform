@@ -80,4 +80,18 @@ return [
     'content_elsewhere_results' => 'Anderswo gefunden',
     'content_no_elsewhere_results' => 'Auch dort nichts gefunden. Versuche einen anderen Namen.',
     'action_skip_for_now' => 'Vorerst überspringen',
+    // ── VenuePicker v2: Ort hinzufügen (M086/S05-T03) ────────────────────────
+    // Ein Ort entsteht nie durch die Suche: Hier wird ein Treffer gewählt, und
+    // angelegt wird der Ort erst beim Speichern von Runde oder Kampagne.
+    'action_add_place' => 'Ort hinzufügen',
+    'field_place_name' => 'Name des Ortes',
+    'placeholder_place_name' => 'Café, Laden oder ein anderer Ort',
+    'placeholder_place_city' => 'Stadt (grenzt die Suche ein)',
+    'content_place_candidates' => 'Wähle den richtigen Ort:',
+    'action_choose_place' => 'Auswählen',
+    'content_no_place_matches' => 'Wir konnten diesen Ort nicht finden.',
+    'action_use_name_as_entered' => '„:name“ wie eingegeben übernehmen',
+    'hint_place_typed_fallback' => 'Der Ort wird ohne Markierung auf der Karte gespeichert. Spieler sehen den Namen und die Adresse, die Du eingegeben hast.',
+    'content_place_created_on_save' => 'Neuer Ort — wird beim Speichern angelegt',
+    'error_place_no_longer_available' => 'Der gewählte Ort ist nicht mehr verfügbar. Bitte wähle ihn erneut aus.',
 ];

@@ -447,11 +447,8 @@ class DiscoveryQueryService
     {
         $bounds = $this->proximity->boundingBox($lat, $lng, $radius);
 
-        $query->whereHas('linkedLocation', function ($q) use ($bounds) {
-            $q->whereNotNull('latitude')
-                ->whereNotNull('longitude')
-                ->whereBetween('latitude', [$bounds->minLat, $bounds->maxLat])
-                ->whereBetween('longitude', [$bounds->minLng, $bounds->maxLng]);
+        $query->whereHas('linkedLocation', function (Builder $linkedLocation) use ($bounds): void {
+            ProximityQuery::applyBoundingBox($linkedLocation, $bounds);
         });
     }
 

@@ -21,6 +21,7 @@ use Filament\Forms\Components\Select as FormSelect;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
@@ -33,6 +34,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 
@@ -45,6 +47,25 @@ class LocationResource extends Resource
     public static function getNavigationIcon(): string|BackedEnum|null
     {
         return Heroicon::OutlinedMapPin;
+    }
+
+    /**
+     * The lifecycle view (D358). This resource is the one reader that opts
+     * out of Location's `unmerged` global scope by model: a merged tombstone
+     * is listed under Lifecycle = Merged and can be opened from there. Every
+     * other reader of Location keeps the scope and never sees a tombstone by
+     * accident. Because the scope is gone here, the exclusion is explicit:
+     * the lifecycle filter's blank state applies `merged_into_id IS NULL`, so
+     * a tombstone is visible only through that filter.
+     *
+     * Typed as the parent declares it: Eloquent's Builder generic is
+     * invariant, so a narrower Builder<Location> is not a valid child type.
+     *
+     * @return Builder<Model>
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->withoutGlobalScope('unmerged');
     }
 
     public static function form(Schema $schema): Schema
@@ -123,6 +144,8 @@ class LocationResource extends Resource
                     ->schema([
                         Grid::make(2)
                             ->schema([
+                                // Read-only provenance: the intake names where a row came
+                                // from; the create page stamps the admin source.
                                 TextInput::make('source')
                                     ->disabled()
                                     ->maxLength(50),
@@ -132,12 +155,46 @@ class LocationResource extends Resource
                             ]),
                     ]),
 
+                // Read-only (D357, D358): the identity is written only when a
+                // host picks a geocoder candidate, and the lifecycle is derived
+                // from the verified flag and the merge pointer, never stored.
+                // The form shows both and can change neither; a create page
+                // has neither yet.
+                Section::make('Identity and lifecycle')
+                    ->description('Read-only. A venue is identified by its OpenStreetMap object; its lifecycle follows from the verified flag and the merge pointer.')
+                    ->visible(fn (?Location $record): bool => $record !== null)
+                    ->schema([
+                        Grid::make(2)
+                            ->schema([
+                                TextEntry::make('lifecycle')
+                                    ->badge()
+                                    ->color(fn (string $state): string => self::lifecycleColor($state))
+                                    ->state(fn (?Location $record): string => self::lifecycleLabel($record)),
+                                TextEntry::make('merged_into')
+                                    ->label('Merged into')
+                                    ->visible(fn (?Location $record): bool => $record !== null && $record->isMerged())
+                                    ->state(fn (Location $record): string => self::mergedIntoLabel($record))
+                                    ->url(fn (Location $record): ?string => $record->merged_into_id === null ? null : LocationResource::getUrl('edit', ['record' => $record->merged_into_id])),
+                                TextEntry::make('osm_identity')
+                                    ->label('OSM identity')
+                                    ->state(fn (?Location $record): string => self::osmIdentity($record)),
+                                TextEntry::make('wikidata_id')
+                                    ->label('Wikidata id')
+                                    ->state(fn (?Location $record): string => CanonicalIdentityPlaceholders::present($record?->wikidata_id)),
+                            ]),
+                    ]),
+
                 Section::make('Venue Profile')
                     ->schema([
                         Grid::make(2)
                             ->schema([
                                 Toggle::make('is_verified')
-                                    ->label('Verified Venue'),
+                                    ->label('Verified Venue')
+                                    // A venue created here is admin approval (D358): on by
+                                    // default on the create page only; the edit form shows
+                                    // the stored flag.
+                                    ->default(fn (string $operation): bool => $operation === 'create')
+                                    ->helperText('A venue created here is verified from the start. An unverified venue that no game, campaign or event references is removed by the nightly prune after 24 hours.'),
                                 Select::make('venue_type')
                                     ->label('Venue Type')
                                     ->options(collect(VenueType::cases())->mapWithKeys(fn (VenueType $case) => [$case->value => $case->label()])),
@@ -227,6 +284,32 @@ class LocationResource extends Resource
                     ->label('Verified')
                     ->boolean()
                     ->sortable(),
+                // The lifecycle (D358) is derived — venueStatus() — so the
+                // column has no attribute behind it and is not sortable. Its
+                // state is the label itself; colour and tooltip key off it.
+                TextColumn::make('lifecycle')
+                    ->badge()
+                    ->color(fn (string $state): string => self::lifecycleColor($state))
+                    ->tooltip(fn (string $state): ?string => self::LIFECYCLE_HINTS[strtolower($state)] ?? null)
+                    ->state(fn (Location $record): string => self::lifecycleLabel($record)),
+                TextColumn::make('osm_identity')
+                    ->label('OSM identity')
+                    ->state(fn (Location $record): string => self::osmIdentity($record))
+                    ->tooltip(fn (Location $record): ?string => $record->osm_id === null ? null : 'Wikidata: '.CanonicalIdentityPlaceholders::present($record->wikidata_id))
+                    ->toggleable(),
+                // The venue a tombstone resolves to, as a link to its edit
+                // page. Live rows read as absent. The relation is read past
+                // the `unmerged` scope (Location::mergedInto()), so a hop in
+                // a chain still names its target; the table eager-loads it
+                // (modifyQueryUsing below) and a lone record is read with an
+                // explicit query, never lazily — the app forbids lazy loading
+                // outside production.
+                TextColumn::make('merged_into')
+                    ->label('Merged into')
+                    ->color('primary')
+                    ->url(fn (Location $record): ?string => $record->merged_into_id === null ? null : LocationResource::getUrl('edit', ['record' => $record->merged_into_id]))
+                    ->state(fn (Location $record): string => $record->merged_into_id === null ? CanonicalIdentityPlaceholders::ABSENT : self::mergedIntoLabel($record))
+                    ->toggleable(),
                 TextColumn::make('venue_type')
                     ->label('Venue Type')
                     ->badge()
@@ -250,7 +333,16 @@ class LocationResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->defaultSort('created_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('mergedInto'))
             ->filters([
+                // This resource reads past the `unmerged` scope (see
+                // getEloquentQuery()), so the exclusion is explicit and
+                // lives here: the blank state hides tombstones, and only the
+                // "merged" state lists them.
+                SelectFilter::make('lifecycle')
+                    ->label('Lifecycle')
+                    ->options(self::LIFECYCLE_LABELS)
+                    ->query(fn (Builder $query, array $state): Builder => self::applyLifecycle($query, $state['value'] ?? null)),
                 SelectFilter::make('drift_status')
                     ->label('Drift Status')
                     ->options([
@@ -271,6 +363,11 @@ class LocationResource extends Resource
             ->recordActions([
                 EditAction::make(),
 
+                // A tombstone's lifecycle is terminal: it already resolves to
+                // its survivor, so no state-changing action is offered on it
+                // (it is listed only under Lifecycle = Merged). The one
+                // action that would throw also re-checks it server-side, in
+                // case a hidden action is ever reached.
                 Action::make('verify')
                     ->label('Verify as Venue')
                     ->icon(Heroicon::OutlinedShieldCheck)
@@ -278,7 +375,7 @@ class LocationResource extends Resource
                     ->requiresConfirmation()
                     ->modalHeading('Verify Location as Venue')
                     ->modalDescription('Mark this location as a verified venue. You will be prompted to select a venue type.')
-                    ->visible(fn (Location $record): bool => ! $record->is_verified)
+                    ->visible(fn (Location $record): bool => ! $record->isMerged() && ! $record->is_verified)
                     ->form([
                         FormSelect::make('venue_type')
                             ->label('Venue Type')
@@ -308,7 +405,7 @@ class LocationResource extends Resource
                     ->requiresConfirmation()
                     ->modalHeading('Unverify Location')
                     ->modalDescription('This will remove the verified venue status and clear the venue type. Are you sure?')
-                    ->visible(fn (Location $record): bool => $record->is_verified)
+                    ->visible(fn (Location $record): bool => ! $record->isMerged() && $record->is_verified)
                     ->action(function (Location $record) {
                         $record->update([
                             'is_verified' => false,
@@ -326,54 +423,18 @@ class LocationResource extends Resource
 
                 // The one admin path to the geocoder (D366): an explicit call
                 // on the registry, per location, never a side effect of a save.
-                Action::make('linkHub')
-                    ->label('Link hub from coordinates')
-                    ->icon(Heroicon::OutlinedMap)
-                    ->color('gray')
-                    ->visible(fn (Location $record): bool => $record->latitude !== null && $record->longitude !== null)
-                    ->requiresConfirmation()
-                    ->modalHeading('Link city hub from coordinates')
-                    ->modalDescription('Resolves the area of these coordinates to one canonical city through the registry — one request to the geocoder unless the area is already known — and links this location to that hub. The typed city label is not changed.')
-                    ->action(function (Location $record): void {
-                        $city = app(CityRegistryService::class)->linkToCity($record);
-
-                        if ($city === null) {
-                            // Why the cell did not resolve is logged by the registry
-                            // (cityhub.resolve_failed); this line adds who asked.
-                            Log::info('Location hub link unresolved via admin panel', [
-                                'location_id' => $record->id,
-                                'attempted_by' => auth()->id(),
-                            ]);
-
-                            Notification::make()
-                                ->title('No city hub resolved')
-                                ->body('The geocoder returned no city for the area of these coordinates. The link was not changed and nothing was created.')
-                                ->warning()
-                                ->send();
-
-                            return;
-                        }
-
-                        Log::info('Location linked to city hub via admin panel', [
-                            'location_id' => $record->id,
-                            'city_id' => $city->id,
-                            'linked_by' => auth()->id(),
-                        ]);
-
-                        Notification::make()
-                            ->title('City hub linked')
-                            ->body("{$city->city} — /cities/{$city->slug} ({$city->curation_state})")
-                            ->success()
-                            ->send();
-                    }),
+                // The edit page carries the same action — it is where a create
+                // lands.
+                static::linkHubAction(),
 
                 Action::make('merge')
                     ->label('Merge into…')
                     ->icon(Heroicon::OutlinedArrowRightCircle)
                     ->color('gray')
+                    ->visible(fn (Location $record): bool => ! $record->isMerged())
                     ->modalWidth(Width::Large)
                     ->modalHeading('Merge Location')
-                    ->modalDescription('Select the target location to merge into. All references (games, events, campaigns, users) will be moved to the target, and this location will be deleted.')
+                    ->modalDescription('Select the venue this duplicate should resolve to. Every reference (games, events, campaigns, users) moves to the target, and this location becomes a tombstone instead of being deleted: its id and old URL keep resolving to the target, while it leaves every listing. It stays visible here under Lifecycle = Merged.')
                     ->form([
                         FormSelect::make('target_location_id')
                             ->label('Target Location')
@@ -387,6 +448,23 @@ class LocationResource extends Resource
                             ->getOptionLabelUsing(fn (string $value): ?string => Location::find($value)?->name),
                     ])
                     ->action(function (Location $record, array $data) {
+                        // A hidden action is normally refused before it
+                        // mounts; this re-check makes the closure safe by
+                        // construction. A tombstone already resolves somewhere
+                        // and never merges again (the service would throw).
+                        if ($record->isMerged()) {
+                            Notification::make()
+                                ->title('Already merged')
+                                ->body('This location is a tombstone that already resolves to the venue it was merged into. It cannot be merged again.')
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
+                        // Under the `unmerged` scope on purpose: a tombstone
+                        // is never a target, and an unknown id reads as
+                        // "not found" below.
                         $target = Location::find($data['target_location_id']);
 
                         if (! $target instanceof Location) {
@@ -413,7 +491,7 @@ class LocationResource extends Resource
                             ->title('Locations merged successfully')
                             ->success()
                             ->body(sprintf(
-                                'Moved %d games, %d events, %d campaigns, %d users to %s.',
+                                'Moved %d games, %d events, %d campaigns, %d users to %s. The duplicate is kept as a tombstone that resolves to it; it is listed only under Lifecycle = Merged.',
                                 $result['games'],
                                 $result['events'],
                                 $result['campaigns'],
@@ -449,6 +527,117 @@ class LocationResource extends Resource
     }
 
     /**
+     * The lifecycle labels (D358), keyed by Location::VENUE_STATUS_* — one
+     * source for the table badge, the lifecycle filter and the form entry.
+     *
+     * @var array<string, string>
+     */
+    public const LIFECYCLE_LABELS = [
+        Location::VENUE_STATUS_SUGGESTED => 'Suggested',
+        Location::VENUE_STATUS_VERIFIED => 'Verified',
+        Location::VENUE_STATUS_MERGED => 'Merged',
+    ];
+
+    /**
+     * What each lifecycle state means, shown as the badge's tooltip.
+     *
+     * @var array<string, string>
+     */
+    public const LIFECYCLE_HINTS = [
+        Location::VENUE_STATUS_SUGGESTED => 'Entered by a host and reusable through dedupe; not listed publicly and no page.',
+        Location::VENUE_STATUS_VERIFIED => 'Has a public venue page.',
+        Location::VENUE_STATUS_MERGED => 'A tombstone: its id and old URL resolve to the venue it was merged into. Hidden from every listing except Lifecycle = Merged.',
+    ];
+
+    /**
+     * The lifecycle state as a query predicate — the SQL form of
+     * Location::venueStatus(), which is derived and has no column.
+     *
+     * The blank state is the default listing and applies
+     * `merged_into_id IS NULL`: this resource's query reads past the
+     * `unmerged` scope (getEloquentQuery()), so a tombstone is visible only
+     * when the filter asks for "merged".
+     *
+     * @param  Builder<Model>  $query
+     * @return Builder<Model>
+     */
+    public static function applyLifecycle(Builder $query, ?string $lifecycle): Builder
+    {
+        $live = $query->qualifyColumn('merged_into_id');
+
+        return match ($lifecycle) {
+            Location::VENUE_STATUS_SUGGESTED => $query->whereNull($live)->where('is_verified', false),
+            Location::VENUE_STATUS_VERIFIED => $query->whereNull($live)->where('is_verified', true),
+            Location::VENUE_STATUS_MERGED => $query->whereNotNull($live),
+            default => $query->whereNull($live),
+        };
+    }
+
+    /**
+     * The lifecycle label of a row (Suggested / Verified / Merged), or the
+     * absent marker when there is no record yet.
+     */
+    public static function lifecycleLabel(?Location $location): string
+    {
+        if ($location === null) {
+            return CanonicalIdentityPlaceholders::ABSENT;
+        }
+
+        return self::LIFECYCLE_LABELS[$location->venueStatus()];
+    }
+
+    /**
+     * The badge colour of a lifecycle state or label (either case).
+     */
+    public static function lifecycleColor(string $state): string
+    {
+        return match (strtolower($state)) {
+            Location::VENUE_STATUS_VERIFIED => 'success',
+            Location::VENUE_STATUS_MERGED => 'danger',
+            default => 'gray',
+        };
+    }
+
+    /**
+     * A venue's OpenStreetMap identity as one string (D357): the object
+     * type, its id and its class — "node 1234567 (amenity)". A row without
+     * one (a legacy row, or a place the host typed with no geocoder hit)
+     * reads as absent.
+     */
+    public static function osmIdentity(?Location $location): string
+    {
+        if ($location === null || $location->osm_id === null) {
+            return CanonicalIdentityPlaceholders::ABSENT;
+        }
+
+        return sprintf(
+            '%s %d (%s)',
+            CanonicalIdentityPlaceholders::osmType($location->osm_type),
+            $location->osm_id,
+            CanonicalIdentityPlaceholders::present($location->osm_class),
+        );
+    }
+
+    /**
+     * The name of the venue a tombstone was merged into, as the "Merged
+     * into" label. Location::mergedInto() reads past the `unmerged` scope,
+     * so the target of a hop in a chain is still found.
+     *
+     * An explicit query unless the relation is already loaded (the table
+     * eager-loads it): lazy loading is disabled outside production.
+     */
+    public static function mergedIntoLabel(Location $location): string
+    {
+        $target = $location->relationLoaded('mergedInto')
+            ? $location->getRelation('mergedInto')
+            : $location->mergedInto()->first();
+
+        return $target instanceof Location
+            ? $target->name
+            : CanonicalIdentityPlaceholders::ABSENT;
+    }
+
+    /**
      * The three operational-parameter virtual fields surfaced in the form
      * (M056/S05). Stored as sub-keys on the venue_metadata JSON envelope;
      * these are the only sub-keys that may reach the public venue page
@@ -479,6 +668,56 @@ class LocationResource extends Resource
         $value = trim($value);
 
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * The one admin path to the geocoder (D366): an explicit call on the
+     * registry, per location, never a side effect of a save. Offered in the
+     * list and on the edit page — the page Filament lands on after a create,
+     * where a back-office venue is one click from its hub.
+     */
+    public static function linkHubAction(): Action
+    {
+        return Action::make('linkHub')
+            ->label('Link hub from coordinates')
+            ->icon(Heroicon::OutlinedMap)
+            ->color('gray')
+            ->visible(fn (Location $record): bool => ! $record->isMerged() && $record->latitude !== null && $record->longitude !== null)
+            ->requiresConfirmation()
+            ->modalHeading('Link city hub from coordinates')
+            ->modalDescription('Resolves the area of these coordinates to one canonical city through the registry — one request to the geocoder unless the area is already known — and links this location to that hub. The typed city label is not changed.')
+            ->action(function (Location $record): void {
+                $city = app(CityRegistryService::class)->linkToCity($record);
+
+                if ($city === null) {
+                    // Why the cell did not resolve is logged by the registry
+                    // (cityhub.resolve_failed); this line adds who asked.
+                    Log::info('Location hub link unresolved via admin panel', [
+                        'location_id' => $record->id,
+                        'attempted_by' => auth()->id(),
+                    ]);
+
+                    Notification::make()
+                        ->title('No city hub resolved')
+                        ->body('The geocoder returned no city for the area of these coordinates. The link was not changed and nothing was created.')
+                        ->warning()
+                        ->send();
+
+                    return;
+                }
+
+                Log::info('Location linked to city hub via admin panel', [
+                    'location_id' => $record->id,
+                    'city_id' => $city->id,
+                    'linked_by' => auth()->id(),
+                ]);
+
+                Notification::make()
+                    ->title('City hub linked')
+                    ->body("{$city->city} — /cities/{$city->slug} ({$city->curation_state})")
+                    ->success()
+                    ->send();
+            });
     }
 
     /**

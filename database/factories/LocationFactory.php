@@ -61,4 +61,19 @@ class LocationFactory extends Factory
             'website_url' => fake()->optional()->url(),
         ]);
     }
+
+    /**
+     * A merged tombstone (D358): a duplicate that was merged into $survivor.
+     * Invisible to every Location query by default (the `unmerged` global
+     * scope) — read one with Location::withoutGlobalScope('unmerged').
+     *
+     * No slug is generated for a tombstone, whatever its verification state:
+     * pass one to model a venue whose old public URL must keep resolving.
+     */
+    public function mergedInto(Location $survivor): static
+    {
+        return $this->state(fn (): array => [
+            'merged_into_id' => $survivor->getKey(),
+        ]);
+    }
 }

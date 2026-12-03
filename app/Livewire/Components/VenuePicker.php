@@ -4,33 +4,69 @@ namespace App\Livewire\Components;
 
 use App\Dto\VenueSearchResult;
 use App\Enums\DisclosureLevel;
+use App\Models\City;
 use App\Models\Location;
-use App\Services\GeocodingService;
+use App\Models\User;
 use App\Services\LocationDisclosureService;
+use App\Services\VenueIntakeService;
 use App\Services\VenueSearchService;
+use App\Support\Country;
 use App\Traits\HasGuestLocation;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
- * Venue-first location picker for session forms (games, campaigns, events).
+ * Place picker for session forms (games, campaigns): a stored venue, or a
+ * place that does not exist yet.
  *
- * Provides three selection modes:
- * 1. Venue search (default) — proximity-ordered verified venues
- * 2. Address search (fallback) — geocoding-based location resolution
- * 3. Location instructions — freeform text always available below
+ * The picker never writes to `locations`. A host never creates a place by
+ * searching (M086/S05, D357/D358): the geocoder's candidates are chosen here,
+ * the choice is held server-side, and the place comes into existence only when
+ * the parent form saves, through VenueIntakeService.
  *
- * Events emitted:
- * - `location-selected`: { locationId: string, city: string, address: string|null, isVenue: bool }
- * - `location-removed`: (no payload)
+ * Two selection modes, one outcome — the `place-selected` event the parent
+ * carries to its save:
+ *
+ * 1. Venue search (default) — the stored places the host may reuse
+ *    (VenueSearchService: every verified venue, a suggested place two owners
+ *    have used, and the host's own), proximity-ordered once guest coordinates
+ *    exist. Choosing one emits the row's id.
+ * 2. Add a place — the host types a name, address, city and country; ONE
+ *    geocoder search shows up to five candidates. Choosing one stores that
+ *    candidate server-side and keeps only its key. A search that finds nothing
+ *    is never a dead end: "Use this name as entered" stores an empty candidate
+ *    list, which the save resolves into a place without coordinates.
+ *
+ * Events:
+ * - `place-selected`: { candidateKey: string|null, label: string, isVenue: bool, locationId: string|null, address: string|null }
+ *      A stored venue carries its row id and no key. A new place carries a key
+ *      and no row id; `address` is the typed address the save falls back to.
+ * - `location-removed`: (no payload) — clears both.
+ * - `location-instructions-updated`: { instructions: string }
+ *
+ * Listens:
+ * - `place-selection-expired` — the parent could not resolve the pending key;
+ *      the selection is dropped so the host starts over.
  */
 class VenuePicker extends Component
 {
     use HasGuestLocation;
+
+    public const MODE_VENUE = 'venue';
+
+    public const MODE_PLACE = 'place';
+
+    /** How many geocoder candidates one search shows. */
+    public const CANDIDATE_LIMIT = 5;
+
+    /** The country the place form starts in when the host's home area is unknown. */
+    public const DEFAULT_COUNTRY = 'DEU';
 
     // ── Configuration ──────────────────────────────────
 
@@ -41,6 +77,23 @@ class VenuePicker extends Component
     #[Locked]
     public bool $showInstructions = true;
 
+    // ── The selection ──────────────────────────────────
+
+    /**
+     * The server-held key of a place that does not exist yet (null for a
+     * stored venue). The client never holds more than this key.
+     */
+    #[Locked]
+    public ?string $candidateKey = null;
+
+    /** What the host chose, as the confirmed state shows it. */
+    public string $label = '';
+
+    /** The typed address of a fallback place; the save resolves it with the label. */
+    public ?string $pendingAddress = null;
+
+    public bool $locationConfirmed = false;
+
     // ── Venue Search State ─────────────────────────────
 
     public string $venueQuery = '';
@@ -50,17 +103,24 @@ class VenuePicker extends Component
 
     public bool $venueSearchPerformed = false;
 
-    // ── Address Search State ───────────────────────────
+    // ── Add a place ────────────────────────────────────
 
-    public string $city = '';
+    public string $placeName = '';
 
-    public string $address = '';
+    public string $placeAddress = '';
 
-    public ?float $lat = null;
+    public string $placeCity = '';
 
-    public ?float $lng = null;
+    public string $placeCountry = self::DEFAULT_COUNTRY;
 
-    public bool $locationConfirmed = false;
+    public bool $placeSearchPerformed = false;
+
+    /** The server-held list the last search produced; read back by index when the host chooses. */
+    #[Locked]
+    public ?string $searchKey = null;
+
+    /** @var array<int, array{name: string, display_name: string}> the candidates as shown — text only, never the place data */
+    public array $candidates = [];
 
     // ── Instructions ───────────────────────────────────
 
@@ -68,12 +128,9 @@ class VenuePicker extends Component
 
     // ── UI State ───────────────────────────────────────
 
-    public string $mode = 'venue'; // 'venue' | 'address'
+    public string $mode = self::MODE_VENUE;
 
     public bool $editing = false;
-
-    // Track if we already emitted the initial state
-    protected bool $hasEmittedInitialState = false;
 
     // ── Lifecycle ──────────────────────────────────────
 
@@ -82,19 +139,16 @@ class VenuePicker extends Component
         bool $showInstructions = true,
         string $locationInstructions = '',
     ): void {
-        $this->locationId = $locationId;
+        $this->locationId = $locationId !== null && $locationId !== '' ? $locationId : null;
         $this->showInstructions = $showInstructions;
         $this->locationInstructions = $locationInstructions;
+        $this->placeCountry = $this->defaultCountry();
 
-        if ($locationId !== null && $locationId !== '') {
+        if ($this->locationId !== null) {
             $location = Location::find($locationId);
             if ($location !== null) {
-                $this->city = $location->city ?? '';
-                $this->address = $location->address ?? '';
-                $this->lat = (float) $location->latitude;
-                $this->lng = (float) $location->longitude;
+                $this->label = $location->name;
                 $this->locationConfirmed = true;
-                $this->editing = false;
             }
         }
 
@@ -107,12 +161,18 @@ class VenuePicker extends Component
     // ── Rules ──────────────────────────────────────────
 
     /**
-     * @return array<string, mixed>
+     * The Add-a-place form. The country is validated against the alpha-3
+     * standard so the geocoder never receives a code the app does not store.
+     *
+     * @return array<string, array<int, string|ValidationRule>>
      */
     protected function rules(): array
     {
         return [
-            'city' => ['required', 'string', 'max:255'],
+            'placeName' => ['required', 'string', 'max:255'],
+            'placeAddress' => ['nullable', 'string', 'max:255'],
+            'placeCity' => ['nullable', 'string', 'max:255'],
+            'placeCountry' => ['nullable', 'string', Rule::in(array_keys(Country::options()))],
         ];
     }
 
@@ -130,6 +190,7 @@ class VenuePicker extends Component
             query: $trimmedQuery !== '' ? $trimmedQuery : null,
             radiusKm: 50,
             limit: 20,
+            host: $this->host(),
         );
 
         $this->venues = $results->map(fn (VenueSearchResult $v) => [
@@ -142,92 +203,133 @@ class VenuePicker extends Component
         ])->values()->all();
     }
 
+    /**
+     * Reuse a stored place — a verified venue, or a suggested place the host
+     * may reuse: the selection is its row id, no key, no write.
+     */
     public function selectVenue(string $venueId): void
     {
-        $venue = app(VenueSearchService::class)->findVenue($venueId);
+        $venue = app(VenueSearchService::class)->findVenue($venueId, $this->host());
         if ($venue === null) {
             $this->addError('venueQuery', __('venues.error_venue_not_found'));
 
             return;
         }
 
-        $this->locationId = $venue->id;
-        $this->city = $venue->city ?? '';
-        $this->address = $venue->address ?? '';
-        $this->lat = (float) $venue->latitude;
-        $this->lng = (float) $venue->longitude;
-        $this->locationConfirmed = true;
-        $this->editing = false;
-
-        $this->dispatch(
-            'location-selected',
-            locationId: $venue->id,
-            city: $venue->city ?? '',
-            address: $venue->address,
-            isVenue: true,
-        );
+        $this->confirmSelection(key: null, label: $venue->name, address: null, locationId: $venue->id);
     }
 
     public function clearVenueSearch(): void
     {
         $this->venueQuery = '';
-        $this->venues = [];
-        $this->venueSearchPerformed = false;
+        $this->discardResults();
     }
 
-    // ── Address Search Actions ─────────────────────────
+    // ── Add a place ────────────────────────────────────
 
-    public function confirmAddress(): void
+    /**
+     * ONE geocoder search. The candidates stay on the server under a key bound
+     * to the host; the state keeps that key and the text to show.
+     */
+    public function searchPlace(): void
     {
-        $this->validateOnly('city');
+        // The Add-a-place form is exactly what rules() covers, so the whole
+        // form is validated: the name is required, the rest bounded.
+        $this->validate();
 
-        $query = trim($this->city.($this->address !== '' ? ', '.$this->address : ''));
+        $results = array_slice(
+            app(VenueIntakeService::class)->searchPlaceCandidates(
+                trim($this->placeName),
+                self::textOrNull($this->placeAddress),
+                self::textOrNull($this->placeCity),
+                self::textOrNull($this->placeCountry),
+                $this->host(),
+            ),
+            0,
+            self::CANDIDATE_LIMIT,
+        );
 
-        try {
-            $geocodingService = app(GeocodingService::class);
-            $result = $geocodingService->geocode($query);
+        $this->searchKey = app(VenueIntakeService::class)->storeCandidates($results, $this->hostKey());
+        $this->candidates = array_map(
+            static fn (array $candidate): array => [
+                'name' => $candidate['name'],
+                'display_name' => $candidate['display_name'],
+            ],
+            $results,
+        );
+        $this->placeSearchPerformed = true;
+    }
 
-            if ($result !== null) {
-                $this->lat = $result['lat'];
-                $this->lng = $result['lng'];
-                $this->resolveAddressAndEmit($result);
-            } else {
-                // Geocoder couldn't find it — save anyway without coordinates
-                $this->saveAddressWithoutCoordinates();
-            }
-        } catch (\Throwable $e) {
-            Log::warning('Geocoding failed in VenuePicker, saving without coordinates', [
-                'city' => $this->city, 'error' => $e->getMessage(),
-            ]);
-            $this->saveAddressWithoutCoordinates();
+    /**
+     * The host picked a candidate: the ONE candidate is stored server-side and
+     * the state keeps only its key. No row exists yet — the parent's save
+     * resolves the key.
+     */
+    public function chooseCandidate(int $index): void
+    {
+        $chosen = $this->searchKey === null
+            ? null
+            : (app(VenueIntakeService::class)->candidate($this->searchKey, $this->hostKey())[$index] ?? null);
+
+        if ($chosen === null) {
+            // The search results expired (or were never there): ask for the search again.
+            $this->discardResults();
+            $this->addError('placeName', __('location.error_place_no_longer_available'));
+
+            return;
         }
+
+        $this->confirmSelection(
+            key: app(VenueIntakeService::class)->storeCandidates([$chosen], $this->hostKey()),
+            label: $chosen['name'],
+            address: null,
+            locationId: null,
+        );
+    }
+
+    /**
+     * The geocoder found nothing (or nothing right): keep the typed text. An
+     * empty candidate list is stored server-side; the save resolves it into a
+     * place without coordinates, named and addressed as typed.
+     */
+    public function useTypedName(): void
+    {
+        $this->validateOnly('placeName');
+
+        $this->confirmSelection(
+            key: app(VenueIntakeService::class)->storeCandidates([], $this->hostKey()),
+            label: trim($this->placeName),
+            address: $this->typedAddress(),
+            locationId: null,
+        );
     }
 
     // ── Shared Actions ─────────────────────────────────
 
     public function removeLocation(): void
     {
-        $this->locationId = null;
-        $this->editing = false;
-        $this->locationConfirmed = false;
-        $this->city = '';
-        $this->address = '';
-        $this->lat = null;
-        $this->lng = null;
-        $this->venues = [];
-        $this->venueSearchPerformed = false;
-        $this->venueQuery = '';
+        $this->clearSelection();
 
         $this->dispatch('location-removed');
+    }
+
+    /**
+     * The parent refused the pending key (unknown, expired or foreign): the
+     * selection is gone, and the host starts over. Nothing to announce — the
+     * parent already cleared its side.
+     */
+    #[On('place-selection-expired')]
+    public function onPlaceSelectionExpired(): void
+    {
+        $this->clearSelection();
     }
 
     public function startEditing(): void
     {
         $this->editing = true;
         $this->locationConfirmed = false;
-        $this->mode = 'venue';
-        $this->venues = [];
-        $this->venueSearchPerformed = false;
+        $this->mode = self::MODE_VENUE;
+        $this->discardResults();
 
         // Auto-search venues if we have guest location
         if ($this->hasGuestLocation()) {
@@ -238,14 +340,21 @@ class VenuePicker extends Component
     public function cancelEditing(): void
     {
         $this->editing = false;
-        if ($this->locationId !== null && $this->locationId !== '') {
-            $this->locationConfirmed = true;
-        }
+        $this->discardResults();
+
+        $this->locationConfirmed = $this->hasSelection();
     }
 
     public function switchMode(string $mode): void
     {
-        $this->mode = in_array($mode, ['venue', 'address'], true) ? $mode : 'venue';
+        $this->mode = in_array($mode, [self::MODE_VENUE, self::MODE_PLACE], true) ? $mode : self::MODE_VENUE;
+
+        // The other mode's results are stale here; the typed text stays.
+        $this->discardResults();
+
+        if ($this->mode === self::MODE_VENUE && $this->hasGuestLocation()) {
+            $this->searchVenues();
+        }
     }
 
     // ── Guest Location Hook ────────────────────────────
@@ -273,7 +382,7 @@ class VenuePicker extends Component
         $this->guestLocationSource = $source;
 
         // Auto-trigger venue search once location arrives
-        if ($this->editing && $this->mode === 'venue' && ! $this->venueSearchPerformed) {
+        if ($this->editing && $this->mode === self::MODE_VENUE && ! $this->venueSearchPerformed) {
             $this->searchVenues();
         }
     }
@@ -291,7 +400,7 @@ class VenuePicker extends Component
     #[Computed]
     public function selectedVenue(): ?Location
     {
-        if (($this->locationId === null || $this->locationId === '') || ! $this->locationConfirmed) {
+        if ($this->locationId === null || ! $this->locationConfirmed) {
             return null;
         }
 
@@ -308,11 +417,22 @@ class VenuePicker extends Component
      * branch, so the preview can never over-disclose relative to the real
      * rendered value.
      *
+     * A place that does not exist yet becomes a suggested row — unverified and
+     * without a venue type — so a stranger never sees more than the area.
+     *
      * @return array{level: string, address: string|null}|null
      */
     #[Computed]
     public function disclosurePreview(): ?array
     {
+        if (! $this->locationConfirmed) {
+            return null;
+        }
+
+        if ($this->locationId === null) {
+            return $this->candidateKey === null ? null : ['level' => DisclosureLevel::Area->value, 'address' => null];
+        }
+
         $location = $this->selectedVenue();
 
         if ($location === null) {
@@ -330,7 +450,7 @@ class VenuePicker extends Component
     #[Computed]
     public function selectedIsVenue(): bool
     {
-        if (($this->locationId === null || $this->locationId === '') || ! $this->locationConfirmed) {
+        if ($this->locationId === null || ! $this->locationConfirmed) {
             return false;
         }
 
@@ -342,135 +462,120 @@ class VenuePicker extends Component
     // ── Internals ──────────────────────────────────────
 
     /**
-     * Save city/address as a Location without geocoding.
-     * Used when the geocoder can't find the location but the user still
-     * wants to save it (e.g., a private address or informal meeting spot).
+     * Make a choice the parent's: one event, the same shape for a stored
+     * venue and a new place.
      */
-    private function saveAddressWithoutCoordinates(): void
+    private function confirmSelection(?string $key, string $label, ?string $address, ?string $locationId): void
     {
-        // Check for an existing Location with this city/address combo
-        $existing = Location::where('city', $this->city)
-            ->where('address', $this->address !== '' ? $this->address : null)
-            ->whereNull('latitude')
-            ->first();
-
-        if ($existing !== null) {
-            $this->locationId = $existing->id;
-            $this->locationConfirmed = true;
-            $this->editing = false;
-            $this->dispatch(
-                'location-selected',
-                locationId: $existing->id,
-                city: $this->city,
-                address: $this->address !== '' ? $this->address : null,
-                isVenue: false,
-            );
-
-            return;
-        }
-
-        $location = Location::create([
-            'name' => trim($this->address !== '' ? $this->address.', '.$this->city : $this->city),
-            'address' => $this->address !== '' ? $this->address : null,
-            'city' => $this->city,
-            'source' => 'manual',
-        ]);
-
-        $this->locationId = $location->id;
+        $this->candidateKey = $key;
+        $this->label = $label;
+        $this->pendingAddress = $address;
+        $this->locationId = $locationId;
         $this->locationConfirmed = true;
         $this->editing = false;
+        $this->discardResults();
+
         $this->dispatch(
-            'location-selected',
-            locationId: $location->id,
-            city: $this->city,
-            address: $this->address !== '' ? $this->address : null,
-            isVenue: false,
+            'place-selected',
+            candidateKey: $key,
+            label: $label,
+            isVenue: $locationId !== null,
+            locationId: $locationId,
+            address: $address,
         );
     }
 
     /**
-     * @param  array<string, mixed>  $cachedGeocode
+     * Drop the selection and everything typed towards it. The country keeps
+     * its default.
      */
-    private function resolveAddressAndEmit(?array $cachedGeocode = null): void
+    private function clearSelection(): void
     {
-        if ($this->lat === null || $this->lng === null) {
-            return;
-        }
-
-        $geocodeResult = $cachedGeocode;
-        if ($geocodeResult === null) {
-            $geocodingService = app(GeocodingService::class);
-            $query = trim($this->city.($this->address !== '' ? ', '.$this->address : ''));
-            $geocodeResult = $geocodingService->geocode($query);
-        }
-
-        $placeId = null;
-        $country = null;
-        $postalCode = null;
-        $resolvedCity = $this->city;
-        $resolvedAddress = $this->address !== '' ? $this->address : null;
-
-        if ($geocodeResult !== null) {
-            $placeId = $geocodeResult['place_id'] ?? null;
-            /** @var array<string, mixed> $raw */
-            $raw = $geocodeResult['raw'];
-            $rawAddr = $raw['address'] ?? null;
-            $addr = is_array($rawAddr) ? $rawAddr : [];
-            $countryCode = strtoupper(is_string($addr['country_code'] ?? null) ? $addr['country_code'] : '');
-            $country = $countryCode !== '' ? $countryCode : null;
-            $postalCode = is_string($addr['postcode'] ?? null) ? $addr['postcode'] : null;
-            $resolvedCity = is_string($addr['city'] ?? null) ? $addr['city']
-                : (is_string($addr['town'] ?? null) ? $addr['town']
-                : (is_string($addr['village'] ?? null) ? $addr['village']
-                : (is_string($addr['municipality'] ?? null) ? $addr['municipality'] : $this->city)));
-            if ($resolvedAddress === null) {
-                $resolvedAddress = is_string($addr['road'] ?? null) ? $addr['road'] : null;
-            }
-        }
-
-        // Try existing location by place_id
-        if ($placeId !== null) {
-            $existing = Location::where('place_id', $placeId)->first();
-            if ($existing !== null) {
-                $this->locationId = $existing->id;
-                $this->city = $existing->city ?? $this->city;
-                $this->locationConfirmed = true;
-                $this->editing = false;
-                $this->dispatch(
-                    'location-selected',
-                    locationId: $existing->id,
-                    city: $this->city,
-                    address: $resolvedAddress,
-                    isVenue: false,
-                );
-
-                return;
-            }
-        }
-
-        // Create new location
-        $location = Location::create([
-            'name' => $resolvedCity,
-            'address' => $resolvedAddress,
-            'city' => $resolvedCity,
-            'country' => $country,
-            'postal_code' => $postalCode,
-            'latitude' => $this->lat,
-            'longitude' => $this->lng,
-            'place_id' => $placeId,
-            'source' => 'session',
-        ]);
-
-        $this->locationId = $location->id;
-        $this->locationConfirmed = true;
+        $this->locationId = null;
+        $this->candidateKey = null;
+        $this->label = '';
+        $this->pendingAddress = null;
+        $this->locationConfirmed = false;
         $this->editing = false;
-        $this->dispatch(
-            'location-selected',
-            locationId: $location->id,
-            city: $resolvedCity,
-            address: $resolvedAddress,
-            isVenue: false,
+        $this->venueQuery = '';
+        $this->placeName = '';
+        $this->placeAddress = '';
+        $this->placeCity = '';
+        $this->discardResults();
+    }
+
+    /**
+     * Drop what the last searches showed; the typed text stays.
+     */
+    private function discardResults(): void
+    {
+        $this->venues = [];
+        $this->venueSearchPerformed = false;
+        $this->candidates = [];
+        $this->placeSearchPerformed = false;
+        $this->searchKey = null;
+    }
+
+    private function hasSelection(): bool
+    {
+        return $this->locationId !== null || $this->candidateKey !== null;
+    }
+
+    /**
+     * The address line of a typed place: what the host typed, with the city
+     * when one was typed — the row the save creates has no separate city.
+     */
+    private function typedAddress(): ?string
+    {
+        $parts = array_filter(
+            [self::textOrNull($this->placeAddress), self::textOrNull($this->placeCity)],
+            static fn (?string $part): bool => $part !== null,
         );
+
+        return $parts === [] ? null : implode(', ', $parts);
+    }
+
+    /**
+     * The member using the picker, or null when nobody is signed in (the
+     * forms require it; the picker does not).
+     */
+    private function host(): ?User
+    {
+        $host = Auth::user();
+
+        return $host instanceof User ? $host : null;
+    }
+
+    /**
+     * The member the server-held candidate lists are bound to.
+     */
+    private function hostKey(): ?string
+    {
+        $host = $this->host();
+
+        return $host === null ? null : to_string_id($host->getKey());
+    }
+
+    /**
+     * The country the place form starts in: the host's home area when they
+     * have one, else the default.
+     */
+    private function defaultCountry(): string
+    {
+        $host = $this->host();
+
+        $country = $host !== null && $host->home_city_id !== null
+            ? City::query()->whereKey($host->home_city_id)->value('country')
+            : null;
+
+        return is_string($country) && $country !== '' ? $country : self::DEFAULT_COUNTRY;
+    }
+
+    private static function textOrNull(string $value): ?string
+    {
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
     }
 
     public function render(): View

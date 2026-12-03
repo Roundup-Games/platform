@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Dto\BBox;
 use App\Enums\VenueType;
 use App\Models\Concerns\HasEntitySeo;
 use App\Models\Concerns\HasPlatformUuid;
+use App\Models\Concerns\UnmergedScope;
 use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use App\Services\ProximityQuery;
@@ -56,11 +58,28 @@ use Spatie\Translatable\HasTranslations;
  * @property string $drift_status
  * @property Carbon|null $drift_detected_at
  * @property array<string, mixed>|null $drift_metadata
+ * @property string|null $osm_type One letter: N, W or R (Nominatim node / way / relation) — the OSM object (D357)
+ * @property int|null $osm_id The OSM object's id
+ * @property string|null $osm_class The OSM object's class (Nominatim `class`)
+ * @property string|null $wikidata_id Wikidata Q-id of the same object
+ * @property string|null $merged_into_id The surviving venue of a merged tombstone (D358)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 class Location extends Model implements TicketSubject
 {
+    /** A host-entered row: reusable through dedupe, never listed publicly, no page (D358). */
+    public const VENUE_STATUS_SUGGESTED = 'suggested';
+
+    /** Reached through admin approval, a venue proposal or a claim — the is_verified gate. */
+    public const VENUE_STATUS_VERIFIED = 'verified';
+
+    /** A tombstone pointing at the surviving venue; its id and slug keep resolving. */
+    public const VENUE_STATUS_MERGED = 'merged';
+
+    /** A row the back office created on the admin Location page — verified from the start (D358). */
+    public const SOURCE_ADMIN = 'admin';
+
     use HasEntitySeo;
 
     /** @use HasFactory<LocationFactory> */
@@ -104,6 +123,11 @@ class Location extends Model implements TicketSubject
         'drift_status',
         'drift_detected_at',
         'drift_metadata',
+        'osm_type',
+        'osm_id',
+        'osm_class',
+        'wikidata_id',
+        'merged_into_id',
     ];
 
     /** @var array<int, string> */
@@ -123,6 +147,7 @@ class Location extends Model implements TicketSubject
             'drift_status' => 'string',
             'drift_detected_at' => 'datetime',
             'drift_metadata' => 'array',
+            'osm_id' => 'integer',
         ];
     }
 
@@ -130,6 +155,12 @@ class Location extends Model implements TicketSubject
 
     protected static function booted(): void
     {
+        // Merged tombstones are invisible to every query by default (D358;
+        // see UnmergedScope). Readers that must see one opt out explicitly
+        // with withoutGlobalScope('unmerged') — the slug redirect, the merge
+        // service, the admin lifecycle view, the intake's identity match.
+        static::addGlobalScope('unmerged', new UnmergedScope);
+
         static::saving(function (self $location) {
             if ($location->latitude !== null && $location->longitude !== null) {
                 $location->geohash_4 = Geohash::tilePrefix(
@@ -157,7 +188,14 @@ class Location extends Model implements TicketSubject
             // LocationDisclosureService::isPublicVenuePage() - so "which
             // locations get a slug" can never drift from "which get a public
             // page / a clickable name / a sitemap entry".
-            if (! filled($location->slug)
+            //
+            // A merged tombstone never gets one generated (D358): it keeps
+            // the slug it had, so old URLs resolve through the redirect, and
+            // isMerged() is checked first because the merge writes the
+            // tombstone through this very hook. A suggested row — unverified,
+            // unmanaged — fails isPublicVenuePage() and stays slug-less.
+            if (! $location->isMerged()
+                && ! filled($location->slug)
                 && filled($location->name)
                 && app(LocationDisclosureService::class)->isPublicVenuePage($location)
             ) {
@@ -177,6 +215,21 @@ class Location extends Model implements TicketSubject
         // its city can need a geocoder request, so it is an explicit call —
         // CityRegistryService::linkToCity() — and never a side effect of
         // saving. No model event reaches the geocoder or the registry.
+
+        // A survivor takes its tombstones with it (D358). merged_into_id is
+        // ON DELETE SET NULL, so a bare delete would hand every tombstone
+        // back its visibility: a verified duplicate would reappear in the
+        // listings and its old URL would serve again, although the venue it
+        // resolved to is gone. Each tombstone is deleted as a model so its
+        // own observers fire (IndexNow drops the old URL). Chains unwind
+        // recursively: deleting the end of a chain deletes the hop before it,
+        // whose own deleting hook reaches the one before that.
+        static::deleting(function (self $location): void {
+            static::withoutGlobalScope('unmerged')
+                ->where('merged_into_id', $location->getKey())
+                ->get()
+                ->each(fn (self $tombstone) => $tombstone->delete());
+        });
     }
 
     /**
@@ -253,6 +306,27 @@ class Location extends Model implements TicketSubject
     public function managedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'managed_by');
+    }
+
+    /**
+     * The venue a tombstone was merged into (D358). Only a merged row
+     * carries the key; {@see mergeSurvivor()} is the live venue it resolves
+     * to.
+     *
+     * Read without the `unmerged` global scope on purpose: the target of a
+     * tombstone is the one Location read that must see a tombstone when the
+     * chain has more than one hop (A → B → C: B is both a survivor and a
+     * tombstone). The global scope would otherwise hide B from A's relation.
+     *
+     * @return BelongsTo<Location, $this>
+     */
+    public function mergedInto(): BelongsTo
+    {
+        $relation = $this->belongsTo(self::class, 'merged_into_id');
+
+        $relation->getQuery()->withoutGlobalScope('unmerged');
+
+        return $relation;
     }
 
     /**
@@ -347,32 +421,25 @@ class Location extends Model implements TicketSubject
     }
 
     /**
-     * Scope to locations within a bounding box.
-     * Used for proximity queries per D037 (10km bounding box approximation).
+     * Scope to locations within a bounding box — a radius box, delegated to
+     * its one home (ProximityQuery::applyBoundingBox, INV-2).
      *
+     * No production caller today: the radius paths search through
+     * ProximityQuery and discovery directly. Kept for callers that already
+     * hold a box.
+     *
+     * @param  Builder<static>  $query
      * @param  float  $minLat  Southern boundary latitude
      * @param  float  $maxLat  Northern boundary latitude
      * @param  float  $minLng  Western boundary longitude
      * @param  float  $maxLng  Eastern boundary longitude
-     * @param  Builder<static>  $query
      * @return Builder<static>
      */
     public function scopeWithinBounds(Builder $query, float $minLat, float $maxLat, float $minLng, float $maxLng): Builder
     {
-        return $query->whereBetween('latitude', [$minLat, $maxLat])
-            ->whereBetween('longitude', [$minLng, $maxLng]);
-    }
-
-    /**
-     * Find or create a location by place_id for deduplication.
-     *
-     * @param  array<string, mixed>  $attributes
-     */
-    public static function findOrCreateByPlaceId(string $placeId, array $attributes = []): ?self
-    {
-        return static::firstOrCreate(
-            ['place_id' => $placeId],
-            $attributes
+        return ProximityQuery::applyBoundingBox(
+            $query,
+            new BBox(minLat: $minLat, maxLat: $maxLat, minLng: $minLng, maxLng: $maxLng),
         );
     }
 
@@ -411,10 +478,97 @@ class Location extends Model implements TicketSubject
      *
      * Delegates to {@see SlugService::unique()} — the single shared uniqueness
      * loop (Location fallback: 'venue').
+     *
+     * The probe sees tombstones too: a merged venue keeps its slug so the old
+     * URL keeps resolving (D358), and locations_slug_unique is unique over
+     * every row — a probe behind the `unmerged` scope would hand a new venue
+     * a tombstone's slug and the insert would fail on the constraint.
      */
     public static function generateUniqueSlug(string $name, ?string $ignoreId = null): string
     {
-        return SlugService::unique(static::query(), 'slug', $name, 'venue', $ignoreId);
+        return SlugService::unique(
+            static::query()->withoutGlobalScope('unmerged'),
+            'slug',
+            $name,
+            'venue',
+            $ignoreId,
+        );
+    }
+
+    // ── Lifecycle (D358) ───────────────────────────────
+
+    /**
+     * True for a merged tombstone: the row points at its surviving venue and
+     * the `unmerged` global scope keeps it out of every listing.
+     */
+    public function isMerged(): bool
+    {
+        return $this->merged_into_id !== null;
+    }
+
+    /**
+     * The lifecycle state of the row (D358), derived — there is no status
+     * column.
+     *
+     *   merged     a tombstone pointing at the surviving venue
+     *   verified   is_verified — the gate for public venue pages
+     *   suggested  everything else: entered by a host, reusable through
+     *              dedupe, never listed publicly, no page
+     *
+     * A suggested row is therefore neither verified nor merged, and merged
+     * wins over verified because a tombstone keeps the is_verified it had.
+     *
+     * @return 'suggested'|'verified'|'merged'
+     */
+    public function venueStatus(): string
+    {
+        if ($this->isMerged()) {
+            return self::VENUE_STATUS_MERGED;
+        }
+
+        if ($this->is_verified) {
+            return self::VENUE_STATUS_VERIFIED;
+        }
+
+        return self::VENUE_STATUS_SUGGESTED;
+    }
+
+    /**
+     * The live venue a tombstone resolves to: merged_into_id followed to the
+     * end of the chain, read past the `unmerged` scope because every hop but
+     * the last is itself a tombstone.
+     *
+     * Null for a row that is not merged, for a dangling pointer, or for a
+     * cycle — a broken chain resolves to nothing rather than looping.
+     */
+    public function mergeSurvivor(): ?self
+    {
+        if (! $this->isMerged()) {
+            return null;
+        }
+
+        $seen = [$this->id => true];
+        $current = $this;
+
+        while ($current->isMerged()) {
+            $nextId = $current->merged_into_id;
+
+            if ($nextId === null || isset($seen[$nextId])) {
+                return null;
+            }
+
+            $seen[$nextId] = true;
+
+            $next = static::withoutGlobalScope('unmerged')->find($nextId);
+
+            if ($next === null) {
+                return null;
+            }
+
+            $current = $next;
+        }
+
+        return $current;
     }
 
     // ── Helpers ────────────────────────────────────────

@@ -505,8 +505,11 @@ class GeocodingServiceTest extends TestCase
             'address' => ['road' => 'Torstraße', 'city' => 'Berlin', 'country_code' => 'DEU'],
             'addresstype' => 'amenity',
             'country_code' => 'DEU',
+            'place_id' => '258812410',
         ], $results[0]);
         $this->assertSame('city', $results[1]['addresstype']);
+        // A result Nominatim sent without the legacy key carries null, never an empty string.
+        $this->assertNull($results[1]['place_id']);
     }
 
     #[Test]
@@ -798,6 +801,7 @@ class GeocodingServiceTest extends TestCase
             'addresstype' => 'amenity',
             'category' => 'amenity',
             'type' => 'cafe',
+            'place_id' => 258812410,
             'extratags' => [
                 'cuisine' => 'german',
             ],

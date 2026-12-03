@@ -4,6 +4,7 @@ use App\Enums\ActivityType;
 use App\Enums\CampaignStatus;
 use App\Enums\GameType;
 use App\Enums\ParticipantStatus;
+use App\Enums\VenueType;
 use App\Enums\Visibility;
 use App\Livewire\Campaigns\CampaignDetail;
 use App\Livewire\Campaigns\EditCampaign;
@@ -11,7 +12,9 @@ use App\Models\ActivityLog;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
 use App\Models\GameSystem;
+use App\Models\Location;
 use App\Models\User;
+use App\Services\VenueIntakeService;
 use App\Support\Edit\FieldTiers;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
@@ -1200,6 +1203,116 @@ describe('EditCampaign — descriptors for every game type', function () {
 // ═══════════════════════════════════════════════════════════
 // DETAIL PAGE WIRING
 // ═══════════════════════════════════════════════════════════
+
+// ── A place chosen in the picker (M086/S05-T04) ──
+//
+// The full-page form writes location_id itself, so a place the host chose in
+// the picker is resolved on save through BuildsSessionForm::resolvePendingPlaceId() —
+// the same intake the create form and the inline modals use. No row exists
+// before the form saves.
+
+describe('EditCampaign — place chosen in the picker', function () {
+    it('creates the chosen place only when the form saves', function () {
+        $owner = editCampaignModeOwner();
+        $campaign = editCampaignModeCampaign($owner);
+
+        // The typed fallback: a key for an empty list, resolved on save without a geocoder.
+        $key = app(VenueIntakeService::class)->storeCandidates([], $owner->getKey());
+        $locations = Location::count();
+
+        $form = editCampaignModeMounted($campaign)
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'My Spot')
+            ->set('pending_place_address', '12 Side St');
+
+        // The key alone is not a place: nothing exists before the save.
+        expect(Location::count())->toBe($locations);
+
+        $this->captureLogRecords();
+
+        $form->call('save')->assertHasNoErrors();
+
+        $place = Location::where('name', 'My Spot')->firstOrFail();
+
+        expect(Location::count())->toBe($locations + 1)
+            ->and($place->latitude)->toBeNull()
+            ->and($place->address)->toBe('12 Side St')
+            ->and($place->source)->toBe('venue')
+            ->and($campaign->fresh()->location_id)->toBe($place->getKey())
+            // The intake's "created" line follows the commit: it is out once the save has gone through.
+            ->and($this->logRecord('venue_intake.created')['context']['location_id'])->toBe($place->getKey());
+    });
+
+    it('keeps a stored venue as the location and creates nothing', function () {
+        $owner = editCampaignModeOwner();
+        $campaign = editCampaignModeCampaign($owner);
+        $venue = Location::factory()->create([
+            'name' => 'Board Cafe',
+            'city' => 'Berlin',
+            'is_verified' => true,
+            'venue_type' => VenueType::Cafe,
+        ]);
+        $locations = Location::count();
+
+        editCampaignModeMounted($campaign)
+            ->set('location_id', $venue->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect($campaign->fresh()->location_id)->toBe($venue->id)
+            ->and(Location::count())->toBe($locations);
+    });
+
+    it('fails the save with the choose-again message when the key expired, and creates nothing', function () {
+        $owner = editCampaignModeOwner();
+        $campaign = editCampaignModeCampaign($owner);
+        $key = app(VenueIntakeService::class)->storeCandidates([], $owner->getKey());
+        $locations = Location::count();
+
+        // Candidate lists live thirty minutes.
+        $this->travel(31)->minutes();
+
+        editCampaignModeMounted($campaign)
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'My Spot')
+            ->call('save')
+            ->assertHasErrors(['location_id'])
+            ->assertSee(__('location.error_place_no_longer_available'))
+            ->assertSet('pending_place_key', null);
+
+        expect(Location::count())->toBe($locations)
+            ->and($campaign->fresh()->location_id)->toBeNull();
+    });
+
+    it('takes a freshly chosen place back when the agreement lock refuses the edit, and keeps the key for a retry', function () {
+        $owner = editCampaignModeOwner();
+        $campaign = editCampaignModeCampaign($owner);
+        editCampaignModeLock($campaign);
+        $key = app(VenueIntakeService::class)->storeCandidates([], $owner->getKey());
+        $locations = Location::count();
+        $current = $campaign->fresh()->gameSystems->pluck('id')->all();
+
+        $this->captureLogRecords();
+
+        // The new place travels with a Tier-1 change the lock refuses.
+        editCampaignModeMounted($campaign)
+            ->set('pending_place_key', $key)
+            ->set('pending_place_name', 'My Spot')
+            ->set('game_system_id', GameSystem::factory()->create()->id)
+            ->call('save')
+            ->assertHasErrors(['edit'])
+            ->assertNotDispatched('campaign-edit-saved')
+            // Nothing survived the refusal: no row, and the key is still the host's to retry with.
+            ->assertSet('pending_place_key', $key);
+
+        expect(Location::count())->toBe($locations)
+            ->and($campaign->fresh()->location_id)->toBeNull()
+            ->and($campaign->fresh()->gameSystems->pluck('id')->all())->toBe($current)
+            // …and nothing claims a row was: the intake's lines follow a commit that never came.
+            ->and($this->logRecord('venue_intake.created'))->toBeNull()
+            ->and($this->logRecord('venue_intake.fallback_no_coordinates'))->toBeNull();
+    });
+});
 
 describe('CampaignDetail — edit mode', function () {
     it('shows the Edit campaign button to the owner of an active campaign and mounts the edit form in place', function () {

@@ -68,7 +68,14 @@ class CityMergeService
             // Move the evidence: locations re-point, mass update (no
             // events). locations.city_id is written only here and by
             // CityRegistryService::linkToCity().
-            $moved = Location::query()->where('city_id', $source->getKey())
+            //
+            // Merged tombstones re-point too, so the read goes past the
+            // `unmerged` global scope: a tombstone keeps its city_id and
+            // locations_city_id_foreign is ON DELETE RESTRICT — one left
+            // behind would fail the source city's delete below with a
+            // constraint violation while nothing visible references it.
+            $moved = Location::withoutGlobalScope('unmerged')
+                ->where('city_id', $source->getKey())
                 ->update(['city_id' => $target->getKey()]);
 
             // The cell cache follows the hub, so a merged spelling never

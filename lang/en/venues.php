@@ -1,10 +1,10 @@
 <?php
+
 return [
     'content_public_unlocked_by_verified_venue' => 'Public visibility unlocked by verified venue',
     // ── Venue Picker ────────────────────────────────────────────────
     'action_search_venues' => 'Find a Venue',
     'action_search_address' => 'Or enter an address',
-    'action_save_address' => 'Save Address',
     'action_find_venues' => 'Search Venues',
     'action_choose_venue' => 'Choose a Venue',
     'action_propose_venue' => 'Propose a new venue',

@@ -1,10 +1,10 @@
 <?php
+
 return [
     'content_public_unlocked_by_verified_venue' => 'Öffentliche Sichtbarkeit durch verifizierten Veranstaltungsort freigeschaltet',
     // ── Venue Picker ────────────────────────────────────────────────
     'action_search_venues' => 'Veranstaltungsort finden',
     'action_search_address' => 'Oder Adresse eingeben',
-    'action_save_address' => 'Adresse speichern',
     'action_find_venues' => 'Veranstaltungsorte suchen',
     'action_choose_venue' => 'Veranstaltungsort wählen',
     'action_propose_venue' => 'Neuen Veranstaltungsort vorschlagen',

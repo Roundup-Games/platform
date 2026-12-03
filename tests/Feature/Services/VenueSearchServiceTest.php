@@ -3,7 +3,10 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\VenueType;
+use App\Models\Campaign;
+use App\Models\Game;
 use App\Models\Location;
+use App\Models\User;
 use App\Services\VenueSearchService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\Group;
@@ -250,6 +253,28 @@ class VenueSearchServiceTest extends TestCase
     }
 
     #[Test]
+    public function search_treats_like_wildcards_in_the_query_as_text(): void
+    {
+        Location::factory()->verifiedVenue()->create([
+            'name' => 'Under_Score Cafe',
+            'city' => 'Berlin',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
+        Location::factory()->verifiedVenue()->create([
+            'name' => 'Plain Cafe',
+            'city' => 'Berlin',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
+
+        // Unescaped, "_" would match any single character and list both.
+        $results = $this->service->search(lat: null, lng: null, query: '_');
+
+        $this->assertEquals(['Under_Score Cafe'], $results->pluck('name')->all());
+    }
+
+    #[Test]
     public function find_venue_returns_verified_location(): void
     {
         $venue = Location::factory()->create([
@@ -279,5 +304,146 @@ class VenueSearchServiceTest extends TestCase
         $found = $this->service->findVenue('00000000-0000-0000-0000-000000000000');
 
         $this->assertNull($found);
+    }
+
+    // ── Suggested places a host may reuse (D358) ──────
+
+    #[Test]
+    public function search_returns_a_suggested_place_two_owners_use(): void
+    {
+        $shared = $this->suggestedPlace('Shared Hideout');
+        Game::factory()->create(['owner_id' => User::factory()->create(), 'location_id' => $shared->id]);
+        Campaign::factory()->create(['owner_id' => User::factory()->create(), 'location_id' => $shared->id]);
+
+        // A host who never used it: the two owners make it reusable for everyone.
+        $results = $this->service->search(lat: null, lng: null, query: 'Shared Hideout', host: User::factory()->create());
+
+        $this->assertEquals([$shared->id], $results->pluck('id')->all());
+    }
+
+    #[Test]
+    public function search_hides_a_suggested_place_only_one_owner_uses(): void
+    {
+        // Two sessions, one owner: the count is over distinct owners, not rows.
+        $private = $this->suggestedPlace('Private Hideout');
+        Game::factory()->count(2)->create(['owner_id' => User::factory()->create(), 'location_id' => $private->id]);
+
+        $results = $this->service->search(lat: null, lng: null, query: 'Private Hideout', host: User::factory()->create());
+
+        $this->assertCount(0, $results);
+    }
+
+    #[Test]
+    public function search_returns_the_hosts_own_suggested_places(): void
+    {
+        $host = User::factory()->create();
+        $viaGame = $this->suggestedPlace('Hideout Via Game');
+        $viaCampaign = $this->suggestedPlace('Hideout Via Campaign');
+        Game::factory()->create(['owner_id' => $host, 'location_id' => $viaGame->id]);
+        Campaign::factory()->create(['owner_id' => $host, 'location_id' => $viaCampaign->id]);
+
+        $own = $this->service->search(lat: null, lng: null, query: 'Hideout', host: $host);
+
+        $this->assertEqualsCanonicalizing([$viaGame->id, $viaCampaign->id], $own->pluck('id')->all());
+    }
+
+    #[Test]
+    public function search_never_returns_a_merged_tombstone(): void
+    {
+        $survivor = Location::factory()->verifiedVenue()->create([
+            'name' => 'Merged Cafe',
+            'city' => 'Berlin',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
+        // A tombstone keeps the verification it had, so it must not leak as a verified row.
+        Location::factory()->verifiedVenue()->mergedInto($survivor)->create([
+            'name' => 'Merged Cafe Duplicate',
+            'city' => 'Berlin',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
+        Location::factory()->mergedInto($survivor)->create([
+            'name' => 'Merged Cafe Suggested Duplicate',
+            'city' => 'Berlin',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
+
+        $alphabetical = $this->service->search(lat: null, lng: null, query: 'Merged Cafe');
+        $proximity = $this->service->search(lat: $this->centerLat, lng: $this->centerLng, query: 'Merged Cafe');
+
+        $this->assertEquals([$survivor->id], $alphabetical->pluck('id')->all());
+        $this->assertEquals([$survivor->id], $proximity->pluck('id')->all());
+    }
+
+    #[Test]
+    public function search_returns_the_hosts_place_without_coordinates_after_the_nearby_ones(): void
+    {
+        $host = User::factory()->create();
+        // The typed-text fallback: a place the geocoder never found.
+        $typed = Location::factory()->create([
+            'name' => 'Typed Place',
+            'city' => 'Berlin',
+            'is_verified' => false,
+            'latitude' => null,
+            'longitude' => null,
+        ]);
+        Game::factory()->create(['owner_id' => $host, 'location_id' => $typed->id]);
+        $near = Location::factory()->verifiedVenue()->create([
+            'name' => 'Near Venue',
+            'city' => 'Berlin',
+            'latitude' => 52.523,
+            'longitude' => 13.413,
+        ]);
+
+        $alphabetical = $this->service->search(lat: null, lng: null, query: 'Typed Place', host: $host);
+        $proximity = $this->service->search(lat: $this->centerLat, lng: $this->centerLng, host: $host);
+        $full = $this->service->search(lat: $this->centerLat, lng: $this->centerLng, host: $host, limit: 1);
+
+        $this->assertEquals([$typed->id], $alphabetical->pluck('id')->all());
+        $this->assertEquals([$near->id, $typed->id], $proximity->pluck('id')->all());
+        $this->assertNull($proximity->last()->distanceKm);
+        // No room left: the place with a distance is never displaced.
+        $this->assertEquals([$near->id], $full->pluck('id')->all());
+    }
+
+    #[Test]
+    public function find_venue_returns_a_suggested_place_the_host_may_reuse(): void
+    {
+        $host = User::factory()->create();
+        $own = $this->suggestedPlace('Own Hideout');
+        Game::factory()->create(['owner_id' => $host, 'location_id' => $own->id]);
+        $shared = $this->suggestedPlace('Shared Hideout');
+        Game::factory()->create(['owner_id' => User::factory()->create(), 'location_id' => $shared->id]);
+        Campaign::factory()->create(['owner_id' => User::factory()->create(), 'location_id' => $shared->id]);
+        $foreign = $this->suggestedPlace('Foreign Hideout');
+        Game::factory()->create(['owner_id' => User::factory()->create(), 'location_id' => $foreign->id]);
+
+        $this->assertEquals($own->id, $this->service->findVenue($own->id, $host)?->id);
+        $this->assertEquals($shared->id, $this->service->findVenue($shared->id, $host)?->id);
+        $this->assertNull($this->service->findVenue($foreign->id, $host));
+    }
+
+    #[Test]
+    public function find_venue_returns_null_for_a_merged_tombstone(): void
+    {
+        $survivor = Location::factory()->verifiedVenue()->create();
+        $tombstone = Location::factory()->verifiedVenue()->mergedInto($survivor)->create();
+
+        $this->assertNull($this->service->findVenue($tombstone->id));
+    }
+
+    /** A suggested place (unverified, D358) from the intake, in Berlin. */
+    private function suggestedPlace(string $name): Location
+    {
+        return Location::factory()->create([
+            'name' => $name,
+            'city' => 'Berlin',
+            'is_verified' => false,
+            'source' => 'venue',
+            'latitude' => 52.52,
+            'longitude' => 13.41,
+        ]);
     }
 }

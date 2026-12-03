@@ -7,8 +7,10 @@ use App\Models\ActivityLog;
 use App\Models\Campaign;
 use App\Models\CampaignParticipant;
 use App\Models\GameSystem;
+use App\Models\Location;
 use App\Models\User;
 use App\Notifications\EntityUpdated;
+use App\Services\VenueIntakeService;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -100,6 +102,58 @@ describe('Save Campaign Edit', function () {
             $participant,
             EntityUpdated::class,
             fn (EntityUpdated $notification) => in_array('name', $notification->changedColumns, true)
+        );
+    });
+});
+
+// ── A place chosen in the modal goes through the same write path (M086/S05-T04) ──
+//
+// The intake contract itself is EditCampaignVenueTest's; what is pinned here
+// is that a place the save created is recorded and announced like any other venue.
+
+describe('Save Campaign Edit — a new place', function () {
+    it('records and announces the venue change when the edit saved a new place', function () {
+        // Protected on purpose: a public campaign would be downgraded in the same
+        // save by an owner without can_create_public_entries, and blur the fields.
+        $campaign = createOwnedCampaign($this->owner, $this->gameSystem, ['visibility' => 'protected']);
+        $participant = User::factory()->create();
+        CampaignParticipant::factory()->create([
+            'campaign_id' => $campaign->id,
+            'user_id' => $participant->id,
+        ]);
+
+        Notification::fake();
+
+        // The typed fallback: a key for an empty list, resolved on save without a geocoder.
+        $key = app(VenueIntakeService::class)->storeCandidates([], $this->owner->getKey());
+        $locations = Location::count();
+
+        Livewire::actingAs($this->owner)->test(CampaignsPage::class)
+            ->call('editCampaign', $campaign->id)
+            ->set('edit_candidate_key', $key)
+            ->set('edit_location_name', 'My Spot')
+            ->set('edit_location_address', '12 Side St')
+            ->set('edit_location_instructions', 'Ring the bell')
+            ->call('saveCampaignEdit')
+            ->assertHasNoErrors()
+            ->assertSet('editingCampaignId', null);
+
+        $place = Location::where('name', 'My Spot')->firstOrFail();
+        $log = ActivityLog::where('subject_type', (new Campaign)->getMorphClass())
+            ->where('subject_id', $campaign->id)
+            ->where('event_type', ActivityType::CampaignUpdated)
+            ->first();
+
+        expect(Location::count())->toBe($locations + 1)
+            ->and($campaign->fresh()->location_id)->toBe($place->getKey())
+            ->and($campaign->fresh()->location_instructions)->toBe('Ring the bell')
+            ->and($log)->not->toBeNull()
+            ->and($log->properties['changed_fields'])->toBe(['location_id', 'location_instructions']);
+
+        Notification::assertSentTo(
+            $participant,
+            EntityUpdated::class,
+            fn (EntityUpdated $notification) => $notification->changedColumns === ['location_id', 'location_instructions']
         );
     });
 });

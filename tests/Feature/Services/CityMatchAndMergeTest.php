@@ -167,6 +167,28 @@ describe('CityMergeService', function () {
             ->and($neighborhoodMember->fresh()->home_geohash_5)->toBe('u33dc');
     });
 
+    it('re-points merged tombstones too, so a tombstone never blocks the source hub from being deleted', function () {
+        $target = City::create(['slug' => 'berlin', 'city' => 'Berlin', 'country' => 'DEU', 'region_prefix' => 'u33', 'curation_state' => 'curated']);
+        $source = City::create(['slug' => 'berlin-oh', 'city' => 'Berlin Oh', 'country' => 'DEU', 'region_prefix' => 'u33', 'curation_state' => 'discovered']);
+
+        $live = aliasLocation('Berlin Oh', 52.52, 13.405);
+        $tombstone = Location::factory()->mergedInto($live)->create([
+            'city' => 'Berlin Oh',
+            'country' => 'DEU',
+            'latitude' => 52.52,
+            'longitude' => 13.405,
+        ]);
+        Location::withoutGlobalScope('unmerged')->whereKey([$live->id, $tombstone->id])->update(['city_id' => $source->id]);
+
+        // locations_city_id_foreign is ON DELETE RESTRICT: a tombstone left on
+        // the source hub (invisible to the scoped read) would fail the delete.
+        app(CityMergeService::class)->merge($source->fresh(), $target->fresh());
+
+        expect($live->fresh()->city_id)->toBe($target->id)
+            ->and(Location::withoutGlobalScope('unmerged')->find($tombstone->id)?->city_id)->toBe($target->id)
+            ->and(City::query()->whereKey($source->id)->doesntExist())->toBeTrue();
+    });
+
     it('refuses to merge a hub into itself', function () {
         $city = City::create(['slug' => 'selfmerge', 'city' => 'Selfmerge', 'country' => 'DEU', 'region_prefix' => 'u33', 'curation_state' => 'discovered']);
 
