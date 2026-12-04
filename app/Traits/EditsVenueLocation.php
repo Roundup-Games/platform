@@ -88,7 +88,9 @@ trait EditsVenueLocation
     /**
      * Select a stored place — a verified venue, or a suggested place the host
      * may reuse — as the edit-modal's location. It replaces any place that was
-     * pending; no row is written.
+     * pending, the text typed towards one included: nothing of that place is
+     * left for a later save to read as a place still waiting to be chosen. No
+     * row is written.
      */
     public function editSelectVenue(string $venueId): void
     {
@@ -101,8 +103,7 @@ trait EditsVenueLocation
             return;
         }
 
-        $this->editDiscardPlaceSearch();
-        $this->edit_candidate_key = null;
+        $this->editDiscardPlace();
         $this->edit_location_id = $venue->id;
         $this->edit_location_name = $venue->name;
         $this->edit_location_city = $venue->city ?? '';
@@ -268,13 +269,23 @@ trait EditsVenueLocation
      * The modal's state is left alone on success: the key stays until the save
      * has gone through, so a refused save can simply be retried.
      *
-     * @throws ValidationException when the key can no longer be resolved — nothing is written
+     * @throws ValidationException when the key can no longer be resolved, or when a place was typed but never chosen — nothing is written
      */
     protected function resolvedEditLocationId(): ?string
     {
         $key = $this->edit_candidate_key;
 
         if ($key === null || $key === '') {
+            // A place the host typed in the address tab but never chose — no
+            // candidate, no "as entered" — is not a venue yet. Saving would keep
+            // the old venue as if nothing had been typed, or (after the ✕) drop
+            // the venue and lose the text without a word: the save waits until
+            // the host chooses. A stored venue picked in the venue tab is a
+            // choice, so the tab decides.
+            if ($this->edit_address_mode === 'address' && trim($this->edit_place_name) !== '') {
+                throw ValidationException::withMessages(['edit_place_name' => __('location.error_place_not_chosen')]);
+            }
+
             return $this->edit_location_id;
         }
 

@@ -282,6 +282,7 @@ describe('resolveOrCreatePlace: matching', function () {
                 'basis' => 'identity',
                 'tombstone_id' => null,
                 'identity_claimed' => false,
+                'coordinates_adopted' => false,
             ]);
         Http::assertNothingSent();
     });
@@ -311,6 +312,7 @@ describe('resolveOrCreatePlace: matching', function () {
                 'basis' => 'identity',
                 'tombstone_id' => $tombstone->getKey(),
                 'identity_claimed' => true,
+                'coordinates_adopted' => true,
             ]);
         Http::assertNothingSent();
     });
@@ -374,6 +376,7 @@ describe('resolveOrCreatePlace: matching', function () {
                 'basis' => 'name_address',
                 'tombstone_id' => null,
                 'identity_claimed' => true,
+                'coordinates_adopted' => true,
             ]);
         Http::assertNothingSent();
     });
@@ -535,6 +538,61 @@ describe('resolveOrCreatePlace: creation', function () {
         Http::assertNothingSent();
     });
 
+    it('finds the place a host typed earlier when a candidate for it is saved later, and gives the typed row what it lacks', function () {
+        // The first host's lookup failed soft, so the place was saved as typed,
+        // without coordinates. The only request of this test is the hub lookup
+        // of the place once it has them.
+        intakeFakeReverse(intakeBerlinReverse());
+        $typedKey = $this->service->storeCandidates([], $this->host->getKey());
+
+        $typed = $this->service->resolveOrCreatePlace($typedKey, $this->host, 'Café Berlin', 'Torstraße 1, Berlin');
+
+        // The pickers fold the typed city into the address text; the row keeps them apart.
+        expect($typed->address)->toBe('Torstraße 1')
+            ->and($typed->city)->toBe('Berlin')
+            ->and($typed->latitude)->toBeNull();
+        Http::assertNothingSent();
+
+        // The second host's search succeeds: the same place, by name, address and city.
+        $other = User::factory()->create();
+        $candidateKey = $this->service->storeCandidates([intakeCafeCandidate()], $other->getKey());
+
+        $resolved = $this->service->resolveOrCreatePlace($candidateKey, $other);
+
+        $resolved->refresh();
+
+        expect($resolved->is($typed))->toBeTrue()
+            ->and($resolved->wasRecentlyCreated)->toBeFalse()
+            ->and($resolved->name)->toBe('Café Berlin')
+            // What the typed row lacked: the identity, the position, and the hub they place it in.
+            ->and($resolved->osm_id)->toBe(240109033)
+            ->and($resolved->osm_class)->toBe('amenity')
+            ->and($resolved->latitude)->toBe('52.5288000')
+            ->and($resolved->longitude)->toBe('13.3994000')
+            ->and($resolved->postal_code)->toBe('10119')
+            ->and($resolved->country)->toBe('DEU')
+            ->and($resolved->city_id)->toBe(City::query()->where('slug', 'berlin')->value('id'))
+            ->and(Location::count())->toBe(1)
+            ->and($this->logRecord('venue_intake.resolved')['context'])->toBe([
+                'location_id' => $typed->getKey(),
+                'user_id' => $other->getKey(),
+                'basis' => 'name_address',
+                'tombstone_id' => null,
+                'identity_claimed' => true,
+                'coordinates_adopted' => true,
+            ]);
+
+        // One created line for the whole place — the typed row's own, from before.
+        $createdLines = array_values(array_filter(
+            $this->logRecords(),
+            fn (array $record): bool => $record['message'] === 'venue_intake.created',
+        ));
+
+        expect($createdLines)->toHaveCount(1)
+            ->and($createdLines[0]['context']['location_id'])->toBe($typed->getKey());
+        Http::assertSentCount(1);
+    });
+
     it('writes the created line only once the enclosing save has committed', function () {
         intakeFakeNothing('A committed save is offline too.');
         $key = $this->service->storeCandidates([], $this->host->getKey());
@@ -608,6 +666,47 @@ describe('the hub link', function () {
             ->and(City::count())->toBe(0)
             ->and($this->logRecord('cityhub.resolve_failed')['context']['reason'])->toBe('no_result');
         Http::assertSentCount(1);
+    });
+
+    it('runs once the save has committed, outside its transaction', function () {
+        intakeFakeReverse(intakeBerlinReverse());
+
+        // The transaction level at which the link's registry write runs.
+        $levelOfTheRegistryWrite = null;
+        DB::listen(function (QueryExecuted $query) use (&$levelOfTheRegistryWrite): void {
+            if (str_starts_with(strtolower($query->sql), 'insert') && str_contains($query->sql, '"cities"')) {
+                $levelOfTheRegistryWrite ??= DB::transactionLevel();
+            }
+        });
+
+        $levelBeforeTheSave = DB::transactionLevel();
+
+        $location = DB::transaction(fn () => $this->service->resolveOrCreatePlace(($this->cafeKey)(), $this->host));
+
+        // The save's transaction is over when the registry writes: the link holds
+        // none of its locks across the geocoder call, and a lost city race can
+        // re-read the row that won (CityRegistryService::findOrCreateCanonical).
+        expect($levelOfTheRegistryWrite)->toBe($levelBeforeTheSave)
+            ->and($location->city_id)->toBe(City::query()->where('slug', 'berlin')->value('id'));
+    });
+
+    it('is dropped with a save that is rolled back, and makes no geocoder call', function () {
+        intakeFakeReverse(intakeBerlinReverse());
+        $key = ($this->cafeKey)();
+
+        try {
+            DB::transaction(function () use ($key): void {
+                $this->service->resolveOrCreatePlace($key, $this->host);
+
+                throw new RuntimeException('save refused');
+            });
+        } catch (RuntimeException) {
+            // The refusal is the parent's to handle.
+        }
+
+        expect(Location::count())->toBe(0)
+            ->and(City::count())->toBe(0);
+        Http::assertNothingSent();
     });
 
     it('never logs a name or an address', function () {

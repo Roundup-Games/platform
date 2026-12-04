@@ -459,6 +459,31 @@ class GeocodingServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_result_without_a_name_is_no_place_candidate()
+    {
+        // An address-level object — a building, a house number — comes back from
+        // Nominatim without a name (an address search such as "Hauptstraße 12,
+        // Berlin" answers mostly with those). Its object is shared by every venue
+        // at that address, so it is nobody's identity, and the intake refuses a
+        // candidate with no name: offered, it would be a dead end.
+        $building = array_replace($this->cafePlace(), [
+            'name' => null,
+            'addresstype' => 'building',
+            'osm_type' => 'way',
+            'osm_id' => 123456789,
+        ]);
+
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$building, $this->cafePlace()], 200),
+        ]);
+
+        $results = $this->service->searchPlaces('Hauptstraße 12, Berlin');
+
+        $this->assertCount(1, $results);
+        $this->assertSame('Café Berlin', $results[0]['name']);
+    }
+
+    #[Test]
     public function search_neighborhoods_restricts_the_search_to_the_bounding_box()
     {
         Http::fake([

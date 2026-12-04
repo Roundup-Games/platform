@@ -206,7 +206,7 @@ class CityResource extends Resource
                                 ->mapWithKeys(fn (City $c): array => [$c->id => $c->city.' (/cities/'.$c->slug.')'])
                                 ->all())
                             ->required()
-                            ->helperText('All locations and alias spellings of this hub move to the surviving hub. Its spelling becomes a permanent alias — future inputs resolve automatically.'),
+                            ->helperText('All locations, alias spellings and the members whose home area is this hub move to the surviving hub. Its spelling becomes a permanent alias — future inputs resolve automatically.'),
                     ])
                     ->action(function (City $record, array $data): void {
                         $target = City::query()->findOrFail($data['target_city_id']);

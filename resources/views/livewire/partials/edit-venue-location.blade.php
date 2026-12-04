@@ -49,7 +49,7 @@
         <div class="flex gap-2">
             <input type="text" wire:model="edit_venue_query" placeholder="{{ __('venues.placeholder_search_venues') }}"
                    class="flex-1 rounded-lg bg-surface-container-high border border-transparent text-on-surface text-sm placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors"
-                   wire:keydown.enter="editSearchVenues" />
+                   wire:keydown.enter.prevent="editSearchVenues" />
             <button type="button" wire:click="editSearchVenues"
                     class="px-3 py-1.5 bg-secondary/10 text-secondary rounded-lg text-sm font-medium hover:bg-secondary/20 transition-colors"
                     aria-label="{{ __('venues.action_search_venues') }}">
@@ -75,14 +75,14 @@
         <div class="space-y-2">
             <input type="text" wire:model="edit_place_name" placeholder="{{ __('location.placeholder_place_name') }} *"
                    class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface text-sm placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors"
-                   wire:keydown.enter="editSearchPlace" />
+                   wire:keydown.enter.prevent="editSearchPlace" />
             @error('edit_place_name') <p class="text-xs text-error">{{ $message }}</p> @enderror
             <input type="text" wire:model="edit_place_address" placeholder="{{ __('location.placeholder_street_address_neighborhood') }}"
                    class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface text-sm placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors" />
             @error('edit_place_address') <p class="text-xs text-error">{{ $message }}</p> @enderror
             <input type="text" wire:model="edit_place_city" placeholder="{{ __('location.placeholder_place_city') }}"
                    class="w-full rounded-lg bg-surface-container-high border border-transparent text-on-surface text-sm placeholder:text-on-surface-variant focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 transition-colors"
-                   wire:keydown.enter="editSearchPlace" />
+                   wire:keydown.enter.prevent="editSearchPlace" />
             @error('edit_place_city') <p class="text-xs text-error">{{ $message }}</p> @enderror
             <button type="button" wire:click="editSearchPlace"
                     class="px-3 py-1.5 bg-primary text-on-primary rounded-lg text-sm font-medium hover:brightness-110 active:scale-95 transition-all">

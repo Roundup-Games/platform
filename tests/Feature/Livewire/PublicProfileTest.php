@@ -550,14 +550,17 @@ describe('Home area on the public profile', function () {
             ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
     });
 
-    it('shows the district at neighborhood precision', function () {
+    it('shows the city only at neighborhood precision: the neighborhood is the member\'s own to see', function () {
+        // The brief: "Berlin · Mitte" on their own profile, "the city on their public
+        // profile". The profile editor shows the refinement; a visitor gets the hub.
         $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
         $profileUser = User::factory()->withHomeArea($berlin, 'u33db')->create(['profile_complete' => true]);
         $profileUser->forceFill(['home_district' => 'Kreuzberg'])->save();
 
         Livewire::test(PublicProfile::class, ['user' => $profileUser->fresh()])
-            ->assertSeeHtml(__('location.content_area_neighborhood', ['city' => 'Berlin', 'district' => 'Kreuzberg']))
-            ->assertDontSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']));
+            ->assertSeeHtml(__('location.content_area_hub', ['city' => 'Berlin']))
+            ->assertDontSee(__('location.content_area_neighborhood', ['city' => 'Berlin', 'district' => 'Kreuzberg'], 'en'))
+            ->assertDontSee('Kreuzberg');
     });
 
     it('hides the area from a stranger under a friends-only location setting', function () {

@@ -44,16 +44,24 @@ class DemoSeedCommand extends Command
     private const PASSWORD = 'Demo1234!';
 
     /**
-     * The demo hubs: each demo city's centroid — the centre allVenueData()
-     * scatters the city's venues around. A demo member's home area is their
-     * city's hub (D351); the seeder finds the registry row or creates it.
+     * The demo hubs: each demo city's canonical identity as OpenStreetMap
+     * holds it (its relation and Wikidata id) and its centroid — the centre
+     * allVenueData() scatters the city's venues around. A demo member's home
+     * area is their city's hub (D351); the seeder finds the registry row or
+     * creates it.
      *
-     * @var array<string, array{lat: float, lng: float}>
+     * Real identities on purpose (D359): a hub with a made-up OSM id reads as
+     * canonical to cityhubs:rebuild-canonical, which then never adopts the
+     * real object — and the next real lookup files that object beside it
+     * under a suffixed slug, the split registry the rebuild exists to remove.
+     * (Relation ids as Nominatim returned them on 2026-12-04.)
+     *
+     * @var array<string, array{lat: float, lng: float, osm_id: int, wikidata_id: string}>
      */
     private const HOME_HUBS = [
-        'Berlin' => ['lat' => 52.5200, 'lng' => 13.4050],
-        'Hamburg' => ['lat' => 53.5511, 'lng' => 9.9937],
-        'München' => ['lat' => 48.1351, 'lng' => 11.5820],
+        'Berlin' => ['lat' => 52.5173885, 'lng' => 13.3951309, 'osm_id' => 62422, 'wikidata_id' => 'Q64'],
+        'Hamburg' => ['lat' => 53.5501721, 'lng' => 10.0013165, 'osm_id' => 62782, 'wikidata_id' => 'Q1055'],
+        'München' => ['lat' => 48.1371079, 'lng' => 11.5753822, 'osm_id' => 62428, 'wikidata_id' => 'Q1726'],
     ];
 
     // ── Runtime state ──────────────────────────────────────────────
@@ -1261,15 +1269,25 @@ class DemoSeedCommand extends Command
         $identity = [
             'city' => $city,
             'slug' => Str::slug($city),
+            'osm_type' => 'R',
+            'osm_id' => $centre['osm_id'],
+            'osm_class' => 'boundary',
+            'wikidata_id' => $centre['wikidata_id'],
             'latitude' => $centre['lat'],
             'longitude' => $centre['lng'],
         ];
 
         $slug = $identity['slug'];
 
+        // The row is found by its slug, or by the object itself: a registry
+        // that already resolved this city under a suffixed slug holds the
+        // same identity, and two rows for one object are what never may be.
+        $existing = City::query()->where('slug', $slug)->first()
+            ?? City::query()->where('osm_type', 'R')->where('osm_id', $centre['osm_id'])->first();
+
         return $this->homeHubs[$city] = $this->dryRun
             ? City::factory()->canonical($identity)->make()
-            : (City::query()->where('slug', $slug)->first() ?? City::factory()->canonical($identity)->create());
+            : ($existing ?? City::factory()->canonical($identity)->create());
     }
 
     // =========================================================================

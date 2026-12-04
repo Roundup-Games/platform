@@ -510,6 +510,36 @@ describe('the real flow', function () {
         onboardingSkipLandsOnParkedDestination($member);
     });
 
+    it('parks the page a signed-in member asks for while onboarding is pending, and lands them on it after the area screen', function () {
+        $member = onboardingMember();
+        onboardingRefuseEveryRequest();
+
+        // Signed in, area screen not finished, and following a share link. The
+        // auth wall parks the page for a guest; the gate now parks it for this
+        // member too — query string and all — instead of dropping it.
+        test()->actingAs($member)
+            ->get('/en/dashboard?from=share-link')
+            ->assertRedirect(route('onboarding.index'));
+
+        expect(session('url.intended'))->toBe('/en/dashboard?from=share-link');
+
+        onboardingSkipLandsOnParkedDestination($member, '/en/dashboard?from=share-link');
+    });
+
+    it('parks a page request only: a request that is not a page leaves what is parked alone', function () {
+        $member = onboardingMember();
+        onboardingRefuseEveryRequest();
+
+        // A JSON call has no page to come back to: it meets the gate, but it
+        // neither parks itself nor replaces the destination already parked.
+        test()->withSession(['url.intended' => '/en/games/some-shared-game'])
+            ->actingAs($member)
+            ->getJson('/en/dashboard?from=api')
+            ->assertRedirect(route('onboarding.index'));
+
+        expect(session('url.intended'))->toBe('/en/games/some-shared-game');
+    });
+
     it('counts a double tap on Skip once', function () {
         $client = onboardingEnableAnalytics();
         $member = onboardingMember();

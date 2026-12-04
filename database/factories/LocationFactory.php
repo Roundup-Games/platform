@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\VenueType;
 use App\Models\City;
 use App\Models\Location;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -59,6 +60,22 @@ class LocationFactory extends Factory
             'venue_type' => fake()->randomElement(VenueType::cases())->value,
             'venue_notes' => fake()->optional()->sentence(),
             'website_url' => fake()->optional()->url(),
+        ]);
+    }
+
+    /**
+     * A venue an admin handed to a manager without verifying it
+     * (VenueClaimService::approveClaim): managed, so it has a public page
+     * (Location::scopePublicVenuePage reads is_verified or managed_by),
+     * although is_verified stays false — the managed-but-unverified edge.
+     * A café on purpose: only a commercial type has a public page.
+     */
+    public function managedBy(User $manager): static
+    {
+        return $this->state(fn (): array => [
+            'managed_by' => $manager->getKey(),
+            'is_verified' => false,
+            'venue_type' => VenueType::Cafe->value,
         ]);
     }
 

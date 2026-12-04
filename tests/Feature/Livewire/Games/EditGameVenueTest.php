@@ -333,6 +333,10 @@ describe('EditsVenueLocation — place intake', function () {
             ->assertSet('edit_place_searched', true)
             // The candidates are on screen, each behind its own Choose control.
             ->assertSeeHtml('wire:click="editChoosePlace(0)"')
+            // Enter in a search box searches: Livewire adds no .prevent itself, so
+            // without it the key would fall through to the enclosing form's save.
+            ->assertSeeHtml('wire:keydown.enter.prevent="editSearchPlace"')
+            ->assertDontSeeHtml('wire:keydown.enter="')
             ->assertSee('Café Berlin, Torstraße 1, Mitte, Berlin, Deutschland')
             ->call('editChoosePlace', 0)
             // The choice is all that is kept: a name, and the control to drop it.
@@ -438,6 +442,9 @@ describe('EditsVenueLocation — place intake', function () {
             ->call('editSelectVenue', $venue->id)
             ->assertSet('edit_candidate_key', null)
             ->assertSet('edit_location_id', $venue->id)
+            // The stored venue replaces what was typed towards the place, so a
+            // later save cannot read it as a place still waiting to be chosen.
+            ->assertSet('edit_place_name', '')
             ->assertSee('Board Game Cafe')
             ->assertDontSee(__('location.content_place_created_on_save'))
             ->call('saveGameEdit')
@@ -476,13 +483,37 @@ describe('EditsVenueLocation — place intake', function () {
             ->and($place->latitude)->toBeNull()
             ->and($place->longitude)->toBeNull()
             ->and($place->osm_id)->toBeNull()
-            ->and($place->address)->toBe('12 Side St, Berlin')
-            ->and($place->city)->toBeNull()
+            // The typed city is kept apart from the street, as a candidate would carry it.
+            ->and($place->address)->toBe('12 Side St')
+            ->and($place->city)->toBe('Berlin')
             ->and($place->source)->toBe('venue')
             ->and($place->venueStatus())->toBe(Location::VENUE_STATUS_SUGGESTED)
             ->and($game->fresh()->location_id)->toBe($place->getKey())
             // The search only: a place without coordinates is never linked to a hub.
             ->and(Http::recorded())->toHaveCount(1);
+    });
+
+    it('refuses to save a place the host typed but never chose, and keeps the venue the game has', function () {
+        editVenueFakeNothing();
+        $game = createGameWithLocation($this->owner, $this->gameSystem);
+        $locations = Location::count();
+
+        // Typed in the address tab, with the stored venue still in place: the
+        // save used to go through and keep the old venue, as if nothing was typed.
+        $modal = editVenueTypedPlace($game, 'My Spot', '12 Side St', 'Berlin')
+            ->call('saveGameEdit')
+            ->assertHasErrors(['edit_place_name'])
+            ->assertSee(__('location.error_place_not_chosen', [], 'en'));
+
+        // After the ✕ it used to go through and save the game with no venue at all.
+        $modal->call('editClearLocation')
+            ->assertSet('edit_location_id', null)
+            ->call('saveGameEdit')
+            ->assertHasErrors(['edit_place_name']);
+
+        expect($game->fresh()->location_id)->toBe($game->location_id)
+            ->and(Location::count())->toBe($locations)
+            ->and(Http::recorded())->toHaveCount(0);
     });
 
     it('drops the candidates on a mode switch, so they are never chosen stale', function () {

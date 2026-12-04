@@ -13,6 +13,7 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportEvents\SupportEvents;
@@ -332,6 +333,42 @@ describe('the suggestion', function () {
         ]);
     });
 
+    it('pins the suggested hub\'s neighborhood straight from the suggestion: the device cell that suggested it refines it at once', function () {
+        $berlin = areaPickerBerlin();
+        $member = areaPickerMember();
+        areaPickerFakeNominatim(
+            cities: ['52.49,13.43' => areaPickerCityBody('Berlin', 62422, 'Q64', '52.5173885', '13.3951309')],
+            district: areaPickerDistrictBody('Mitte'),
+        );
+
+        $component = Livewire::actingAs($member)->test(AreaPicker::class)
+            // No suggestion, nothing to refine.
+            ->assertSeeHtml('data-area-state="list"')
+            ->assertDontSeeHtml('wire:click="refineSuggestion"')
+            ->dispatch('guest-cell-updated', cell: 'u33d9', source: 'browser')
+            ->assertSeeHtml('data-area-state="suggestion"')
+            // The way to a neighborhood, named as one — no detour through "Choose a different area".
+            ->assertSeeHtml('wire:click="refineSuggestion"')
+            ->assertSee(__('location.heading_pin_your_neighborhood', [], 'en'))
+            ->call('refineSuggestion')
+            ->assertSet('cityId', $berlin->id)
+            ->assertSeeHtml('data-area-state="refinement"')
+            ->assertSet('pendingCell', 'u33d9')
+            ->assertSeeHtml(__('location.action_yes_area', ['area' => __('location.content_area_neighborhood', ['city' => 'Berlin', 'district' => 'Mitte'], 'en')], 'en'));
+
+        // The one tap on the suggestion stays the hub-only path: nothing is written before the member confirms the neighborhood.
+        expect($member->fresh()->hasHomeArea())->toBeFalse()
+            ->and(areaPickerSentRequests())->toHaveCount(2);
+
+        $component->call('confirm')
+            ->assertDispatched('area-set', precision: 'neighborhood', source: 'browser', hintSource: 'device_cell')
+            ->assertSeeHtml('data-area-state="confirmed"');
+
+        expect(areaPickerStored($member)['home_precision'])->toBe('neighborhood')
+            ->and(areaPickerStored($member)['home_district'])->toBe('Mitte')
+            ->and(areaPickerStored($member)['home_source'])->toBe('browser');
+    });
+
     it('shows the hub list, not a suggestion, without a device cell — a typed browse city never is one', function () {
         $berlin = areaPickerBerlin();
         $hamburg = createHubCity('Hamburg', 53.551, 9.9937);
@@ -539,6 +576,41 @@ describe('choosing from the list', function () {
         Http::assertSentCount(1);
     });
 
+    it('sends the geocoder at most 200 characters of a search', function (int $length, int $requests) {
+        // No city name comes near the limit: a longer text is a tampered request,
+        // and nothing upstream runs for it. At the limit the text is searched as typed.
+        areaPickerFakeNominatim(search: [areaPickerCityResult('Hamburg', 900003, '53.552', '10.006')]);
+
+        Livewire::actingAs(areaPickerMember())->test(AreaPicker::class)
+            ->set('search', str_repeat('x', $length))
+            ->call('searchRegistry')
+            ->call('searchElsewhere');
+
+        expect(Http::recorded()->count())->toBe($requests);
+    })->with([
+        '200 characters are searched' => [200, 1],
+        '201 characters are refused without a request' => [201, 0],
+    ]);
+
+    it('runs the registry search for at most 200 characters', function (int $length, bool $searched) {
+        // The trigram search runs on every render of the list; it is the
+        // index-heavy leg, and an over-long text never reaches it.
+        DB::enableQueryLog();
+
+        Livewire::actingAs(areaPickerMember())->test(AreaPicker::class)
+            ->set('search', str_repeat('x', $length))
+            ->call('searchRegistry');
+
+        $trigramRan = collect(DB::getQueryLog())
+            ->pluck('query')
+            ->contains(fn (string $sql): bool => str_contains($sql, 'similarity('));
+
+        expect($trigramRan)->toBe($searched);
+    })->with([
+        '200 characters are searched' => [200, true],
+        '201 characters are not' => [201, false],
+    ]);
+
     it('ignores a hub it does not show', function () {
         $hidden = createHubCity('Hidden City', 1.0, 1.0, ['hidden' => true]);
         areaPickerRefuseEveryRequest();
@@ -664,6 +736,21 @@ describe('refining to a neighborhood', function () {
 
         Http::assertNothingSent();
     });
+
+    it('sends the geocoder at most 200 characters of a district search', function (int $length, int $requests) {
+        $berlin = areaPickerBerlin();
+        areaPickerFakeNominatim(search: [areaPickerCityResult('Mitte', 900003, '52.523', '13.401')]);
+
+        Livewire::actingAs(areaPickerMember())->test(AreaPicker::class)
+            ->call('chooseHub', $berlin->id)
+            ->set('district', str_repeat('x', $length))
+            ->call('searchDistrict');
+
+        expect(Http::recorded()->count())->toBe($requests);
+    })->with([
+        '200 characters are searched' => [200, 1],
+        '201 characters are refused without a request' => [201, 0],
+    ]);
 
     it('refuses a device cell outside the chosen hub with the message and keeps hub precision', function () {
         $berlin = areaPickerBerlin();

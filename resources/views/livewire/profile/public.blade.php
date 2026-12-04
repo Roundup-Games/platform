@@ -42,19 +42,21 @@
                     @endif
 
                     @php
-                        // The home area (D351), only under the owner's 'location' privacy field, and
-                        // null when the member has none. Read through User::homeArea() — never the
-                        // retired linked location. homeCity is eager-loaded by the component for
-                        // exactly this case: strict mode refuses a lazy load from a view.
+                        // The home area's hub (D351), only under the owner's 'location' privacy
+                        // field, and null when the member has none. The public profile names the
+                        // city and nothing finer: a neighborhood the member refined their area
+                        // to is theirs to see (the profile editor shows it), not every visitor's
+                        // — the brief promises "the city on their public profile". Read through
+                        // User::homeArea() — never the retired linked location. homeCity is
+                        // eager-loaded by the component for exactly this case: strict mode
+                        // refuses a lazy load from a view.
                         $homeArea = in_array('location', $visibleFields, true) ? $profileUser->homeArea() : null;
                     @endphp
                     @if($homeArea !== null)
-                        {{-- 'Berlin area', or 'Berlin - Mitte' at neighborhood precision (terms per D367) --}}
+                        {{-- 'Berlin area' (terms per D367) — at neighborhood precision too --}}
                         <p class="flex items-center gap-1.5 text-sm text-on-surface-variant mt-1" data-profile-area>
                             <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1" aria-hidden="true">location_on</span>
-                            {{ $homeArea->districtName() !== null
-                                ? __('location.content_area_neighborhood', ['city' => $homeArea->cityName(), 'district' => $homeArea->districtName()])
-                                : __('location.content_area_hub', ['city' => $homeArea->cityName()]) }}
+                            {{ __('location.content_area_hub', ['city' => $homeArea->cityName()]) }}
                         </p>
                     @endif
 

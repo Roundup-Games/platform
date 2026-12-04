@@ -766,7 +766,9 @@ describe('CreateGame — place chosen in the picker', function () {
             ->and($place->latitude)->toBeNull()
             ->and($place->longitude)->toBeNull()
             ->and($place->osm_id)->toBeNull()
-            ->and($place->address)->toBe('12 Side St, Berlin')
+            // The typed city is kept apart from the street, as a candidate would carry it.
+            ->and($place->address)->toBe('12 Side St')
+            ->and($place->city)->toBe('Berlin')
             ->and($place->source)->toBe('venue')
             ->and($place->venueStatus())->toBe(Location::VENUE_STATUS_SUGGESTED)
             ->and(Game::where('name->en', 'Home Game')->firstOrFail()->location_id)->toBe($place->getKey());

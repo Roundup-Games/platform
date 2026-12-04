@@ -262,6 +262,19 @@ it('ignores invalid mode values', function () {
         ->assertSet('mode', 'venue');
 });
 
+it('searches on Enter, and never submits the session form the picker sits in', function () {
+    // The picker is rendered inside the host's create and edit forms. Livewire
+    // adds no .prevent to a keydown handler, so an Enter in a search box would
+    // otherwise fall through to the browser's implicit submission of that form.
+    Livewire::test(VenuePicker::class)
+        ->call('startEditing')
+        ->assertSeeHtml('wire:keydown.enter.prevent="searchVenues"')
+        ->assertDontSeeHtml('wire:keydown.enter="')
+        ->call('switchMode', 'place')
+        ->assertSeeHtml('wire:keydown.enter.prevent="searchPlace"')
+        ->assertDontSeeHtml('wire:keydown.enter="');
+});
+
 // ── Add a place ───────────────────────────────────────────
 
 it('requires a name before searching the geocoder', function () {

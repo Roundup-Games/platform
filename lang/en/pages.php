@@ -1,4 +1,5 @@
 <?php
+
 return [
     'action_browse_the_faq' => 'Browse the FAQ',
     'content_about' => 'About',
@@ -135,7 +136,7 @@ return [
     // People Discovery
     'content_pledge_algo_people_explanation' => 'People Discovery suggests nearby players based on taste compatibility and social overlap. It uses your game system preferences, vibe preferences, team memberships, and social connections to find people you\'d enjoy playing with. Results are precomputed by a background job and served from cache for fast page loads.',
     'content_pledge_algo_people_pipeline_1' => 'Phase 1: Geohash Tile Expansion',
-    'content_pledge_algo_people_pipeline_1_desc' => 'Runs a single query across the 4-character geohash tile (~20km) and the surrounding 3-character tile (~100km) at once, so city and regional neighbors are covered together. Blocked users and existing follows are excluded via a SQL subquery. The geographic candidate pool is capped at 50 to keep memory bounded.',
+    'content_pledge_algo_people_pipeline_1_desc' => 'Runs a single query over home-area tiles: the viewer\'s own 4-character geohash tile (~20 km) first, then the eight tiles around it, then, as a fallback for regions with few players, the rest of the enclosing 3-character tile (~100 km). Someone whose area sits just across a tile edge still counts as nearby — city and regional neighbours are covered together. Blocked users, existing follows and unfinished profiles are excluded via a SQL subquery. The geographic candidate pool is capped at 50 to keep memory bounded.',
     'content_pledge_algo_people_pipeline_2' => 'Phase 2: Taste-Based Supplement',
     'content_pledge_algo_people_pipeline_2_desc' => 'If the viewer has favorite game systems, additional candidates who share those preferences are pulled in — even outside the geographic radius — ensuring taste affinity is represented.',
     'content_pledge_algo_people_pipeline_3' => 'Phase 3: SQL-First Scoring',

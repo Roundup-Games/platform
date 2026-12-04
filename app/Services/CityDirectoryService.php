@@ -23,13 +23,12 @@ use Illuminate\Support\Str;
 /**
  * Resolves city clusters and guards city hub eligibility (M062).
  *
- * A city cluster is one registry row (D171): the set of locations linked
- * to a cities row via locations.city_id, provisioned by
- * CityRegistryService from Str::slug(city) + the 3-char geohash region —
- * Location.city plus geohash_4, per the M062 goal. Resolution is pure
- * SQL over that link; membership is never re-derived from strings.
- * Same-name clusters in different regions are separate addressable hubs
- * (berlin and berlin-{region}) — the pre-D171 ambiguous 404 is gone.
+ * A city hub is one registry row (D171, D359): the set of locations linked
+ * to a cities row via locations.city_id — a link only an intake flow writes
+ * (CityRegistryService::linkToCity) and a merge moves (CityMergeService).
+ * Resolution is pure SQL over that link; membership is never re-derived
+ * from strings. A hub is one canonical OpenStreetMap city; a second city
+ * of the same name is a second row, its slug carrying the OSM id.
  *
  * Curation (62-04) is enforced here — inside the resolution — so every
  * consumer (the hub guard, the 62-03 sitemap + canonical folding, the
@@ -398,8 +397,8 @@ class CityDirectoryService
             return ['status' => self::STATUS_HIDDEN, 'summary' => null];
         }
 
-        // Registry-linked locations — pure SQL (D171). Cluster identity
-        // was fixed at provisioning (CityRegistryService); resolution
+        // Registry-linked locations — pure SQL (D171, D359). Cluster identity
+        // is the link itself, written only by CityRegistryService; resolution
         // never re-derives membership from city strings.
         $locations = Location::query()
             ->where('city_id', $city->id)
@@ -439,9 +438,9 @@ class CityDirectoryService
 
     /**
      * Every registry slug — the candidate universe for qualifyingCities()
-     * and the invalidation universe for forgetAll(). Post-D171 the cities
-     * table IS the cluster universe: one row per resolved cluster,
-     * provisioned by CityRegistryService. No derivation, no PHP slugging.
+     * and the invalidation universe for forgetAll(). The cities table IS
+     * the cluster universe (D171, D359): one row per canonical city, written
+     * only through CityRegistryService. No derivation, no PHP slugging.
      *
      * @return Collection<int, non-empty-string>
      */

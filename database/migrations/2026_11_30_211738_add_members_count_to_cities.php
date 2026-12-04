@@ -11,8 +11,10 @@ use Illuminate\Support\Facades\Schema;
  * this city (users.home_city_id): the people based there, counted as they
  * are — never floored, never estimated (R067).
  *
- * It is the admin snapshot. The scheduled cityhubs:recompute command
- * writes it, and the cities table in the admin panel shows it. The public
+ * It is a snapshot between recomputes. The scheduled cityhubs:recompute
+ * command writes it, the cities table in the admin panel shows it, and the
+ * area screen's ranked hub list orders by it (HomeAreaHint) — a rank may
+ * lag a member's move by one recompute, which a rank tolerates. The public
  * hub page does not read it: it reads the count inside
  * CityDirectoryService's cached resolution, which HomeAreaService forgets
  * on every change of a member's hub, so the page stays fresh between two

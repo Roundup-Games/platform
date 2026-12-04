@@ -171,6 +171,31 @@ it('flags rows with missing coordinates as stale geocode', function () {
         ->and($loc->fresh()->drift_metadata['reason'])->toBe('missing_coordinates');
 });
 
+it('never flags a merged tombstone: its survivor settled what it duplicated', function () {
+    // A merge keeps the duplicate as a tombstone (D358), with the place_id it
+    // was merged by and the coordinates it had. Every nightly sweep would flag
+    // it again, and the admin's drift queue — which reads past the `unmerged`
+    // scope — would list an already-merged duplicate for good. The coordinates
+    // are missing too, so the stale-geocode scan must leave it alone as well.
+    $survivor = Location::factory()->verifiedVenue()->create([
+        'name' => 'PlaceAlpha Target',
+        'place_id' => 'ChIJ_drift_place_001',
+        'latitude' => '52.5200',
+        'longitude' => '13.4050',
+    ]);
+    $tombstone = Location::factory()->mergedInto($survivor)->create([
+        'name' => 'PlaceAlpha Clone',
+        'place_id' => 'ChIJ_drift_place_001',
+        'latitude' => null,
+        'longitude' => null,
+    ]);
+
+    app(LocationDriftService::class)->runChecks();
+
+    expect(Location::withoutGlobalScope('unmerged')->find($tombstone->id)->drift_status)->toBe('clean')
+        ->and($survivor->fresh()->drift_status)->toBe('clean');
+});
+
 it('detects a geohash mismatch (trigger-bypass row)', function () {
     $loc = Location::factory()->create([
         'name' => 'Mismatched Geohash',

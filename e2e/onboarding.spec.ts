@@ -39,6 +39,9 @@ const CHOOSE_DIFFERENT_AREA = 'button[wire\\:click="chooseDifferentArea"]';
 const SUGGESTION = '[data-area-state="suggestion"]';
 const HUB_LIST = '[data-area-state="list"]';
 const HUB_BUTTON = '[data-area-state="list"] ul[aria-label] > li > button';
+/** The suggestion card's way to a neighborhood, and the refinement it opens (the panel shows once a hub is chosen). */
+const PIN_NEIGHBORHOOD = 'button[wire\\:click="refineSuggestion"]';
+const REFINEMENT = '[data-area-state="refinement"]';
 
 /** The dashboard's re-ask wrapper (resources/views/livewire/dashboard.blade.php). */
 const DASHBOARD_PROMPT = '[data-dashboard-area-prompt]';
@@ -156,6 +159,43 @@ test('a device cell yields a suggestion, and choosing a different area shows the
         await page.locator(CHOOSE_DIFFERENT_AREA).click();
         await expect(page.locator(HUB_LIST)).toBeVisible();
         expect(await page.locator(HUB_BUTTON).count()).toBeGreaterThan(0);
+        await expect(page.locator(SUGGESTION)).toHaveCount(0);
+    } finally {
+        await context.close();
+    }
+}, { timeout: 60_000 });
+
+test('a device cell yields a suggestion, and pinning the neighborhood refines the suggested hub with that cell', async ({ browser }) => {
+    // The suggestion's one tap stays at hub precision (D353). Pinning the
+    // neighborhood is the way to a finer area from the suggestion itself: the
+    // device cell that suggested the hub refines it, and nothing is stored
+    // until the member confirms.
+    const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    await context.addInitScript(
+        (cell) => {
+            window.localStorage.setItem(
+                'rg_cell',
+                JSON.stringify({ cell, source: 'browser', label: null, timestamp: Date.now() }),
+            );
+        },
+        DEVICE_CELL,
+    );
+    const page = await context.newPage();
+
+    try {
+        await signUpThroughTheRealForm(page);
+
+        // One reverse lookup on a cold city_cells, so the round trip is given room.
+        await expect(page.locator(SUGGESTION)).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator(PIN_NEIGHBORHOOD)).toBeVisible();
+
+        await page.locator(PIN_NEIGHBORHOOD).click();
+
+        // The refinement of the suggested hub, the cell's neighborhood already
+        // found: the status line renders only for a pending cell. One district
+        // lookup on a cold cache.
+        await expect(page.locator(REFINEMENT)).toBeVisible();
+        await expect(page.locator(`${REFINEMENT} [role="status"]`)).toBeVisible({ timeout: 20_000 });
         await expect(page.locator(SUGGESTION)).toHaveCount(0);
     } finally {
         await context.close();

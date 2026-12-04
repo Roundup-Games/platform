@@ -149,8 +149,13 @@ class LocationDriftService
             $flaggedIds[] = $id;
         };
 
+        // A merged tombstone is no duplicate to report (D358): it keeps the
+        // place_id it was merged by, and its survivor settled the question.
+        // The admin's drift queue reads past the `unmerged` scope, so a flagged
+        // tombstone would sit in it for good.
         DB::table('locations')
             ->whereNotNull('place_id')
+            ->whereNull('merged_into_id')
             ->orderBy('place_id')
             ->orderBy('id')
             ->select(['place_id', 'id'])
@@ -288,10 +293,13 @@ class LocationDriftService
         // on the daily cron — a latent OOM as the table grows. An optional
         // $limit caps how many rows are inspected (manual/operator use); null
         // means scan every row, still one chunk at a time. Returning false from
-        // the callback halts chunkById once the limit is reached.
+        // the callback halts chunkById once the limit is reached. A merged
+        // tombstone is out of the sweep: it keeps the coordinates it was merged
+        // with, and nobody re-geocodes a row no page shows.
         $processed = 0;
         DB::table('locations')
             ->select(['id', 'latitude', 'longitude', 'geohash_4'])
+            ->whereNull('merged_into_id')
             ->orderBy('id')
             ->chunkById(500, function ($rows) use ($dryRun, &$flagged, &$flaggedIds, &$byReason, $limit, &$processed) {
                 foreach ($rows as $row) {

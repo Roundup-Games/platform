@@ -1,4 +1,5 @@
 <?php
+
 return [
     'action_change_location' => 'Change Location',
     'action_change_your_area' => 'Change your area',
@@ -94,7 +95,8 @@ return [
     'action_choose_place' => 'Choose',
     'content_no_place_matches' => 'We couldn\'t find that place.',
     'action_use_name_as_entered' => 'Use ":name" as entered',
-    'hint_place_typed_fallback' => 'The place is saved without a map pin. Players see the name and address you typed.',
+    'hint_place_typed_fallback' => 'We won\'t know where this place is, so games there won\'t show up in nearby results or on its city hub. Players still see the name and address you typed. Pick a search result instead if one fits — that gives the place its position.',
     'content_place_created_on_save' => 'New place — added when you save',
     'error_place_no_longer_available' => 'The place you chose is no longer available. Please choose it again.',
+    'error_place_not_chosen' => 'Search and choose the place first, or use the name as entered.',
 ];

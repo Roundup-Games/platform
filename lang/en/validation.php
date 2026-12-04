@@ -132,7 +132,6 @@ return [
         'symbols' => 'The :attribute field must contain at least one symbol.',
         'uncompromised' => 'The given :attribute has appeared in a data leak. Please choose a different :attribute.',
     ],
-    'phone' => 'The :attribute field must be a valid phone number.',
     'present' => 'The :attribute field must be present.',
     'present_if' => 'The :attribute field must be present when :other is :value.',
     'present_unless' => 'The :attribute field must be present unless :other is :value.',
@@ -240,7 +239,6 @@ return [
 
         'title' => 'Charter title',
         'amendmentChangelog' => __('charter.field_amendment_changelog_label'),
-
 
         // Charter composer (M070): validation messages must name the
         // field labels players see on screen, never the dot paths.

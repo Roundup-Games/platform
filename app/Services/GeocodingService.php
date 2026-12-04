@@ -568,7 +568,13 @@ class GeocodingService
     {
         $city = $this->cityResult($result);
 
-        if ($city === null) {
+        if ($city === null || trim($city['name']) === '') {
+            // A venue is a named place (D357). An address-level object — a
+            // building, a house number — comes back without a name (an
+            // address search answers mostly with those), and its object is
+            // shared by every venue at that address: nobody's identity. The
+            // intake refuses a candidate without a name, so offering one is
+            // a dead end — chosen, then refused at the save.
             return null;
         }
 

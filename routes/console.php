@@ -265,9 +265,10 @@ Schedule::command('model:prune')->dailyAt('05:45')->onOneServer();
 // Location stewardship — non-destructive drift sweep feeding the LocationResource admin queue
 Schedule::command('locations:drift-sweep')->dailyAt('05:30')->onOneServer()->emailOutputOnFailure(config('observability.ops_recipients'));
 
-// Location hygiene — the orphan prune (D361): unverified rows that no game,
-// campaign or event references, older than the 24h grace period,
-// whatever their source. Unlike the sweep above this one deletes, so it
+// Location hygiene — the orphan prune (D361): unverified, unmanaged rows
+// that no game, campaign or event references, older than the 24h grace
+// period, whatever their source. A managed venue has a public page and is
+// never an orphan. Unlike the sweep above this one deletes, so it
 // carries the overlap mutex too; a failed run pages the ops inbox and the
 // count is in the `locations.prune` log line.
 Schedule::command('locations:prune-orphans')

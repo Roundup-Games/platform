@@ -62,6 +62,14 @@ class AreaPicker extends Component
     /** What a typed search needs before anything is looked up. */
     private const SEARCH_MIN_LENGTH = 2;
 
+    /**
+     * The most text a search reads. No city or district name comes near it:
+     * a longer value is a tampered request, not a search, and nothing
+     * index-heavy (the trigram search) or upstream (the geocoder) runs for it.
+     * The same budget the guest browse city has (HasGuestLocation::searchCity).
+     */
+    private const SEARCH_MAX_LENGTH = 200;
+
     /** How many registry matches the combobox lists. */
     private const REGISTRY_LIMIT = 8;
 
@@ -300,6 +308,10 @@ class AreaPicker extends Component
     {
         $query = trim($this->search);
 
+        if (! self::isWithinSearchLimit($query, 'search')) {
+            return;
+        }
+
         if (mb_strlen($query) < self::SEARCH_MIN_LENGTH) {
             $this->addError('search', __('location.error_area_search_too_short'));
 
@@ -350,6 +362,31 @@ class AreaPicker extends Component
     // ── Refining to a neighborhood ─────────────────────────────────────
 
     /**
+     * "Pin your neighborhood" on the suggestion card: the refinement of the
+     * suggested hub, straight away. The one tap above it stays at hub
+     * precision (D353); until this existed, the way to a neighborhood was
+     * "Choose a different area" and picking the same hub again.
+     *
+     * The device cell that suggested the hub is still known, so it refines
+     * the hub at once — the decision "Use my device location" makes after a
+     * pick from the list, and nothing is stored before the member confirms.
+     */
+    public function refineSuggestion(): void
+    {
+        $suggested = $this->suggestedCity();
+
+        if ($suggested === null) {
+            return;
+        }
+
+        $this->selectCity($suggested);
+
+        if (is_string($this->deviceCell)) {
+            $this->refineToDeviceCell($this->deviceCell, $suggested, HomeAreaService::SOURCE_BROWSER);
+        }
+    }
+
+    /**
      * The district search: ONE bounded geocoder request per submit — never
      * per keystroke (D360: no autocomplete against the public server).
      */
@@ -361,6 +398,10 @@ class AreaPicker extends Component
         $query = trim($this->district);
 
         if ($chosen === null) {
+            return;
+        }
+
+        if (! self::isWithinSearchLimit($query, 'district')) {
             return;
         }
 
@@ -648,7 +689,34 @@ class AreaPicker extends Component
      */
     private function registryResults(): Collection
     {
+        // The trigram search runs on every render of the list: an over-long
+        // text never reaches it.
+        if (! self::isWithinSearchLimit($this->search)) {
+            return new Collection;
+        }
+
         return app(CityRegistryService::class)->searchByName($this->search, self::REGISTRY_LIMIT);
+    }
+
+    /**
+     * Whether a typed text is short enough to be searched. An action that is
+     * handed a longer one is refused silently — only a tampered client sends
+     * one — and says so in the log, by field and length: never the text.
+     */
+    private static function isWithinSearchLimit(string $text, ?string $field = null): bool
+    {
+        if (mb_strlen(trim($text)) <= self::SEARCH_MAX_LENGTH) {
+            return true;
+        }
+
+        if ($field !== null) {
+            Log::info('area_picker.search_refused', [
+                'field' => $field,
+                'length' => mb_strlen($text),
+            ]);
+        }
+
+        return false;
     }
 
     /**

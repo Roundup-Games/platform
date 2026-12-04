@@ -1,4 +1,5 @@
 <?php
+
 return [
     'action_change_location' => 'Standort ändern',
     'action_change_your_area' => 'Gegend ändern',
@@ -94,7 +95,8 @@ return [
     'action_choose_place' => 'Auswählen',
     'content_no_place_matches' => 'Wir konnten diesen Ort nicht finden.',
     'action_use_name_as_entered' => '„:name“ wie eingegeben übernehmen',
-    'hint_place_typed_fallback' => 'Der Ort wird ohne Markierung auf der Karte gespeichert. Spieler sehen den Namen und die Adresse, die Du eingegeben hast.',
+    'hint_place_typed_fallback' => 'Wir wissen dann nicht, wo dieser Ort ist. Runden dort erscheinen deshalb nicht, wenn Spieler in der Nähe suchen, und nicht im Stadt-Hub. Spieler sehen den Namen und die Adresse, die Du eingegeben hast. Wähle lieber einen passenden Suchtreffer — er gibt dem Ort seine Position.',
     'content_place_created_on_save' => 'Neuer Ort — wird beim Speichern angelegt',
     'error_place_no_longer_available' => 'Der gewählte Ort ist nicht mehr verfügbar. Bitte wähle ihn erneut aus.',
+    'error_place_not_chosen' => 'Suche den Ort zuerst und wähle ihn aus, oder übernimm den Namen wie eingegeben.',
 ];

@@ -126,6 +126,53 @@ it('keeps a merged tombstone', function () {
     expect(Location::withoutGlobalScope('unmerged')->whereKey($tombstone->id)->exists())->toBeTrue();
 });
 
+it('keeps a managed venue that is not verified and that nothing references', function () {
+    // An approved claim hands a venue to a manager without verifying it, and
+    // the manager is what keeps its public page up (Location::scopePublicVenuePage
+    // reads is_verified or managed_by). To the prune it looked like any other
+    // unverified, unreferenced row: a nightly run took the public URL and the
+    // venue's reviews (a morph with no cascade) with it.
+    $venue = Location::factory()->managedBy(User::factory()->create())->create([
+        'name' => 'Claimed Venue Without Sessions',
+        'city' => 'Somewhere',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    // The same row without a manager is the orphan the prune exists for, in
+    // the same run: the manager is the only difference between the two.
+    Location::factory()->create([
+        'source' => 'venue',
+        'is_verified' => false,
+        'name' => 'Unmanaged Orphan',
+        'city' => 'Nowhere',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    $this->artisan('locations:prune-orphans')
+        ->expectsOutput('Deleted 1 orphan location(s).')
+        ->assertSuccessful();
+
+    expect(Location::where('name', 'Unmanaged Orphan')->exists())->toBeFalse()
+        ->and(Location::whereKey($venue->id)->exists())->toBeTrue()
+        ->and(Location::publicVenuePage()->whereKey($venue->id)->exists())->toBeTrue();
+});
+
+it('lists a managed venue in no dry run', function () {
+    // The operator glances at this list before the production prune runs; a
+    // public venue must not be on it.
+    Location::factory()->managedBy(User::factory()->create())->create([
+        'name' => 'Claimed Venue Without Sessions',
+        'city' => 'Somewhere',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    $this->artisan('locations:prune-orphans', ['--dry-run' => true])
+        ->expectsOutput('No orphan locations found.')
+        ->assertSuccessful();
+
+    expect(Location::where('name', 'Claimed Venue Without Sessions')->exists())->toBeTrue();
+});
+
 it('respects hours option for age cutoff', function () {
     // Create an orphan that's 12 hours old
     Location::factory()->create([

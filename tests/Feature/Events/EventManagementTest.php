@@ -745,8 +745,9 @@ describe('ManageEvent — place chosen in the picker', function () {
             ->and($place->source)->toBe('venue')
             ->and($event->refresh()->location_id)->toBe($place->getKey())
             ->and($event->venue_name)->toBe('My Spot')
-            ->and($event->venue_address)->toBe('12 Side St, Berlin')
-            ->and($event->city)->toBeNull();
+            // The typed city is kept apart from the street, as a candidate would carry it.
+            ->and($event->venue_address)->toBe('12 Side St')
+            ->and($event->city)->toBe('Berlin');
 
         // Saving again without touching the picker creates nothing more.
         $component->call('save')->assertHasNoErrors();
@@ -833,6 +834,7 @@ describe('ManageEvent — place chosen in the picker', function () {
                 'basis' => 'identity',
                 'tombstone_id' => null,
                 'identity_claimed' => false,
+                'coordinates_adopted' => false,
             ]);
     });
 

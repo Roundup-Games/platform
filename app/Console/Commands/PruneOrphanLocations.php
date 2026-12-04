@@ -10,12 +10,20 @@ use Illuminate\Support\Facades\Log;
 /**
  * The orphan prune (D361; M086/S05-T05). Scheduled daily in routes/console.php.
  *
- * A candidate is a location that is neither verified nor a merged tombstone,
- * that is older than the grace period (--hours, 24 by default) and that no
- * game, campaign or event references — whatever its source. The grace
- * period protects a place created moments before its game is saved; a
- * verified venue is never a candidate, and a tombstone keeps resolving to its
- * surviving venue (D358).
+ * A candidate is a location that is neither verified, a merged tombstone
+ * nor managed, that is older than the grace period (--hours, 24 by
+ * default) and that no game, campaign or event references — whatever its
+ * source. The grace period protects a place created moments before its
+ * game is saved; a verified venue is never a candidate, a tombstone keeps
+ * resolving to its surviving venue (D358), and a managed venue keeps its
+ * public page: an approved claim hands a venue to a manager without
+ * verifying it (VenueClaimService::approveClaim), and that manager is what
+ * makes its page public (Location::scopePublicVenuePage) — its reviews hang
+ * off it, and its URL is in the sitemap. Such a row is a place somebody is
+ * responsible for, not an orphan; deleting it would 404 a public URL and
+ * orphan the reviews (the morph has no cascade). Whether the lifecycle
+ * calls it `suggested` is D358's open wording question; the prune does not
+ * wait for it.
  *
  * Rows are deleted one by one as models, so the deleting hook runs: a deleted
  * survivor takes its tombstones with it instead of handing them back their
@@ -29,7 +37,7 @@ class PruneOrphanLocations extends Command
                             {--dry-run : Show what would be deleted without deleting}
                             {--hours=24 : Only delete orphans older than this many hours}';
 
-    protected $description = 'Remove unverified locations that no game, campaign or event references';
+    protected $description = 'Remove unverified, unmanaged locations that no game, campaign or event references';
 
     public function handle(): int
     {
@@ -44,10 +52,14 @@ class PruneOrphanLocations extends Command
         $cutoff = now()->subHours($hours);
 
         // The `unmerged` global scope already hides tombstones; the clause is
-        // spelled out anyway because this query ends in a delete.
+        // spelled out anyway because this query ends in a delete. A managed
+        // venue is a public place with a manager (the claim path), never an
+        // orphan — verified and managed are the two states that give a venue
+        // a public page, and only the first was exempt until now.
         $orphans = Location::query()
             ->where('is_verified', false)
             ->whereNull('merged_into_id')
+            ->whereNull('managed_by')
             ->where('created_at', '<', $cutoff)
             ->whereDoesntHave('games')
             ->whereDoesntHave('events')

@@ -42,7 +42,7 @@
                     <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg" style="font-variation-settings: 'FILL' 1" aria-hidden="true">search</span>
                     <input type="text"
                            wire:model="venueQuery"
-                           wire:keydown.enter="searchVenues"
+                           wire:keydown.enter.prevent="searchVenues"
                            placeholder="{{ __('venues.placeholder_search_venues') }}"
                            class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant text-sm" />
                 </div>
@@ -112,7 +112,7 @@
                     </label>
                     <input type="text" id="vp-place-name"
                            wire:model="placeName"
-                           wire:keydown.enter="searchPlace"
+                           wire:keydown.enter.prevent="searchPlace"
                            placeholder="{{ __('location.placeholder_place_name') }}"
                            class="w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant" />
                     @error('placeName') <p class="mt-1 text-sm text-error">{{ $message }}</p> @enderror

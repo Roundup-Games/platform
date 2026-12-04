@@ -135,6 +135,12 @@
                         {{ __('location.action_choose_a_different_area') }}
                     </button>
                 </div>
+
+                {{-- The refinement of the suggested hub, named as one. The one tap above stays at hub precision (D353); this is the way to a neighborhood that used to hide behind "Choose a different area". --}}
+                <button type="button" wire:click="refineSuggestion"
+                        class="block text-sm text-on-surface-variant hover:text-primary transition-colors">
+                    {{ __('location.heading_pin_your_neighborhood') }}
+                </button>
             </div>
         @endif
 

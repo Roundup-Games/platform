@@ -31,9 +31,11 @@ use Spatie\Translatable\HasTranslations;
  * resolution); intro is translatable hero copy. region_prefix records the
  * first three characters of the centroid's geohash cell (geohash_4). The
  * snapshot columns are kept fresh by the scheduled cityhubs:recompute
- * command; members_count among them is the admin's view of how many
- * members are based in the city, while the hub page reads the count from
- * CityDirectoryService's cached resolution.
+ * command; members_count among them is how many members are based in the
+ * city at the last recompute — the admin's view, and the second key of the
+ * area screen's ranked hub list (HomeAreaHint), where a rank may lag a
+ * member's move by one recompute — while the hub page reads the count live
+ * from CityDirectoryService's cached resolution.
  *
  * Slugs are a frozen public URL contract (/cities/{slug}). A new city
  * takes the bare slug of its name when that is free; when another city

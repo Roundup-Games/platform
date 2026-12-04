@@ -33,8 +33,9 @@ use Throwable;
  *      2. the legacy Nominatim place_id, when the candidate carries one;
  *      3. exact name, address and city — case- and whitespace-insensitive.
  *    A matched tombstone resolves to its survivor and never creates a row.
- *    A matched row without an identity takes the candidate's, so the next
- *    search finds it at step 1. No match creates one suggested row with
+ *    A matched row takes what it lacks of the candidate — its identity, so
+ *    the next search finds it at step 1, and the coordinates a place typed
+ *    by hand never had. No match creates one suggested row with
  *    source 'venue'; it is never public until an admin, a proposal or a claim
  *    verifies it.
  *
@@ -230,6 +231,7 @@ class VenueIntakeService
 
         $created = false;
         $identityClaimed = false;
+        $placed = false;
 
         try {
             // Each write sits in a savepoint: a unique violation must not
@@ -239,9 +241,17 @@ class VenueIntakeService
                 $row = DB::transaction(fn () => $this->createSuggestedRow($facts));
                 $location = $row;
                 $created = true;
-            } elseif ($facts['identity'] !== null && $location->osm_id === null) {
-                DB::transaction(fn () => $this->claimIdentity($location, $facts['identity']));
-                $identityClaimed = true;
+            } else {
+                // What a matched row still lacks of the candidate: its
+                // identity, or the coordinates a typed place never had.
+                $adoption = self::adoptionFor($location, $facts);
+
+                if ($adoption !== []) {
+                    $identityClaimed = isset($adoption['osm_id']);
+                    $placed = isset($adoption['latitude']);
+
+                    DB::transaction(fn () => $this->adopt($location, $adoption));
+                }
             }
         } catch (UniqueConstraintViolationException $e) {
             // Lost a race: another save gave a live row this identity between
@@ -256,12 +266,14 @@ class VenueIntakeService
             $location = self::survivorOf($rival);
             $created = false;
             $identityClaimed = false;
+            $placed = false;
             $basis = self::MATCH_IDENTITY;
             $tombstoneId = $location->is($rival) ? null : $rival->getKey();
         }
 
+        // After the caller's commit, and outside any transaction — see linkToHub().
         if (self::hasCoordinates($location) && ($created || $location->city_id === null)) {
-            $this->linkToHub($location);
+            DB::afterCommit(fn () => $this->linkToHub($location));
         }
 
         $ids = ['location_id' => $location->getKey(), 'user_id' => $userId];
@@ -283,6 +295,7 @@ class VenueIntakeService
                 'basis' => $basis,
                 'tombstone_id' => $tombstoneId,
                 'identity_claimed' => $identityClaimed,
+                'coordinates_adopted' => $placed,
             ]);
         }
 
@@ -420,26 +433,80 @@ class VenueIntakeService
     }
 
     /**
-     * Give a row without an identity the candidate's, so the next search for
-     * the same place finds it at the first step.
+     * What a matched row takes from the candidate: the identity when the row
+     * has none, so the next search finds it at the first step; and, for a
+     * place that was typed by hand and so saved without coordinates, the
+     * coordinates with the postal code and the country — and the city when
+     * the row has none — so the place is found by proximity and linked to its
+     * hub from now on. The name and the address stay as they are: the match
+     * was exact on those.
      *
-     * @param  Identity  $identity
+     * @param  Facts  $facts
+     * @return array<string, mixed>
      */
-    private function claimIdentity(Location $location, array $identity): void
+    private static function adoptionFor(Location $location, array $facts): array
     {
-        $location->forceFill($identity)->save();
+        $adoption = [];
+
+        if ($facts['identity'] !== null && $location->osm_id === null) {
+            $adoption = $facts['identity'];
+        }
+
+        if (! self::hasCoordinates($location) && $facts['latitude'] !== null && $facts['longitude'] !== null) {
+            $adoption = [
+                ...$adoption,
+                ...array_filter([
+                    'latitude' => $facts['latitude'],
+                    'longitude' => $facts['longitude'],
+                    'postal_code' => self::whenBlank($location->postal_code, $facts['postal_code']),
+                    'country' => self::whenBlank($location->country, $facts['country']),
+                    'city' => self::whenBlank($location->city, $facts['city']),
+                ], fn (mixed $value): bool => $value !== null),
+            ];
+        }
+
+        return $adoption;
+    }
+
+    /**
+     * Write what a matched row adopts from a candidate.
+     *
+     * @param  array<string, mixed>  $adoption
+     */
+    private function adopt(Location $location, array $adoption): void
+    {
+        $location->forceFill($adoption)->save();
+    }
+
+    /**
+     * The candidate's value when the row's is blank, else null (nothing to write).
+     */
+    private static function whenBlank(?string $current, ?string $candidate): ?string
+    {
+        return $current === null || trim($current) === '' ? $candidate : null;
     }
 
     /**
      * Link a place to its hub — the only network step, and a best-effort one:
      * a failed link is logged and leaves the place saved without a hub. The
-     * savepoint keeps a registry write that lost a race from poisoning a
-     * caller's transaction.
+     * next intake on the same row links it again.
+     *
+     * Runs once the caller's transaction has committed, and outside any
+     * transaction, for two reasons. The link can wait up to three seconds
+     * for a geocoder slot and then call it: none of that belongs inside the
+     * save's transaction, which would hold its locks and its connection
+     * throughout. And the registry's recovery from a lost race needs plain
+     * statements: a second save resolving a new city at the same instant
+     * gets a unique violation on its INSERT and re-reads the row that won
+     * (CityRegistryService::findOrCreateCanonical) — inside a transaction
+     * the failed INSERT would have aborted it, and the re-read would fail.
+     * DB::afterCommit() runs at once when no transaction is open, and drops
+     * the link with a save that is rolled back.
      */
     private function linkToHub(Location $location): void
     {
         try {
-            DB::transaction(fn () => $this->registry->linkToCity($location));
+            $this->registry->linkToCity($location);
         } catch (Throwable $e) {
             Log::warning('venue_intake.hub_link_failed', [
                 'location_id' => $location->getKey(),
@@ -484,19 +551,34 @@ class VenueIntakeService
     }
 
     /**
-     * What a host typed when the geocoder found nothing: a name, an address
-     * text, and no identity, coordinates or city.
+     * What a host typed when the geocoder found nothing: a name, a street
+     * address, the city when one was typed, and no identity or coordinates.
+     *
+     * The pickers fold the typed city into the address text ("Torstraße 1,
+     * Berlin"): the row keeps them apart, the way a geocoder candidate
+     * carries them, so the next candidate for the place matches the typed row
+     * instead of creating a second one. The last comma-separated part is the
+     * city; an address with no comma has none. The text is a label, never an
+     * identity (D357): a split that guesses wrong costs a match, never one.
      *
      * @return Facts
      */
     private static function typedTextFacts(?string $name, ?string $address): array
     {
+        $address = self::text($address);
+        $city = null;
+
+        if ($address !== null && preg_match('/^(.+),\s*([^,]+)$/u', $address, $parts) === 1) {
+            $address = self::text($parts[1]);
+            $city = self::text($parts[2]);
+        }
+
         return [
             'identity' => null,
             'place_id' => null,
             'name' => self::text($name) ?? '',
-            'address' => self::text($address),
-            'city' => null,
+            'address' => $address,
+            'city' => $city,
             'postal_code' => null,
             'country' => null,
             'latitude' => null,
