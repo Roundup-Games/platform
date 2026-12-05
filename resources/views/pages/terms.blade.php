@@ -134,6 +134,32 @@
         </div>
     </section>
 
+    {{-- ── Venues and public venue pages ────────────────────────────── --}}
+    <section class="py-16 sm:py-20 bg-surface-container-low">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6">
+            <h2 class="text-3xl sm:text-4xl font-heading font-bold tracking-tight text-on-surface mb-6">
+                {{ __('terms.heading_venues') }}
+            </h2>
+            <div class="space-y-4 text-on-surface-variant leading-relaxed">
+                <p>{{ __('terms.content_venues_1') }}</p>
+                <p>{{ __('terms.content_venues_2') }}</p>
+            </div>
+        </div>
+    </section>
+
+    {{-- ── Campaign charters ────────────────────────────── --}}
+    <section class="py-16 sm:py-20 bg-surface">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6">
+            <h2 class="text-3xl sm:text-4xl font-heading font-bold tracking-tight text-on-surface mb-6">
+                {{ __('terms.heading_charters') }}
+            </h2>
+            <div class="space-y-4 text-on-surface-variant leading-relaxed">
+                <p>{{ __('terms.content_charters_1') }}</p>
+                <p>{{ __('terms.content_charters_2') }}</p>
+            </div>
+        </div>
+    </section>
+
     {{-- ── Platform License ──────────────────────────────────── --}}
     <section class="py-16 sm:py-20 bg-surface-container-low">
         <div class="max-w-3xl mx-auto px-4 sm:px-6">
@@ -165,6 +191,34 @@
                 <p>{{ __('terms.content_subscriptions_1') }}</p>
                 <p>{{ __('terms.content_subscriptions_2') }}</p>
                 <p>{{ __('terms.content_subscriptions_3') }}</p>
+            </div>
+        </div>
+    </section>
+
+    {{-- ── Events, tickets and fees ────────────────────────────── --}}
+    <section class="py-16 sm:py-20 bg-surface-container-low">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6">
+            <h2 class="text-3xl sm:text-4xl font-heading font-bold tracking-tight text-on-surface mb-6">
+                {{ __('terms.heading_events') }}
+            </h2>
+            <div class="space-y-4 text-on-surface-variant leading-relaxed">
+                <p>{{ __('terms.content_events_1') }}</p>
+                <p>{{ __('terms.content_events_2') }}</p>
+                <p>{{ __('terms.content_events_3') }}</p>
+            </div>
+        </div>
+    </section>
+
+    {{-- ── Connected accounts and AI agents ────────────────────────────── --}}
+    <section class="py-16 sm:py-20 bg-surface">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6">
+            <h2 class="text-3xl sm:text-4xl font-heading font-bold tracking-tight text-on-surface mb-6">
+                {{ __('terms.heading_connections') }}
+            </h2>
+            <div class="space-y-4 text-on-surface-variant leading-relaxed">
+                <p>{{ __('terms.content_connections_1') }}</p>
+                <p>{{ __('terms.content_connections_2') }}</p>
+                <p>{{ __('terms.content_connections_3') }}</p>
             </div>
         </div>
     </section>
