@@ -52,7 +52,7 @@
             @if (request()->routeIs('city-hubs.show') && isset($navCities))
                 @foreach ($navCities as $city)
                     @if (request()->route('slug') === $city['slug'])
-                        @php($currentCity = $city['city'])
+                        @php($currentCity = \App\Support\LocalizedName::for($city['names'] ?? [], $city['city']))
                     @endif
                 @endforeach
             @endif

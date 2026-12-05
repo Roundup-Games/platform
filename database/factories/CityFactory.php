@@ -85,6 +85,19 @@ class CityFactory extends Factory
     }
 
     /**
+     * What OpenStreetMap calls the city in each language (D390) — the
+     * state CityRegistryService leaves an identified hub in.
+     *
+     * @param  array<string, string>  $names  locale => name
+     */
+    public function localized(array $names): static
+    {
+        return $this->state(fn (): array => [
+            'display_name' => $names,
+        ]);
+    }
+
+    /**
      * Featured — surfaces the city on the /discover featured-cities rail.
      */
     public function featured(): static

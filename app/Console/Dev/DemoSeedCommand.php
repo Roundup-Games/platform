@@ -56,12 +56,16 @@ class DemoSeedCommand extends Command
      * under a suffixed slug, the split registry the rebuild exists to remove.
      * (Relation ids as Nominatim returned them on 2026-12-04.)
      *
-     * @var array<string, array{lat: float, lng: float, osm_id: int, wikidata_id: string}>
+     * `names` is what OpenStreetMap calls the city in each language (D390),
+     * pinned for the one hub whose names differ; a hub without it is shown
+     * under its registry name everywhere.
+     *
+     * @var array<string, array{lat: float, lng: float, osm_id: int, wikidata_id: string, names?: array<string, string>}>
      */
     private const HOME_HUBS = [
         'Berlin' => ['lat' => 52.5173885, 'lng' => 13.3951309, 'osm_id' => 62422, 'wikidata_id' => 'Q64'],
         'Hamburg' => ['lat' => 53.5501721, 'lng' => 10.0013165, 'osm_id' => 62782, 'wikidata_id' => 'Q1055'],
-        'München' => ['lat' => 48.1371079, 'lng' => 11.5753822, 'osm_id' => 62428, 'wikidata_id' => 'Q1726'],
+        'München' => ['lat' => 48.1371079, 'lng' => 11.5753822, 'osm_id' => 62428, 'wikidata_id' => 'Q1726', 'names' => ['en' => 'Munich', 'de' => 'München']],
     ];
 
     // ── Runtime state ──────────────────────────────────────────────
@@ -1275,6 +1279,7 @@ class DemoSeedCommand extends Command
             'wikidata_id' => $centre['wikidata_id'],
             'latitude' => $centre['lat'],
             'longitude' => $centre['lng'],
+            ...(isset($centre['names']) ? ['display_name' => $centre['names']] : []),
         ];
 
         $slug = $identity['slug'];

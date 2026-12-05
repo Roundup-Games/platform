@@ -85,10 +85,10 @@
                 <div class="mt-4 flex flex-wrap gap-2">
                     @foreach ($featuredCities as $featuredCity)
                         <a href="{{ route('city-hubs.show', ['locale' => app()->getLocale(), 'slug' => $featuredCity->slug]) }}" wire:navigate
-                           aria-label="{{ __('discovery.action_view_city_hub', ['city' => $featuredCity->city]) }}"
+                           aria-label="{{ __('discovery.action_view_city_hub', ['city' => $featuredCity->displayNameFor(app()->getLocale())]) }}"
                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-surface-container-low border border-outline-variant/15 text-on-surface hover:border-primary/40 hover:text-primary transition-all">
                             <span class="material-symbols-outlined text-base" aria-hidden="true">location_city</span>
-                            {{ $featuredCity->city }}
+                            {{ $featuredCity->displayNameFor(app()->getLocale()) }}
                         </a>
                     @endforeach
                 </div>

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\City;
+use App\Models\CityAlias;
 use App\Models\CityCell;
 use App\Models\Location;
 use App\Services\CityMergeService;
@@ -8,6 +9,7 @@ use App\Services\CityRegistryService;
 use App\Services\SeoCacheService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -280,7 +282,7 @@ describe('resolveForCell', function () {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
             // The centre of u33dc, cut to two decimals — never the venue's own position.
-            return $query === ['lat' => '52.54', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1'];
+            return $query === ['lat' => '52.54', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'namedetails' => '1'];
         });
     });
 
@@ -469,5 +471,127 @@ describe('the registry schema', function () {
         expect(City::count())->toBe(3)
             ->and(City::query()->where('osm_id', 62422)->count())->toBe(1)
             ->and(City::query()->whereNull('osm_id')->count())->toBe(2);
+    });
+});
+
+//
+// Names per language (D390). OpenStreetMap calls München "Munich" in English
+// and "München" in German; the registry keeps both on the hub and teaches
+// the alias book every spelling the hub was not keyed on.
+//
+
+/**
+ * The lookup GeocodingService returns for Munich, names included.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function localizedMunichLookup(array $overrides = []): array
+{
+    return array_merge([
+        'osm_type' => 'relation',
+        'osm_id' => 62428,
+        'osm_class' => 'boundary',
+        'wikidata_id' => 'Q1726',
+        'name' => 'München',
+        'names' => ['en' => 'Munich', 'de' => 'München'],
+        'country_code' => 'DEU',
+        'latitude' => 48.1375,
+        'longitude' => 11.575,
+    ], $overrides);
+}
+
+describe('names per language', function () {
+    it('gives a new hub its names and teaches the alias book the names it was not keyed on', function () {
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(localizedMunichLookup());
+
+        // SlugService spells the umlaut out (muenchen); CityNormalizer folds it
+        // (munchen) — which is why the typed forms need the alias book.
+        expect($city->slug)->toBe('muenchen')
+            ->and($city->displayNames())->toEqual(['en' => 'Munich', 'de' => 'München'])
+            ->and($city->displayName('de'))->toBe('München')
+            ->and($city->displayName('en'))->toBe('Munich')
+            // The aliases the hub learned: only the English name — its own
+            // name and slug already answer to "München" and "Muenchen".
+            ->and(CityAlias::query()->where('city_id', $city->id)->pluck('alias', 'normalized_key')->all())
+            ->toBe(['munich' => 'Munich'])
+            ->and(CityAlias::query()->where('normalized_key', 'munich')->value('source'))->toBe('canonical');
+    });
+
+    it('gives a legacy hub keyed on a translation its names, and a typed translation then finds it without a request', function () {
+        canonicalFakeRefusesEveryRequest('A typed translation must resolve in the registry.');
+
+        // The production shape: a row typed as "Munich" before the hub had an identity.
+        $legacy = City::factory()->create(['slug' => 'munich', 'city' => 'Munich', 'country' => 'DEU']);
+
+        $row = app(CityRegistryService::class)->adoptCanonical($legacy, localizedMunichLookup());
+
+        expect($row->fresh()->displayNames())->toEqual(['en' => 'Munich', 'de' => 'München'])
+            ->and(CityAlias::query()->where('normalized_key', 'munchen')->value('city_id'))->toBe($row->id)
+            ->and(app(CityRegistryService::class)->searchByName('München', 1)->first()?->is($row))->toBeTrue()
+            ->and(app(CityRegistryService::class)->searchByName('Muenchen', 1)->first()?->is($row))->toBeTrue();
+
+        Http::assertNothingSent();
+    });
+
+    it('never overwrites a name an admin curated', function () {
+        $legacy = City::factory()->create([
+            'slug' => 'munich',
+            'city' => 'Munich',
+            'country' => 'DEU',
+            'display_name' => ['de' => 'München (Landeshauptstadt)'],
+        ]);
+
+        $row = app(CityRegistryService::class)->adoptCanonical($legacy, localizedMunichLookup());
+
+        expect($row->fresh()->displayNames())->toEqual([
+            'de' => 'München (Landeshauptstadt)',
+            'en' => 'Munich',
+        ]);
+    });
+
+    it('leaves an alias key another hub holds alone', function () {
+        $berlin = createHubCity('Berlin', 52.5173885, 13.3951309);
+        CityAlias::query()->create(['normalized_key' => 'munich', 'city_id' => $berlin->id, 'alias' => 'Munich', 'source' => 'merge']);
+
+        $city = app(CityRegistryService::class)->findOrCreateCanonical(localizedMunichLookup());
+
+        expect(CityAlias::query()->where('normalized_key', 'munich')->pluck('city_id')->all())->toBe([$berlin->id])
+            ->and(CityAlias::query()->where('city_id', $city->id)->count())->toBe(0);
+    });
+
+    it('changes nothing for a lookup from a cache written before names existed', function () {
+        $legacy = City::factory()->create(['slug' => 'munchen', 'city' => 'München', 'country' => 'DEU']);
+
+        $row = app(CityRegistryService::class)->adoptCanonical($legacy, Arr::except(localizedMunichLookup(), ['names']));
+
+        expect($row->fresh()->displayNames())->toBe([])
+            ->and(CityAlias::query()->count())->toBe(0);
+    });
+
+    it('finds a hub by a typed translation with no alias at all, by its display name', function () {
+        canonicalFakeRefusesEveryRequest('A display name must resolve in the registry.');
+
+        createHubCity('Munich', 48.1351, 11.5820, ['slug' => 'munich', 'display_name' => ['de' => 'München']]);
+
+        expect(app(CityRegistryService::class)->searchByName('Münc', 1)->first()?->slug)->toBe('munich');
+    });
+
+    it('names a hub that was identified before names existed, and only once', function () {
+        $hub = createHubCity('Munich', 48.1351, 11.5820, ['slug' => 'munich', 'osm_type' => 'R', 'osm_id' => 62428, 'wikidata_id' => 'Q1726']);
+
+        $registry = app(CityRegistryService::class);
+        $first = $registry->fillLocalizedName($hub, localizedMunichLookup());
+
+        expect($first)->toBe(['named' => true, 'aliases' => 1])
+            ->and($hub->fresh()->displayNames())->toEqual(['en' => 'Munich', 'de' => 'München'])
+            ->and(CityAlias::query()->where('normalized_key', 'munchen')->value('city_id'))->toBe($hub->id)
+            ->and($registry->fillLocalizedName($hub, localizedMunichLookup()))->toBe(['named' => false, 'aliases' => 0]);
+    });
+
+    it('refuses to name a hub with a lookup that names another city', function () {
+        $hub = createHubCity('Berlin', 52.5173885, 13.3951309, ['osm_type' => 'R', 'osm_id' => 62422]);
+
+        expect(fn () => app(CityRegistryService::class)->fillLocalizedName($hub, localizedMunichLookup()))
+            ->toThrow(InvalidArgumentException::class);
     });
 });

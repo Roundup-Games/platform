@@ -343,6 +343,9 @@ class AppServiceProvider extends ServiceProvider
                 ->map(fn (CitySummary $city): array => [
                     'slug' => $city->slug,
                     'city' => $city->city,
+                    // Names per language travel along: the list is cached across
+                    // locales, so the reader's language is chosen in the view (D390).
+                    'names' => $city->names,
                     'featured' => $city->featured,
                 ])
                 ->all();

@@ -55,6 +55,32 @@ describe('BrowseLocationResolver', function () {
         expect($resolved)->toEqual(['cell' => 'u33dc', 'lat' => 52.52, 'lng' => 13.405, 'label' => 'Berlin (DEU)']);
     });
 
+    it('names a registry city in the language of the reader, for a typed translation too', function () {
+        // The production shape: a row keyed on "Munich", with what OpenStreetMap
+        // calls it in each language (D390).
+        browse_registryCity([
+            'city' => 'Munich',
+            'slug' => 'munich',
+            'latitude' => 48.1372,
+            'longitude' => 11.5756,
+            'display_name' => ['en' => 'Munich', 'de' => 'München'],
+        ]);
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->never();
+        app()->instance(GeocodingService::class, $geocoder);
+
+        app()->setLocale('de');
+        $german = app(BrowseLocationResolver::class)->resolve('München');
+
+        app()->setLocale('en');
+        $english = app(BrowseLocationResolver::class)->resolve('München');
+
+        // The typed translation resolves in the registry, to the same cell, under each language's name.
+        expect($german)->toEqual(['cell' => 'u281z', 'lat' => 48.1372, 'lng' => 11.5756, 'label' => 'München (DEU)'])
+            ->and($english['label'])->toBe('Munich (DEU)')
+            ->and($english['cell'])->toBe('u281z');
+    });
+
     it('finds a registry city by a normalised name, as the area screen does', function () {
         browse_registryCity(['city' => 'München', 'slug' => 'munchen', 'latitude' => 48.1372, 'longitude' => 11.5756]);
 

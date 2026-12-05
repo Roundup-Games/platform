@@ -6,7 +6,6 @@ use App\Models\City;
 use App\Models\CityAlias;
 use App\Models\CityCell;
 use App\Models\Location;
-use App\Support\CityNormalizer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,27 +37,37 @@ class CityMergeService
 
         DB::transaction(function () use ($source, $target): void {
             // Alias spellings the target learns: the source's canonical
-            // name and every geocoder variant its locations carried.
+            // name, every geocoder variant its locations carried, its slug
+            // and its names per language. Keys that already resolve to the
+            // target or to another hub are skipped there — first rule wins.
             $spellings = collect([$source->city])
                 ->merge($source->locations()->distinct()->pluck('city'))
                 ->push($source->slug)
+                ->merge(array_values($source->displayNames()))
                 ->filter(fn ($name): bool => is_string($name) && $name !== '')
                 ->unique()
                 ->values();
 
-            foreach ($spellings as $spelling) {
-                $key = CityNormalizer::key($spelling);
+            $aliasesCreated = app(CityAliasService::class)
+                ->learn($target, $spellings->all(), CityAliasService::SOURCE_MERGE);
 
-                // Skip spellings that already resolve to the target or
-                // another existing alias — first rule wins.
-                if ($key === CityNormalizer::key($target->city) || $target->slug === $key) {
-                    continue;
+            // A language the target had no name for takes the source's. Read
+            // the row fresh and save only that column: the caller's instance
+            // may be stale, and nothing else of the target changes here.
+            $freshTarget = $target->fresh();
+
+            if ($freshTarget !== null) {
+                $targetNames = $freshTarget->displayNames();
+
+                foreach ($source->displayNames() as $locale => $name) {
+                    if (! isset($targetNames[$locale])) {
+                        $freshTarget->setTranslation('display_name', $locale, $name);
+                    }
                 }
 
-                CityAlias::firstOrCreate(
-                    ['normalized_key' => $key, 'city_id' => $target->getKey()],
-                    ['alias' => $spelling, 'source' => 'merge'],
-                );
+                if ($freshTarget->isDirty('display_name')) {
+                    $freshTarget->save();
+                }
             }
 
             // Absorb aliases that pointed at the source.
@@ -98,7 +107,7 @@ class CityMergeService
                 'target_slug' => $target->slug,
                 'locations_moved' => $moved,
                 'members_moved' => $membersMoved,
-                'aliases_created' => $spellings->count(),
+                'aliases_created' => $aliasesCreated,
             ]);
 
             // Fresh state for both hub caches + the cities sitemap.

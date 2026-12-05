@@ -361,7 +361,7 @@ describe('setting a neighborhood', function () {
         // Two lookups, both for the cell's centre and for nothing finer:
         // the city at two decimals, the district at three.
         expect(homeAreaSentQueries())->toBe([
-            ['lat' => '52.49', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1'],
+            ['lat' => '52.49', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'namedetails' => '1'],
             ['lat' => '52.493', 'lon' => '13.425', 'zoom' => '13', 'format' => 'jsonv2'],
         ]);
 

@@ -74,14 +74,15 @@ class BrowseLocationResolver
     }
 
     /**
-     * A registry city that carries a centroid: the centroid and the curated
-     * name. Callers check the centroid first.
+     * A registry city that carries a centroid: the centroid and its name in
+     * the reader's language (the registry name when it has none). Callers
+     * check the centroid first.
      *
      * @return BrowseLocation
      */
     private function fromCity(City $city): array
     {
-        return $this->fromPoint((float) $city->latitude, (float) $city->longitude, $this->labelFor($city->city, $city->country));
+        return $this->fromPoint((float) $city->latitude, (float) $city->longitude, $this->labelFor($city->displayName(), $city->country));
     }
 
     /**

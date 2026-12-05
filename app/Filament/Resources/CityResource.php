@@ -92,6 +92,16 @@ class CityResource extends Resource
                             ]),
                     ]),
 
+                Section::make('Display name')
+                    ->description('How the hub is named in each language (D390). Filled from OpenStreetMap when the hub took its identity; a language left empty falls back to the registry name. Edit it per locale with the switcher.')
+                    ->schema([
+                        TextInput::make('display_name')
+                            ->label('Name in this language')
+                            ->maxLength(120)
+                            ->columnSpanFull()
+                            ->helperText('What readers of this language see — "München" in German, "Munich" in English. Empty = the registry name.'),
+                    ]),
+
                 Section::make('Visibility')
                     ->schema([
                         Grid::make(2)

@@ -309,7 +309,7 @@ describe('the suggestion', function () {
 
         // One lookup: the cell's centre at two decimals — never anything finer.
         expect(areaPickerSentRequests())->toBe([
-            ['lat' => '52.49', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1'],
+            ['lat' => '52.49', 'lon' => '13.43', 'zoom' => '10', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'namedetails' => '1'],
         ]);
         expect(CityCell::query()->find('u33d9')?->city_id)->toBe($berlin->id)
             ->and($component->instance()->hintSource)->toBe(HomeAreaHint::SOURCE_DEVICE_CELL)
@@ -512,6 +512,32 @@ describe('choosing from the list', function () {
         Http::assertNothingSent();
     });
 
+    it('names the hubs of the list in the language of the reader, and finds a hub typed under its other name', function () {
+        app()->setLocale('de');
+        // The production shape: a row keyed on "Munich", with what OpenStreetMap
+        // calls it in each language (D390).
+        createHubCity('Munich', 48.1375, 11.575, [
+            'slug' => 'munich',
+            'display_name' => ['en' => 'Munich', 'de' => 'München'],
+        ]);
+        createHubCity('Berlin', 52.5173885, 13.3951309);
+        areaPickerRefuseEveryRequest();
+
+        // Four letters in, the list already offers the hub — named in German.
+        $component = Livewire::actingAs(areaPickerMember())->test(AreaPicker::class)
+            ->set('search', 'Münc')
+            ->call('searchRegistry');
+
+        expect(areaPickerListboxHtml($component))->toContain('München')->not->toContain('Munich');
+
+        // The exact German name needs no similarity at all.
+        $component->set('search', 'München')->call('searchRegistry');
+
+        expect(areaPickerListboxHtml($component))->toContain('München');
+
+        Http::assertNothingSent();
+    });
+
     it('offers elsewhere candidates from ONE geocoder search, restricted to the hinted country', function () {
         areaPickerBerlin();
         areaPickerFakeNominatim(search: [
@@ -534,7 +560,7 @@ describe('choosing from the list', function () {
         // Exactly one request, narrowed to the country the hint gave (alpha-3 in, alpha-2 on the wire).
         Http::assertSentCount(1);
         expect(areaPickerSentRequests())->toBe([
-            ['q' => 'Hamburg', 'limit' => '5', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'countrycodes' => 'de'],
+            ['q' => 'Hamburg', 'limit' => '5', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'namedetails' => '1', 'countrycodes' => 'de'],
         ]);
 
         // Picking one resolves it into the registry — and makes no second geocoder call.
@@ -694,7 +720,7 @@ describe('refining to a neighborhood', function () {
         Http::assertSentCount(1);
         $request = areaPickerSentRequests()[0];
         expect(Arr::except($request, ['viewbox']))->toBe([
-            'q' => 'Kreuzberg', 'limit' => '5', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'bounded' => '1',
+            'q' => 'Kreuzberg', 'limit' => '5', 'format' => 'jsonv2', 'addressdetails' => '1', 'extratags' => '1', 'namedetails' => '1', 'bounded' => '1',
         ]);
         [$minLng, $minLat, $maxLng, $maxLat] = array_map('floatval', explode(',', $request['viewbox']));
         expect(round($minLat, 3))->toBe(52.293)

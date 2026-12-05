@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 
 /**
  * Geocoding service for address → lat/lng conversion.
@@ -23,7 +24,12 @@ use Illuminate\Support\Sleep;
  * app's ISO alpha-3 on both sides of this class (D173). No log line written
  * here carries a query, an address or a coordinate.
  *
- * @phpstan-type City array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, country_code: string|null, latitude: float, longitude: float}
+ * A city comes back with its names per supported language (D390): the
+ * request asks for namedetails, and the City shape carries `name:<locale>`
+ * — or the local `name` where a language has none. lookupCities() fetches
+ * the same for identities a hub already carries, many per request.
+ *
+ * @phpstan-type City array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, names: array<string, string>, country_code: string|null, latitude: float, longitude: float}
  * @phpstan-type Place array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, display_name: string, latitude: float, longitude: float, address: array<string, string>, addresstype: string|null, country_code: string|null, place_id: string|null}
  * @phpstan-type Bbox array{minLat: float, maxLat: float, minLng: float, maxLng: float}
  */
@@ -53,6 +59,23 @@ class GeocodingService
     private const SLOT_LOCK_SECONDS = 2;
 
     private const SEARCH_LIMIT = 5;
+
+    /**
+     * How many OSM ids one /lookup request carries (Nominatim's ceiling).
+     */
+    private const LOOKUP_LIMIT = 50;
+
+    /**
+     * Longest name stored per language — the back office's field limit.
+     */
+    private const NAME_MAX_LENGTH = 120;
+
+    /**
+     * The shape of a cached city. A city cached before names were part of
+     * the shape (D390) would answer without them for 30 days; a new prefix
+     * lets those entries expire unused.
+     */
+    private const CITY_CACHE_VERSION = 2;
 
     /** Address types Nominatim reports for a city-level object at zoom=10. */
     private const CITY_ADDRESS_TYPES = ['city', 'town', 'village', 'municipality', 'county'];
@@ -118,7 +141,7 @@ class GeocodingService
 
         return $this->rememberNullable(
             'reverse_city',
-            'geocode:city:'.md5("{$lat},{$lng}"),
+            'geocode:city:'.self::CITY_CACHE_VERSION.':'.md5("{$lat},{$lng}"),
             fn (): ?array => $this->cityOf($this->get('reverse_city', 'reverse', [
                 'lat' => $lat,
                 'lon' => $lng,
@@ -126,6 +149,7 @@ class GeocodingService
                 'format' => 'jsonv2',
                 'addressdetails' => 1,
                 'extratags' => 1,
+                'namedetails' => 1,
             ])),
             self::LONG_TTL,
         );
@@ -189,7 +213,7 @@ class GeocodingService
 
         return $this->rememberNullable(
             'search_cities',
-            self::lookupKey('geocode:cities:', $query, $countries),
+            self::lookupKey('geocode:cities:'.self::CITY_CACHE_VERSION.':', $query, $countries),
             function () use ($query, $countries): ?array {
                 $cities = [];
 
@@ -208,6 +232,53 @@ class GeocodingService
                 return $cities === [] ? null : $cities;
             },
         ) ?? [];
+    }
+
+    /**
+     * The cities behind OSM identities, in one request per LOOKUP_LIMIT ids:
+     * how a hub that already carries its identity learns what OpenStreetMap
+     * calls it in each language, without a search per hub (D390). /lookup
+     * answers only the ids it knows, in any order; match by the OSM triple.
+     * A chunk that fails, or gets no request slot, is simply absent.
+     *
+     * @param  array<int, array{osm_type: string, osm_id: int}>  $identities
+     * @return list<City>
+     */
+    public function lookupCities(array $identities): array
+    {
+        $ids = [];
+
+        foreach ($identities as $identity) {
+            $prefix = Str::upper(Str::substr($identity['osm_type'], 0, 1));
+
+            if (in_array($prefix, ['N', 'W', 'R'], true) && $identity['osm_id'] > 0) {
+                $ids[] = $prefix.$identity['osm_id'];
+            }
+        }
+
+        $cities = [];
+
+        foreach (array_chunk(array_values(array_unique($ids)), self::LOOKUP_LIMIT) as $chunk) {
+            /** @var list<City>|null $found */
+            $found = $this->rememberNullable(
+                'lookup_cities',
+                'geocode:lookup:'.self::CITY_CACHE_VERSION.':'.md5(implode(',', $chunk)),
+                fn (): ?array => $this->cityList($this->get('lookup_cities', 'lookup', [
+                    'osm_ids' => implode(',', $chunk),
+                    'format' => 'jsonv2',
+                    'addressdetails' => 1,
+                    'extratags' => 1,
+                    'namedetails' => 1,
+                ])),
+                self::LONG_TTL,
+            );
+
+            if ($found !== null) {
+                $cities = [...$cities, ...$found];
+            }
+        }
+
+        return $cities;
     }
 
     /**
@@ -474,6 +545,7 @@ class GeocodingService
             'format' => 'jsonv2',
             'addressdetails' => 1,
             'extratags' => 1,
+            'namedetails' => 1,
         ];
 
         if ($countryCodes !== []) {
@@ -537,6 +609,7 @@ class GeocodingService
         $countryCode = is_array($address) ? ($address['country_code'] ?? null) : null;
         $extratags = $result['extratags'] ?? null;
         $wikidata = is_array($extratags) ? ($extratags['wikidata'] ?? null) : null;
+        $namedetails = $result['namedetails'] ?? null;
 
         if (! is_string($osmType) || $osmType === '' || ! (is_int($osmId) || (is_string($osmId) && ctype_digit($osmId))) || ! is_numeric($lat) || ! is_numeric($lon)) {
             return null;
@@ -548,10 +621,72 @@ class GeocodingService
             'osm_class' => is_string($category) ? $category : '',
             'wikidata_id' => is_string($wikidata) && $wikidata !== '' ? $wikidata : null,
             'name' => is_string($name) ? $name : '',
+            'names' => self::namesOf(is_array($namedetails) ? $namedetails : []),
             'country_code' => Country::upgradeToAlpha3(is_string($countryCode) ? $countryCode : null),
             'latitude' => (float) $lat,
             'longitude' => (float) $lon,
         ];
+    }
+
+    /**
+     * Every city-level object of a Nominatim body, or null when there is
+     * none or the body is null (a failed call).
+     *
+     * @param  array<mixed>|null  $body
+     * @return list<City>|null
+     */
+    private function cityList(?array $body): ?array
+    {
+        if ($body === null) {
+            return null;
+        }
+
+        $cities = [];
+
+        foreach ($body as $result) {
+            if (is_array($result)) {
+                $city = $this->cityOf($result);
+
+                if ($city !== null) {
+                    $cities[] = $city;
+                }
+            }
+        }
+
+        return $cities === [] ? null : $cities;
+    }
+
+    /**
+     * What a result is called in each supported language: its `name:<locale>`
+     * from namedetails, or its local `name` where that language has no entry
+     * of its own — a town that is simply "Marl" everywhere.
+     *
+     * @param  array<mixed>  $namedetails
+     * @return array<string, string>
+     */
+    private static function namesOf(array $namedetails): array
+    {
+        $local = $namedetails['name'] ?? null;
+        $locales = config('app.available_locales');
+        $names = [];
+
+        foreach (is_array($locales) ? $locales : [] as $locale) {
+            if (! is_string($locale) || $locale === '') {
+                continue;
+            }
+
+            $name = $namedetails['name:'.$locale] ?? null;
+
+            if (! is_string($name) || trim($name) === '') {
+                $name = $local;
+            }
+
+            if (is_string($name) && trim($name) !== '') {
+                $names[$locale] = mb_substr(trim($name), 0, self::NAME_MAX_LENGTH);
+            }
+        }
+
+        return $names;
     }
 
     /**

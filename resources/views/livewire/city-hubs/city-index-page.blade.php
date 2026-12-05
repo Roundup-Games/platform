@@ -48,13 +48,13 @@
                 @foreach ($cities as $city)
                     <li>
                         <a href="{{ route('city-hubs.show', ['locale' => app()->getLocale(), 'slug' => $city->slug]) }}" wire:navigate
-                           aria-label="{{ __('discovery.action_view_city_hub', ['city' => $city->city]) }}"
+                           aria-label="{{ __('discovery.action_view_city_hub', ['city' => $city->displayNameFor(app()->getLocale())]) }}"
                            class="flex flex-col h-full bg-surface rounded-2xl shadow-ambient border border-outline-variant/15 p-5 hover:border-primary/40 hover:shadow-md transition-all group">
                             <div class="flex items-center gap-3">
                                 <span class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-on-primary-container shrink-0">
                                     <span class="material-symbols-outlined text-xl" aria-hidden="true">location_city</span>
                                 </span>
-                                <h2 class="text-lg font-heading font-semibold text-on-surface group-hover:text-primary transition-colors truncate">{{ $city->city }}</h2>
+                                <h2 class="text-lg font-heading font-semibold text-on-surface group-hover:text-primary transition-colors truncate">{{ $city->displayNameFor(app()->getLocale()) }}</h2>
                             </div>
 
                             @if ($city->featured)

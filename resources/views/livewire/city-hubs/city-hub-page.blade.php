@@ -24,14 +24,14 @@
             </span>
 
             <h1 class="mt-3 text-3xl sm:text-4xl lg:text-5xl font-heading font-bold tracking-tight leading-tight text-on-surface">
-                {{ __('city-hubs.heading_city_hub', ['city' => $city->city]) }}
+                {{ __('city-hubs.heading_city_hub', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             </h1>
 
             {{-- Curated intro (cities.intro, 62-04) when this locale has one;
                  otherwise the generated copy. introFor() trims and nulls
                  empty translations, so ?? is the full emptiness check. --}}
             <p class="mt-3 max-w-3xl text-on-surface-variant">
-                {{ $intro ?? __('city-hubs.content_intro', ['city' => $city->city]) }}
+                {{ $intro ?? __('city-hubs.content_intro', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             </p>
 
             {{-- Players based in the area (S03-T05): the real number from the

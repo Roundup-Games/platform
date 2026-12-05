@@ -18,7 +18,7 @@ class GeocodingServiceTest extends TestCase
     /** The only context keys the geocoder may log; none of them can carry a query, an address or a coordinate. */
     private const LOG_CONTEXT_KEYS = ['operation', 'waited_seconds', 'reason', 'status', 'curl_error', 'query_length'];
 
-    private const CITY_SHAPE_KEYS = ['osm_type', 'osm_id', 'osm_class', 'wikidata_id', 'name', 'country_code', 'latitude', 'longitude'];
+    private const CITY_SHAPE_KEYS = ['osm_type', 'osm_id', 'osm_class', 'wikidata_id', 'name', 'names', 'country_code', 'latitude', 'longitude'];
 
     private GeocodingService $service;
 
@@ -226,6 +226,7 @@ class GeocodingServiceTest extends TestCase
             'format' => 'jsonv2',
             'addressdetails' => '1',
             'extratags' => '1',
+            'namedetails' => '1',
         ], $this->lastSentQuery());
     }
 
@@ -244,6 +245,7 @@ class GeocodingServiceTest extends TestCase
             'osm_class' => 'boundary',
             'wikidata_id' => 'Q64',
             'name' => 'Berlin',
+            'names' => [],
             'country_code' => 'DEU',
             'latitude' => 52.5173885,
             'longitude' => 13.3951309,
@@ -346,6 +348,7 @@ class GeocodingServiceTest extends TestCase
             'format' => 'jsonv2',
             'addressdetails' => '1',
             'extratags' => '1',
+            'namedetails' => '1',
             'countrycodes' => 'de,at',
         ], $this->lastSentQuery());
     }
@@ -503,6 +506,7 @@ class GeocodingServiceTest extends TestCase
             'format' => 'jsonv2',
             'addressdetails' => '1',
             'extratags' => '1',
+            'namedetails' => '1',
             'viewbox' => '13.300000,52.400000,13.500000,52.600000',
             'bounded' => '1',
         ], $this->lastSentQuery());
@@ -662,6 +666,103 @@ class GeocodingServiceTest extends TestCase
 
     // ── Fixtures: the live answers recorded in the research dossier ──
 
+    // ── Names per language (D390) ────────────────────
+
+    #[Test]
+    public function a_city_comes_back_with_its_names_per_supported_language()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->munichCity(), 200),
+        ]);
+
+        $city = $this->service->reverseCity(48.1351, 11.5820);
+
+        $this->assertSame('München', $city['name']);
+        // Only the application's languages are kept; "name:it" is dropped.
+        $this->assertSame(['en' => 'Munich', 'de' => 'München'], $city['names']);
+    }
+
+    #[Test]
+    public function a_language_without_a_name_of_its_own_takes_the_local_name()
+    {
+        Http::fake([
+            'nominatim.example.com/search*' => Http::response([$this->namedCity('Marl', 63460, 'de', [
+                'name' => 'Marl',
+                'name:de' => 'Marl',
+            ], 'town')], 200),
+        ]);
+
+        $cities = $this->service->searchCities('Marl');
+
+        $this->assertSame(['en' => 'Marl', 'de' => 'Marl'], $cities[0]['names']);
+    }
+
+    #[Test]
+    public function a_result_without_names_answers_with_none()
+    {
+        Http::fake([
+            'nominatim.example.com/reverse*' => Http::response($this->berlinCity(), 200),
+        ]);
+
+        // berlinCity() carries no namedetails: nothing is invented.
+        $this->assertSame([], $this->service->reverseCity(52.5163, 13.3777)['names']);
+    }
+
+    #[Test]
+    public function lookup_cities_asks_for_every_identity_in_one_request()
+    {
+        Http::fake([
+            'nominatim.example.com/lookup*' => Http::response([$this->viennaCity(), $this->munichCity()], 200),
+        ]);
+
+        $cities = $this->service->lookupCities([
+            ['osm_type' => 'relation', 'osm_id' => 62428],
+            ['osm_type' => 'R', 'osm_id' => 109166],
+            ['osm_type' => 'relation', 'osm_id' => 62428],
+            ['osm_type' => 'node', 'osm_id' => 0],
+            ['osm_type' => '', 'osm_id' => 99],
+        ]);
+
+        Http::assertSentCount(1);
+        $this->assertSame('R62428,R109166', $this->lastSentQuery()['osm_ids']);
+        $this->assertSame('1', $this->lastSentQuery()['namedetails']);
+        // /lookup answers in no particular order: match by the OSM triple.
+        $this->assertSame(['Wien', 'München'], array_column($cities, 'name'));
+        $this->assertSame('Vienna', $cities[0]['names']['en']);
+        $this->assertSame('Wien', $cities[0]['names']['de']);
+        $this->assertSame('Munich', $cities[1]['names']['en']);
+    }
+
+    #[Test]
+    public function lookup_cities_answers_nothing_when_the_request_fails()
+    {
+        Http::fake([
+            'nominatim.example.com/lookup*' => Http::response('upstream error', 500),
+        ]);
+
+        $this->assertSame([], $this->service->lookupCities([['osm_type' => 'relation', 'osm_id' => 62428]]));
+
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function lookup_cities_splits_more_than_fifty_identities()
+    {
+        Http::fake([
+            'nominatim.example.com/lookup*' => Http::response([], 200),
+        ]);
+
+        $identities = [];
+
+        for ($id = 1; $id <= 51; $id++) {
+            $identities[] = ['osm_type' => 'relation', 'osm_id' => $id];
+        }
+
+        $this->service->lookupCities($identities);
+
+        Http::assertSentCount(2);
+    }
+
     /**
      * Berlin at zoom=10: relation 62422, addresstype city, Wikidata Q64.
      *
@@ -819,5 +920,65 @@ class GeocodingServiceTest extends TestCase
         parse_str((string) parse_url($last->url(), PHP_URL_QUERY), $query);
 
         return $query;
+    }
+
+    /**
+     * Munich at zoom=10: relation 62428, with what OpenStreetMap calls it in
+     * three languages (the third is not one the application speaks).
+     *
+     * @return array<string, mixed>
+     */
+    private function munichCity(): array
+    {
+        return $this->namedCity('München', 62428, 'de', [
+            'name' => 'München',
+            'name:de' => 'München',
+            'name:en' => 'Munich',
+            'name:it' => 'Monaco di Baviera',
+        ]);
+    }
+
+    /**
+     * Vienna at zoom=10: relation 109166, named Wien in German.
+     *
+     * @return array<string, mixed>
+     */
+    private function viennaCity(): array
+    {
+        return $this->namedCity('Wien', 109166, 'at', [
+            'name' => 'Wien',
+            'name:de' => 'Wien',
+            'name:en' => 'Vienna',
+        ]);
+    }
+
+    /**
+     * A city-level body with names per language, as /reverse, /search and
+     * /lookup answer them since namedetails is requested (D390).
+     *
+     * @param  array<string, string>  $namedetails
+     * @return array<string, mixed>
+     */
+    private function namedCity(string $name, int $osmId, string $countryCode, array $namedetails, string $addressType = 'city'): array
+    {
+        return [
+            'osm_type' => 'relation',
+            'osm_id' => $osmId,
+            'lat' => '48.1351',
+            'lon' => '11.5820',
+            'name' => $name,
+            'display_name' => $name.', Land',
+            'address' => [
+                'city' => $name,
+                'country_code' => $countryCode,
+            ],
+            'addresstype' => $addressType,
+            'category' => 'boundary',
+            'type' => 'administrative',
+            'extratags' => [
+                'wikidata' => 'Q1726',
+            ],
+            'namedetails' => $namedetails,
+        ];
     }
 }

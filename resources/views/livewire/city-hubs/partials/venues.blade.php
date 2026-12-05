@@ -73,7 +73,7 @@
         <div class="rounded-xl border border-dashed border-outline-variant/50 p-8 text-center">
             <span class="material-symbols-outlined text-3xl text-on-surface-variant/70" aria-hidden="true">storefront</span>
             <p class="mt-2 text-on-surface-variant">
-                {{ __('city-hubs.empty_venues', ['city' => $city->city]) }}
+                {{ __('city-hubs.empty_venues', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             </p>
             <a href="{{ route('venues.directory', app()->getLocale()) }}" wire:navigate
                class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
@@ -88,7 +88,7 @@
     <div class="mt-4 text-sm">
         <a href="{{ route('venues.directory', ['locale' => app()->getLocale(), 'q' => $city->city]) }}" wire:navigate
            class="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-            {{ __('city-hubs.action_view_all_venues', ['city' => $city->city]) }}
+            {{ __('city-hubs.action_view_all_venues', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             <span class="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span>
         </a>
     </div>

@@ -175,6 +175,24 @@ describe('CityResource — curation', function () {
             ->and($city->curation_state)->toBe('curated');
     });
 
+    test('saves the display name per locale across an active-locale switch', function () {
+        cityResourceLocation(createHubCity('Munich', 48.1351, 11.5820, ['slug' => 'munich']), 48.1351, 11.5820);
+        $city = City::query()->where('slug', 'munich')->firstOrFail();
+
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditCity::class, ['record' => $city->getKey()])
+            ->assertFormFieldExists('display_name')
+            ->fillForm(['display_name' => 'Munich'])
+            ->set('activeLocale', 'de')
+            ->fillForm(['display_name' => 'München'])
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect($city->fresh()->displayNames())->toEqual(['en' => 'Munich', 'de' => 'München'])
+            ->and($city->fresh()->displayName('de'))->toBe('München');
+    });
+
     test('promotes a discovered row to curated on first curation and never demotes', function () {
         cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 

@@ -9,7 +9,9 @@ use App\Models\CityCell;
 use App\Models\Location;
 use App\Support\CityNormalizer;
 use App\Support\Country;
+use App\Support\LocalizedName;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -49,7 +51,16 @@ use Throwable;
  * D359), so the row's country is corrected rather than respected. The
  * interactive claim above and this one fill a row through the same filler.
  *
- * @phpstan-type CanonicalIdentity array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, country_code: string|null, latitude: float, longitude: float, slug: string}
+ * Every claim and every creation also gives the row its names per language
+ * (D390, cities.display_name) and teaches the alias book what OpenStreetMap
+ * calls the city — its local name and each translation — so a typed
+ * translation finds the row in the registry without a request. A language
+ * the row already names is never overwritten: what an admin curated wins.
+ * fillLocalizedName() is the catch-up for rows identified before the names
+ * came along. searchByName() compares typed text with the registry name and
+ * every display name alike.
+ *
+ * @phpstan-type CanonicalIdentity array{osm_type: string, osm_id: int, osm_class: string, wikidata_id: string|null, name: string, names: array<string, string>, country_code: string|null, latitude: float, longitude: float, slug: string}
  */
 class CityRegistryService
 {
@@ -72,6 +83,7 @@ class CityRegistryService
         private readonly CityDirectoryService $cityDirectory,
         private readonly GeocodingService $geocoding,
         private readonly SeoCacheService $seoCache,
+        private readonly CityAliasService $aliases,
     ) {}
 
     /**
@@ -131,7 +143,8 @@ class CityRegistryService
 
     /**
      * Cities by name over our own registry: the normalised exact match (and
-     * alias rules) first, then trigram similarity — never the geocoder. The
+     * alias rules) first, then trigram similarity against the registry name
+     * and the names per language — never the geocoder. The
      * one name search every surface that turns typed text into a hub runs
      * (the area screen's combobox, the guest browse city), so the tiers
      * cannot drift apart. Read-only: nothing here writes a row.
@@ -171,12 +184,25 @@ class CityRegistryService
             return $exact->values();
         }
 
+        // Typed text is compared with the registry name and with every
+        // language's display name alike: "Münc" is as close to "München" as
+        // "Muni" is to "Munich" (D390). The rough match lets the planner use
+        // the trigram indexes; the exact score decides. The SQL is
+        // code-controlled (column names from validated language codes); the
+        // typed text never enters it — it travels as a binding.
+        $nameParams = array_fill(0, count(self::nameColumns()), $query);
+
+        /** @var literal-string $similarity */
+        $similarity = self::nameSimilarity();
+        /** @var literal-string $roughMatch */
+        $roughMatch = self::nameRoughMatch();
+
         $similar = City::query()
             ->select('cities.*')
-            ->selectRaw('similarity(city, ?) AS sim', [$query])
+            ->selectRaw($similarity.' AS sim', $nameParams)
             ->where('hidden', false)
-            ->whereRaw('city % ?', [$query])
-            ->whereRaw('similarity(city, ?) >= 0.35', [$query])
+            ->whereRaw('('.$roughMatch.')', $nameParams)
+            ->whereRaw($similarity.' >= 0.35', $nameParams)
             ->when($exact->isNotEmpty(), fn ($builder) => $builder->whereKeyNot($exact->modelKeys()))
             ->orderByDesc('sim')
             ->limit($limit - $exact->count())
@@ -356,6 +382,7 @@ class CityRegistryService
         $longitude = $lookup['longitude'] ?? null;
         $wikidataId = $lookup['wikidata_id'] ?? null;
         $countryCode = $lookup['country_code'] ?? null;
+        $names = $lookup['names'] ?? null;
 
         if (! is_string($osmType) || $osmType === ''
             || ! (is_int($osmId) || (is_string($osmId) && ctype_digit($osmId)))
@@ -372,11 +399,34 @@ class CityRegistryService
             'osm_class' => $osmClass,
             'wikidata_id' => is_string($wikidataId) && $wikidataId !== '' && mb_strlen($wikidataId) <= 16 ? $wikidataId : null,
             'name' => $name,
+            'names' => self::namesOf(is_array($names) ? $names : []),
             'country_code' => Country::upgradeToAlpha3(is_string($countryCode) ? $countryCode : null),
             'latitude' => (float) $latitude,
             'longitude' => (float) $longitude,
             'slug' => SlugService::generate($name),
         ];
+    }
+
+    /**
+     * A lookup's names per language, kept to the supported locales and to
+     * non-empty strings. A lookup from a cache written before names were
+     * part of the shape (D390) has none: an empty list changes nothing.
+     *
+     * @param  array<mixed>  $names
+     * @return array<string, string>
+     */
+    private static function namesOf(array $names): array
+    {
+        $supported = [];
+        $locales = config('app.available_locales');
+
+        foreach (is_array($locales) ? $locales : [] as $locale) {
+            if (is_string($locale) && $locale !== '') {
+                $supported[] = $locale;
+            }
+        }
+
+        return array_intersect_key(LocalizedName::clean($names), array_flip($supported));
     }
 
     /**
@@ -440,7 +490,17 @@ class CityRegistryService
      */
     private function adoptIdentity(City $row, array $city): City
     {
-        $row->forceFill(self::identityAttributes($city))->save();
+        $row->forceFill(self::identityAttributes($city));
+
+        $named = $this->setMissingNames($row, $city['names']);
+
+        $row->save();
+
+        if ($named) {
+            $this->flushHubCaches(null, $row->id);
+        }
+
+        $this->learnCanonicalAliases($row, $city);
 
         return $row;
     }
@@ -474,12 +534,126 @@ class CityRegistryService
      */
     private function createCanonical(string $slug, array $city): City
     {
-        return City::create([
+        $row = City::create([
             ...self::identityAttributes($city),
             'slug' => $slug,
             'city' => $city['name'],
+            // No entry at all when the lookup carried no names: a null written
+            // here would be stored as a translation (Spatie), not as "no name".
+            ...($city['names'] === [] ? [] : ['display_name' => $city['names']]),
             'curation_state' => 'discovered',
         ]);
+
+        $this->learnCanonicalAliases($row, $city);
+
+        return $row;
+    }
+
+    /**
+     * Give an identified hub the names OpenStreetMap has for it in each
+     * language (D390): the catch-up for rows that took their identity before
+     * names came along (the localize-names command). A language the row
+     * already names stays as it is — what an admin curated wins — and the
+     * lookup must carry the row's own identity.
+     *
+     * @param  array<string, mixed>  $lookup  one element of what GeocodingService::lookupCities(), reverseCity() or searchCities() returns
+     * @return array{named: bool, aliases: int} whether a name was written, and how many aliases were learned
+     *
+     * @throws InvalidArgumentException when the row was deleted or the lookup names another city
+     */
+    public function fillLocalizedName(City $row, array $lookup): array
+    {
+        $city = self::identityOf($lookup);
+
+        // Database truth: the caller's instance can be stale.
+        $fresh = $row->fresh() ?? throw new InvalidArgumentException('Only a saved city row can be given names.');
+        $owner = $this->findByTriple($city);
+
+        if (! $fresh->hasCanonicalIdentity() || $owner === null || $owner->getKey() !== $fresh->getKey()) {
+            throw new InvalidArgumentException('The lookup names another city than this row.');
+        }
+
+        $named = $this->setMissingNames($fresh, $city['names']);
+
+        if ($named) {
+            $fresh->save();
+            $this->flushHubCaches(null, $fresh->id);
+        }
+
+        return [
+            'named' => $named,
+            'aliases' => $this->learnCanonicalAliases($fresh, $city),
+        ];
+    }
+
+    /**
+     * Put on a row — without saving it — every name of a language it has
+     * none for yet.
+     *
+     * @param  array<string, string>  $names
+     */
+    private function setMissingNames(City $row, array $names): bool
+    {
+        $missing = array_diff_key($names, $row->displayNames());
+
+        foreach ($missing as $locale => $name) {
+            $row->setTranslation('display_name', $locale, $name);
+        }
+
+        return $missing !== [];
+    }
+
+    /**
+     * Teach the alias book what OpenStreetMap calls the city: its local
+     * name and each name per language.
+     *
+     * @param  CanonicalIdentity  $city
+     */
+    private function learnCanonicalAliases(City $row, array $city): int
+    {
+        return $this->aliases->learn($row, [$city['name'], ...$city['names']], CityAliasService::SOURCE_CANONICAL);
+    }
+
+    /**
+     * The columns a typed name is compared against: the registry name and
+     * every supported locale's display name. A locale reaches an expression
+     * only as a bare language code.
+     *
+     * @return list<string>
+     */
+    private static function nameColumns(): array
+    {
+        $columns = ['city'];
+        $locales = config('app.available_locales');
+
+        foreach (is_array($locales) ? $locales : [] as $locale) {
+            if (is_string($locale) && preg_match('/^[a-z]{2}(_[A-Za-z]{2})?$/', $locale) === 1) {
+                $columns[] = "(display_name->>'{$locale}')";
+            }
+        }
+
+        return $columns;
+    }
+
+    /**
+     * The best trigram similarity between the query and any name column —
+     * one placeholder per column.
+     */
+    private static function nameSimilarity(): string
+    {
+        $parts = array_map(fn (string $column): string => "similarity({$column}, ?)", self::nameColumns());
+
+        return 'greatest('.implode(', ', $parts).')';
+    }
+
+    /**
+     * "Close enough" for the trigram indexes — one placeholder per column.
+     */
+    private static function nameRoughMatch(): string
+    {
+        $parts = array_map(fn (string $column): string => "{$column} % ?", self::nameColumns());
+
+        return implode(' OR ', $parts);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Livewire;
 
+use App\Dto\CitySummary;
 use App\Models\Campaign;
 use App\Models\City;
 use App\Models\Event;
@@ -136,6 +137,47 @@ describe('CityHubPage render', function () {
             ->assertOk()
             ->assertSee('München')
             ->assertSee(__('city-hubs.heading_city_hub', ['city' => 'München']));
+    });
+
+    it('names the hub in the language of the reader', function () {
+        // The production shape: a row keyed on "Munich", named "München" by OpenStreetMap (D390).
+        $munich = cityHubLocation(createHubCity('Munich', 48.1351, 11.5820, [
+            'slug' => 'munich',
+            'display_name' => ['en' => 'Munich', 'de' => 'München'],
+        ]), 48.1351, 11.5820);
+        cityHubUpcomingGame($munich);
+        cityHubUpcomingGame($munich);
+        cityHubUpcomingGame($munich);
+
+        get(route('city-hubs.show', ['locale' => 'de', 'slug' => 'munich']))
+            ->assertOk()
+            ->assertSee(__('city-hubs.heading_city_hub', ['city' => 'München'], 'de'))
+            ->assertDontSee(__('city-hubs.heading_city_hub', ['city' => 'Munich'], 'de'));
+
+        get(route('city-hubs.show', ['locale' => 'en', 'slug' => 'munich']))
+            ->assertOk()
+            ->assertSee(__('city-hubs.heading_city_hub', ['city' => 'Munich'], 'en'));
+    });
+
+    it('falls back to the registry name for a language the hub has no name for', function () {
+        $munich = cityHubLocation(createHubCity('Munich', 48.1351, 11.5820, [
+            'slug' => 'munich',
+            'display_name' => ['en' => 'Munich'],
+        ]), 48.1351, 11.5820);
+        cityHubUpcomingGame($munich);
+        cityHubUpcomingGame($munich);
+        cityHubUpcomingGame($munich);
+
+        get(route('city-hubs.show', ['locale' => 'de', 'slug' => 'munich']))
+            ->assertOk()
+            ->assertSee(__('city-hubs.heading_city_hub', ['city' => 'Munich'], 'de'));
+    });
+
+    it('keeps the registry name for a hub resolution cached before names existed', function () {
+        $cached = CitySummary::fromArray(['slug' => 'munich', 'city' => 'Munich', 'regionPrefix' => 'u28']);
+
+        expect($cached->displayNameFor('de'))->toBe('Munich')
+            ->and($cached->displayNameFor('en'))->toBe('Munich');
     });
 
     it('switches heading and section copy between the en and de locales', function () {

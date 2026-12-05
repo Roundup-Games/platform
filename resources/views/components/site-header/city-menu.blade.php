@@ -24,7 +24,7 @@
             <a href="{{ route('city-hubs.show', ['locale' => $locale, 'slug' => $city['slug']]) }}"
                wire:navigate
                class="flex h-11 w-full items-center gap-2.5 rounded-xl px-3 text-start text-sm font-medium transition-colors hover:bg-surface-container-high hover:text-primary{{ $active ? ' text-primary' : ' text-on-surface' }}">
-                <span class="flex-1 truncate">{{ $city['city'] }}</span>
+                <span class="flex-1 truncate">{{ \App\Support\LocalizedName::for($city['names'] ?? [], $city['city']) }}</span>
                 @if ($city['featured'])
                     <span class="rounded-full bg-secondary-container/60 px-2 py-0.5 text-[11px] font-semibold text-on-secondary-container">
                         {{ __('city-hubs.label_featured') }}

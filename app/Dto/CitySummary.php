@@ -30,6 +30,7 @@ final class CitySummary
      * @param  array<string, string>  $intro  Curated translatable hero intro (locale => string) from the cities.intro column; empty when uncurated.
      * @param  array<string, string>  $seoTitle  Curated translatable SEO title override (locale => string) from cities.seo_title; empty when uncurated (D171).
      * @param  array<string, string>  $seoDescription  Curated translatable meta description override (locale => string) from cities.seo_description; empty when uncurated (D171).
+     * @param  array<string, string>  $names  The city's name per locale (cities.display_name, D390); empty when the hub has none — displayNameFor() then answers with the registry name.
      */
     public function __construct(
         public readonly string $slug,
@@ -47,6 +48,7 @@ final class CitySummary
         public readonly array $intro = [],
         public readonly array $seoTitle = [],
         public readonly array $seoDescription = [],
+        public readonly array $names = [],
     ) {}
 
     /**
@@ -59,6 +61,25 @@ final class CitySummary
         return $this->upcomingGamesCount
             + $this->upcomingCampaignsCount
             + $this->upcomingEventsCount;
+    }
+
+    /**
+     * The city's name for a reader: its display name in their locale, else
+     * the registry name. An entry cached before names existed (D390)
+     * carries none and answers with the registry name. The locale is a
+     * parameter, as for the curated copy: a DTO never reads the request.
+     */
+    public function displayNameFor(string $locale): string
+    {
+        $name = $this->names[$locale] ?? null;
+
+        if (! is_string($name)) {
+            return $this->city;
+        }
+
+        $trimmed = trim($name);
+
+        return $trimmed === '' ? $this->city : $trimmed;
     }
 
     /**
@@ -136,6 +157,7 @@ final class CitySummary
             'intro' => $this->intro,
             'seoTitle' => $this->seoTitle,
             'seoDescription' => $this->seoDescription,
+            'names' => $this->names,
         ];
     }
 
@@ -169,6 +191,7 @@ final class CitySummary
             intro: self::stringMap($array['intro'] ?? []),
             seoTitle: self::stringMap($array['seoTitle'] ?? []),
             seoDescription: self::stringMap($array['seoDescription'] ?? []),
+            names: self::stringMap($array['names'] ?? []),
         );
     }
 

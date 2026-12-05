@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasPlatformUuid;
+use App\Support\LocalizedName;
 use Database\Factories\CityFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -41,9 +42,18 @@ use Spatie\Translatable\HasTranslations;
  * takes the bare slug of its name when that is free; when another city
  * holds it, the slug gets the OSM id as its suffix.
  *
+ * `city` is the registry name — one string, what the search tiers and the
+ * rebuild group by. `display_name` is what readers are shown per language
+ * (D390): OpenStreetMap's `name:<locale>`, written by CityRegistryService
+ * when a row takes its identity and editable per locale in the back
+ * office; a locale without an entry falls back to `city` (displayName()).
+ * The saving hook does not treat it as curation: the registry fills it
+ * without an admin.
+ *
  * @property string $id
  * @property string $slug
  * @property string $city
+ * @property array<string, string|null>|null $display_name
  * @property string|null $country
  * @property string|null $region_prefix
  * @property string|null $osm_type
@@ -75,7 +85,7 @@ class City extends Model
     use HasTranslations;
 
     /** @var array<int, string> */
-    public array $translatable = ['intro', 'seo_title', 'seo_description'];
+    public array $translatable = ['intro', 'seo_title', 'seo_description', 'display_name'];
 
     protected $keyType = 'string';
 
@@ -143,6 +153,25 @@ class City extends Model
     public function cells(): HasMany
     {
         return $this->hasMany(CityCell::class);
+    }
+
+    /**
+     * The hub's name for a reader: the display-name entry of their locale
+     * when one is set, else the registry name (D390).
+     */
+    public function displayName(?string $locale = null): string
+    {
+        return LocalizedName::for($this->displayNames(), $this->city, $locale);
+    }
+
+    /**
+     * The hub's names per locale, without empty entries.
+     *
+     * @return array<string, string>
+     */
+    public function displayNames(): array
+    {
+        return LocalizedName::clean($this->getTranslations('display_name'));
     }
 
     /**

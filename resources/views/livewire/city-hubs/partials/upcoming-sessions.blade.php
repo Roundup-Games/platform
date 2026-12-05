@@ -40,7 +40,7 @@
         <div class="rounded-xl border border-dashed border-outline-variant/50 p-8 text-center">
             <span class="material-symbols-outlined text-3xl text-on-surface-variant/70" aria-hidden="true">event_busy</span>
             <p class="mt-2 text-on-surface-variant">
-                {{ __('city-hubs.empty_upcoming_sessions', ['city' => $city->city]) }}
+                {{ __('city-hubs.empty_upcoming_sessions', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             </p>
             <a href="{{ route('discover', app()->getLocale()) }}" wire:navigate
                class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
@@ -68,7 +68,7 @@
         </a>
         <a href="{{ route('events.index', ['locale' => app()->getLocale(), 'city' => $city->slug]) }}" wire:navigate
            class="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-            {{ __('city-hubs.action_view_all_events', ['city' => $city->city]) }}
+            {{ __('city-hubs.action_view_all_events', ['city' => $city->displayNameFor(app()->getLocale())]) }}
             <span class="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span>
         </a>
     </div>

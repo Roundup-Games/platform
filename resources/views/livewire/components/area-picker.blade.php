@@ -20,7 +20,7 @@
     $input = 'w-full rounded-md bg-surface-container-high border border-transparent shadow-xs focus:border-secondary/20 focus:ring-1 focus:ring-secondary/20 text-on-surface placeholder:text-on-surface-variant';
     $option = 'w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-surface-container-high focus:outline-hidden focus:bg-surface-container-high transition-colors';
 
-    $hubLabel = fn (\App\Models\City $city): string => __('location.content_area_hub', ['city' => $city->city]);
+    $hubLabel = fn (\App\Models\City $city): string => __('location.content_area_hub', ['city' => $city->displayName()]);
     $countryLabel = fn (?string $code): ?string => $code === null ? null : \App\Support\Country::label($code);
 @endphp
 
@@ -75,7 +75,7 @@
 
                 @if ($pendingCell !== null)
                     <p class="text-sm text-on-surface" role="status">
-                        {{ __('location.content_device_neighborhood_found', ['city' => $chosen->city]) }}
+                        {{ __('location.content_device_neighborhood_found', ['city' => $chosen->displayName()]) }}
                         @if ($pendingDistrict !== null)
                             <span class="font-medium">{{ $pendingDistrict }}</span>
                         @endif
@@ -113,7 +113,7 @@
 
                 <button type="button" wire:click="confirm" class="{{ $primaryButton }} w-full">
                     {{ __('location.action_yes_area', ['area' => $pendingCell !== null && $pendingDistrict !== null
-                        ? __('location.content_area_neighborhood', ['city' => $chosen->city, 'district' => $pendingDistrict])
+                        ? __('location.content_area_neighborhood', ['city' => $chosen->displayName(), 'district' => $pendingDistrict])
                         : $hubLabel($chosen)]) }}
                 </button>
             </div>
@@ -123,7 +123,7 @@
                 <div class="flex items-center gap-3 p-4 rounded-xl bg-primary-container/20 border border-primary/20">
                     <span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1" aria-hidden="true">location_on</span>
                     <p class="text-sm font-medium text-on-surface">
-                        {{ __('location.content_we_think_you_re_in_city_area', ['city' => $suggested->city]) }}
+                        {{ __('location.content_we_think_you_re_in_city_area', ['city' => $suggested->displayName()]) }}
                     </p>
                 </div>
 
@@ -158,7 +158,7 @@
                                                 ? 'border-primary/40 bg-primary-container/20'
                                                 : 'border-outline-variant/30 hover:bg-surface-container-low'
                                         }}">
-                                    <span class="block text-sm font-medium text-on-surface">{{ $hub->city }}</span>
+                                    <span class="block text-sm font-medium text-on-surface">{{ $hub->displayName() }}</span>
                                     @if ($countryLabel($hub->country) !== null)
                                         <span class="block text-xs text-on-surface-variant">{{ $countryLabel($hub->country) }}</span>
                                     @endif
@@ -197,7 +197,7 @@
                                         wire:click="chooseHub('{{ $match->id }}')" class="{{ $option }}"
                                         @keydown.arrow-down.prevent="$el.nextElementSibling?.focus()"
                                         @keydown.arrow-up.prevent="$el.previousElementSibling ? $el.previousElementSibling.focus() : $root.querySelector('#area-search').focus()">
-                                    <span class="font-medium text-on-surface">{{ $match->city }}</span>
+                                    <span class="font-medium text-on-surface">{{ $match->displayName() }}</span>
                                     @if ($countryLabel($match->country) !== null)
                                         <span class="text-xs text-on-surface-variant"> · {{ $countryLabel($match->country) }}</span>
                                     @endif

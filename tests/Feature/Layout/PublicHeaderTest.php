@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Location;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 
 // ── Public site header revamp ───────────────────────────────────────────
 //
@@ -78,4 +80,28 @@ it('marks the current discovery link in the nav row', function () {
     $response = $this->get(route('discover'));
 
     $response->assertOk()->assertSee(__('discovery.action_discover'));
+});
+
+it('names the hubs of the city menu in the language of the reader', function () {
+    // The production shape: a row keyed on "Munich", with what OpenStreetMap
+    // calls it in each language (D390). A featured hub force-qualifies over the
+    // activity thresholds; the menu lists the qualifying hubs.
+    serializeCityRegistryWrites();
+    Cache::flush();
+    $munich = createHubCity('Munich', 48.1375, 11.575, [
+        'slug' => 'munich',
+        'featured' => true,
+        'display_name' => ['en' => 'Munich', 'de' => 'München'],
+    ]);
+    Location::factory()->inCity($munich)->create();
+
+    // The list is cached across locales: the reader's language is chosen in the view.
+    $this->get(route('home', ['locale' => 'de']))
+        ->assertOk()
+        ->assertSee('<span class="flex-1 truncate">München</span>', false)
+        ->assertDontSee('<span class="flex-1 truncate">Munich</span>', false);
+
+    $this->get(route('home', ['locale' => 'en']))
+        ->assertOk()
+        ->assertSee('<span class="flex-1 truncate">Munich</span>', false);
 });

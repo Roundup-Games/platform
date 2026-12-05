@@ -429,6 +429,7 @@ class CityDirectoryService
             membersCount: $this->memberCount($city),
             featured: $city->featured === true,
             intro: $city->getTranslations('intro'),
+            names: $city->displayNames(),
             seoTitle: $city->getTranslations('seo_title'),
             seoDescription: $city->getTranslations('seo_description'),
         );

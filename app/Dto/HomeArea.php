@@ -40,12 +40,13 @@ final class HomeArea
     }
 
     /**
-     * The hub's name as the registry holds it — a place name, the same in
-     * every locale.
+     * The hub's name in the reader's language — what OpenStreetMap calls
+     * the city in that locale — or the registry name when the hub has none
+     * (D390). Resolved on every call, so the DTO is never cached.
      */
     public function cityName(): string
     {
-        return $this->city->city;
+        return $this->city->displayName();
     }
 
     /**

@@ -669,6 +669,24 @@ describe('CityRegistryService::adoptCanonical', function () {
         Http::assertNothingSent();
     });
 
+    it('gives a legacy hub the names OpenStreetMap has for it, and teaches the alias book the local name', function () {
+        rebuildFakeCitySearch([]);
+        // The production shape: a row typed as "Vienna", adopted as Wien, AUT, R109166.
+        $legacy = City::factory()->create(['slug' => 'vienna', 'city' => 'Vienna', 'country' => 'DEU']);
+
+        $city = app(CityRegistryService::class)->adoptCanonical($legacy, rebuildViennaLookup([
+            'name' => 'Wien',
+            'names' => ['en' => 'Vienna', 'de' => 'Wien'],
+        ]));
+
+        expect($city->slug)->toBe('vienna')
+            ->and($city->city)->toBe('Vienna')
+            ->and($city->displayNames())->toEqual(['en' => 'Vienna', 'de' => 'Wien'])
+            ->and(CityAlias::query()->where('normalized_key', 'wien')->value('city_id'))->toBe($city->id);
+
+        Http::assertNothingSent();
+    });
+
     it('refuses a row that already carries an identity, and writes nothing', function () {
         $canonical = City::factory()->canonical(['slug' => 'berlin', 'city' => 'Berlin', 'osm_id' => 62422])->create();
 
