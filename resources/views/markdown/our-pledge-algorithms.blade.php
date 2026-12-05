@@ -21,6 +21,7 @@
         'pages.heading_pledge_algo_people',
         'pages.heading_pledge_algo_session',
         'pages.heading_pledge_algo_proximity',
+        'pages.heading_pledge_algo_areas',
         'pages.heading_pledge_algo_disclosure',
         'pages.heading_pledge_algo_trending',
         'pages.heading_pledge_algo_platform',

@@ -87,6 +87,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="#home-areas-places" class="flex items-center gap-3 group">
+                            <span class="material-symbols-outlined text-primary text-xl" aria-hidden="true">push_pin</span>
+                            <span class="text-on-surface group-hover:text-primary transition-colors font-medium">{{ __('pages.heading_pledge_algo_areas') }}</span>
+                            <span class="material-symbols-outlined text-on-surface-variant text-base ml-auto group-hover:translate-x-1 transition-transform" aria-hidden="true">arrow_forward</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="#location-disclosure" class="flex items-center gap-3 group">
                             <span class="material-symbols-outlined text-primary text-xl" aria-hidden="true">location_on</span>
                             <span class="text-on-surface group-hover:text-primary transition-colors font-medium">{{ __('pages.heading_pledge_algo_disclosure') }}</span>
@@ -810,7 +817,210 @@
         </div>
     </section>
 
-    {{-- ── 7. Location Disclosure & Privacy ──────────────────── --}}
+    {{-- ── 7. Home Areas and Places (M086) ─────────────────────── --}}
+    {{-- Figures below are pinned in lang/en|de/pages.php (content_pledge_algo_areas_*):
+         keep them in step with HomeAreaService (geohash-5 cell), GeocodingService
+         (30-day cache, one request per second, five candidates),
+         GuestLocationRateLimiter (ten typed city searches a minute) and
+         PruneOrphanLocations (24-hour grace period). --}}
+    <section id="home-areas-places" class="py-16 sm:py-20 bg-surface scroll-mt-24">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6">
+            <div class="flex items-center gap-3 mb-6">
+                <div class="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-primary text-2xl" aria-hidden="true">push_pin</span>
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-on-surface">
+                    {{ __('pages.heading_pledge_algo_areas') }}
+                </h2>
+            </div>
+
+            <p class="text-on-surface-variant leading-relaxed mb-8">
+                {{ __('pages.content_pledge_algo_areas_explanation') }}
+            </p>
+
+            {{-- How your area is found --}}
+            <div class="bg-surface-container-high rounded-xl p-6 mb-8 border border-outline-variant">
+                <h3 class="font-heading font-semibold text-on-surface mb-4 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" aria-hidden="true">account_tree</span>
+                    {{ __('pages.content_pledge_algo_areas_area_heading') }}
+                </h3>
+                <div class="space-y-4">
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">1</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_1') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_1_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">2</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_2') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_2_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">3</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_3') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_3_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">4</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_4') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_4_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">5</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_5') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_5_desc') }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- How a place becomes one entry --}}
+            <div class="bg-surface-container-high rounded-xl p-6 mb-8 border border-outline-variant">
+                <h3 class="font-heading font-semibold text-on-surface mb-4 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" aria-hidden="true">near_me</span>
+                    {{ __('pages.content_pledge_algo_areas_place_heading') }}
+                </h3>
+                <div class="space-y-4">
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">1</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_place_1') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_place_1_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">2</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_place_2') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_place_2_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">3</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_place_3') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_place_3_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">4</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_place_4') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_place_4_desc') }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Budgets and limits --}}
+            <div class="bg-surface-container-high rounded-xl p-6 mb-8 border border-outline-variant">
+                <h3 class="font-heading font-semibold text-on-surface mb-4 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" aria-hidden="true">table_rows</span>
+                    {{ __('pages.content_pledge_algo_areas_limits_heading') }}
+                </h3>
+                <table class="w-full text-sm text-on-surface-variant">
+                    <caption class="sr-only">{{ __('pages.content_pledge_algo_areas_limits_caption') }}</caption>
+                    <thead>
+                        <tr class="border-b border-outline-variant">
+                            <th class="text-left py-2 pr-4 font-medium">{{ __('pages.content_pledge_algo_trending_table_parameter') }}</th>
+                            <th class="text-left py-2 font-medium">{{ __('pages.content_pledge_algo_trending_table_value') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_cell') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_cell_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_cache') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_cache_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_rate') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_rate_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_searches') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_searches_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_candidates') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_candidates_value') }}</td>
+                        </tr>
+                        <tr class="">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_prune') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_prune_value') }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            {{-- Design Decisions --}}
+            <div class="bg-surface-container-high rounded-xl p-6 mb-8 border border-outline-variant">
+                <h3 class="font-heading font-semibold text-on-surface mb-4 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" aria-hidden="true">lightbulb</span>
+                    {{ __('pages.content_pledge_algo_design_heading') }}
+                </h3>
+                <ul class="space-y-3">
+                    <li class="flex items-start gap-3">
+                        <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
+                        <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_1') }}</span>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
+                        <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_2') }}</span>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
+                        <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_3') }}</span>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
+                        <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_4') }}</span>
+                    </li>
+                </ul>
+            </div>
+
+            {{-- GitHub Links --}}
+            <div class="text-center flex flex-wrap justify-center gap-3">
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Services/HomeAreaService.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_home_area') }}
+                </a>
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Services/VenueIntakeService.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_venue_intake') }}
+                </a>
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Services/CityRegistryService.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_city_registry') }}
+                </a>
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Console/Commands/PruneOrphanLocations.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_orphan_prune') }}
+                </a>
+            </div>
+        </div>
+    </section>
+
+    {{-- ── 8. Location Disclosure & Privacy ────────────────────── --}}
     <section id="location-disclosure" class="py-16 sm:py-20 bg-surface-container-low scroll-mt-24">
         <div class="max-w-4xl mx-auto px-4 sm:px-6">
             <div class="flex items-center gap-3 mb-6">
@@ -945,7 +1155,7 @@
         </div>
     </section>
 
-    {{-- ── 8. Trending & Popular ──────────────────────────────── --}}
+    {{-- ── 9. Trending & Popular ────────────────────────────────── --}}
     <section id="trending" class="py-16 sm:py-20 bg-surface-container-low scroll-mt-24">
         <div class="max-w-4xl mx-auto px-4 sm:px-6">
             <div class="flex items-center gap-3 mb-6">
@@ -1040,7 +1250,7 @@
         </div>
     </section>
 
-    {{-- ── 9. Platform Score ──────────────────────────────────── --}}
+    {{-- ── 10. Platform Score ─────────────────────────────────── --}}
     <section id="platform-score" class="py-16 sm:py-20 bg-surface scroll-mt-24">
         <div class="max-w-4xl mx-auto px-4 sm:px-6">
             <div class="flex items-center gap-3 mb-6">
