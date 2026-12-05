@@ -159,11 +159,7 @@ trait EditsVenueLocation
             return;
         }
 
-        $this->validate([
-            'edit_place_name' => ['required', 'string', 'max:255'],
-            'edit_place_address' => ['nullable', 'string', 'max:255'],
-            'edit_place_city' => ['nullable', 'string', 'max:255'],
-        ]);
+        $this->validate($this->editPlaceRules());
 
         $results = array_slice(
             app(VenueIntakeService::class)->searchPlaceCandidates(
@@ -229,7 +225,9 @@ trait EditsVenueLocation
             return;
         }
 
-        $this->validateOnly('edit_place_name', ['edit_place_name' => 'required|string|max:255']);
+        foreach (array_keys($this->editPlaceRules()) as $field) {
+            $this->validateOnly($field, $this->editPlaceRules());
+        }
 
         // The address line of a typed place: what the host typed, with the city
         // when one was typed — the row the save creates has no separate city.
@@ -319,6 +317,24 @@ trait EditsVenueLocation
         $this->edit_location_city = '';
         $this->edit_location_address = $address ?? '';
         $this->editDiscardPlaceSearch();
+    }
+
+    /**
+     * What a typed place may hold in the modal. The save carries its address
+     * as one text — the street and the city, "Torstraße 1, Berlin" — capped
+     * at 255 characters by the edit form, which shows no error for that
+     * field; the two parts are bounded here instead, where the host can see
+     * the message: 200 + ", " + 50 never reaches the form's cap.
+     *
+     * @return array<string, array<int, string>>
+     */
+    private function editPlaceRules(): array
+    {
+        return [
+            'edit_place_name' => ['required', 'string', 'max:255'],
+            'edit_place_address' => ['nullable', 'string', 'max:200'],
+            'edit_place_city' => ['nullable', 'string', 'max:50'],
+        ];
     }
 
     /**

@@ -461,6 +461,44 @@ it('offers the typed name even when the candidates are all wrong', function () {
         ->assertSeeHtml('wire:click="useTypedName"');
 });
 
+it('refuses a typed place whose address line would overflow the parent form, where the host typed it', function (int $addressLength, int $cityLength, string $refused) {
+    // The parent form carries the address as one text — the street and the
+    // city — capped at 255 characters, and it shows no error for that field: a
+    // longer line used to fail its save with nothing on screen.
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'My Spot')
+        ->set('placeAddress', str_repeat('a', $addressLength))
+        ->set('placeCity', str_repeat('b', $cityLength))
+        ->call('useTypedName')
+        ->assertHasErrors([$refused])
+        ->assertNotDispatched('place-selected')
+        ->assertSet('locationConfirmed', false);
+})->with([
+    'a street over 200 characters' => [201, 50, 'placeAddress'],
+    'a city over 50 characters' => [200, 51, 'placeCity'],
+]);
+
+it('passes on the longest address line it accepts, under the parent form\'s cap', function () {
+    $address = str_repeat('a', 200);
+    $city = str_repeat('b', 50);
+
+    pickerAsHost($this->user)
+        ->call('startEditing')
+        ->call('switchMode', 'place')
+        ->set('placeName', 'My Spot')
+        ->set('placeAddress', $address)
+        ->set('placeCity', $city)
+        ->call('useTypedName')
+        ->assertHasNoErrors()
+        // 200 + ", " + 50: the parent's rule for that line admits at most 255.
+        ->assertDispatched('place-selected', function (string $name, array $params) use ($address, $city): bool {
+            return $params['address'] === $address.', '.$city;
+        })
+        ->assertSet('locationConfirmed', true);
+});
+
 // ── Removal ───────────────────────────────────────────────
 
 it('dispatches location-removed and clears a stored venue', function () {

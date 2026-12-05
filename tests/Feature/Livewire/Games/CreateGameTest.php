@@ -775,6 +775,25 @@ describe('CreateGame — place chosen in the picker', function () {
         Http::assertNothingSent();
     });
 
+    it('admits the longest address line the picker can hand it', function () {
+        // The picker bounds a typed place's parts at 200 and 50 so that the one
+        // line it emits never reaches this form's cap of 255 — and this form
+        // shows no error for that line.
+        createGameFakeNothing();
+        $user = createGameTestUser();
+        $key = app(VenueIntakeService::class)->storeCandidates([], $user->getKey());
+        $address = str_repeat('a', 200);
+        $city = str_repeat('b', 50);
+
+        createGameWithPendingPlace($user, 'Home Game', $key, 'My Spot', $address.', '.$city)
+            ->call('save')
+            ->assertRedirect()
+            ->assertHasNoErrors();
+
+        expect(Location::where('name', 'My Spot')->firstOrFail()->city)->toBe($city);
+        Http::assertNothingSent();
+    });
+
     it('validates the request-carried pending place fields and creates nothing when they are malformed', function () {
         createGameFakeNothing();
         $user = createGameTestUser();

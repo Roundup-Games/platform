@@ -309,6 +309,12 @@ return [
         'content.character.backstory_requested' => 'Backstory hooks requested',
         'content.character.backstory_guidance' => 'Backstory guidance',
 
+        // Venue picker: a typed place's parts are judged where the host types them
+        'place_address' => 'Address',
+        'place_city' => 'City',
+        'edit_place_address' => 'Address',
+        'edit_place_city' => 'City',
+
         'amendmentChangelog' => 'Changelog',
     ],
 

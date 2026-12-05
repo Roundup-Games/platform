@@ -516,6 +516,48 @@ describe('EditsVenueLocation — place intake', function () {
             ->and(Http::recorded())->toHaveCount(0);
     });
 
+    it('refuses a typed place whose address line would overflow the edit form, where the host typed it', function () {
+        // The save carries the address as one text — the street and the city —
+        // capped at 255 characters by the edit form, which shows no error for
+        // that field: a longer line used to fail the save with nothing on screen.
+        editVenueFakeNothing();
+        $game = createGameWithLocation($this->owner, $this->gameSystem);
+
+        editVenueTypedPlace($game, 'My Spot', str_repeat('a', 201), 'Berlin')
+            ->call('editSearchPlace')
+            ->assertHasErrors(['edit_place_address'])
+            ->call('editUseTypedPlace')
+            ->assertHasErrors(['edit_place_address'])
+            ->assertSet('edit_candidate_key', null)
+            ->assertSet('edit_location_id', $game->location_id);
+
+        Http::assertNothingSent();
+    });
+
+    it('saves with the longest address line the modal accepts, under the edit form\'s cap', function () {
+        editVenueFakeNothing();
+        $game = createGameWithLocation($this->owner, $this->gameSystem);
+        $locations = Location::count();
+        $address = str_repeat('a', 200);
+        $city = str_repeat('b', 50);
+
+        // 200 + ", " + 50: the edit form's rule for that line admits at most 255.
+        editVenueTypedPlace($game, 'My Spot', $address, $city)
+            ->call('editUseTypedPlace')
+            ->assertHasNoErrors()
+            ->assertSet('edit_location_address', $address.', '.$city)
+            ->call('saveGameEdit')
+            ->assertHasNoErrors();
+
+        $place = Location::where('name', 'My Spot')->firstOrFail();
+
+        expect(Location::count())->toBe($locations + 1)
+            ->and($place->address)->toBe($address)
+            ->and($place->city)->toBe($city)
+            ->and($game->fresh()->location_id)->toBe($place->getKey());
+        Http::assertNothingSent();
+    });
+
     it('drops the candidates on a mode switch, so they are never chosen stale', function () {
         editVenueFakeGeocoder([editVenueCafeResult()]);
         $game = createGameWithLocation($this->owner, $this->gameSystem);

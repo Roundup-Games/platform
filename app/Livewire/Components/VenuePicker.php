@@ -171,8 +171,13 @@ class VenuePicker extends Component
     {
         return [
             'placeName' => ['required', 'string', 'max:255'],
-            'placeAddress' => ['nullable', 'string', 'max:255'],
-            'placeCity' => ['nullable', 'string', 'max:255'],
+            // The parent form carries a typed place's address as one text —
+            // the street and the city, "Torstraße 1, Berlin" — capped at 255
+            // characters there, and it shows no error for that field. The two
+            // parts are bounded here instead, where the host can see the
+            // message: 200 + ", " + 50 never reaches the parent's cap.
+            'placeAddress' => ['nullable', 'string', 'max:200'],
+            'placeCity' => ['nullable', 'string', 'max:50'],
             'placeCountry' => ['nullable', 'string', Rule::in(array_keys(Country::options()))],
         ];
     }
@@ -297,6 +302,8 @@ class VenuePicker extends Component
     public function useTypedName(): void
     {
         $this->validateOnly('placeName');
+        $this->validateOnly('placeAddress');
+        $this->validateOnly('placeCity');
 
         $this->confirmSelection(
             key: app(VenueIntakeService::class)->storeCandidates([], $this->hostKey()),

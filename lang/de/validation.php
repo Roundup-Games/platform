@@ -311,6 +311,12 @@ return [
         'content.character.backstory_requested' => 'Hintergrund-Hooks erwünscht',
         'content.character.backstory_guidance' => 'Hinweise zur Hintergrundgeschichte',
 
+        // Ort-Picker: Die Teile eines eingegebenen Ortes werden dort geprüft, wo sie eingegeben werden
+        'place_address' => 'Adresse',
+        'place_city' => 'Stadt',
+        'edit_place_address' => 'Adresse',
+        'edit_place_city' => 'Stadt',
+
         'amendmentChangelog' => 'Änderungsprotokoll',
     ],
 
