@@ -142,6 +142,8 @@ describe('CRUD operations', function () {
                 'address' => '123 Main St',
                 'city' => 'Springfield',
                 'country' => 'USA',
+                // Verified is on by default, and a verified venue needs a type.
+                'venue_type' => VenueType::Cafe->value,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
@@ -173,6 +175,7 @@ describe('CRUD operations', function () {
                 'address' => '1 Admin Way',
                 'city' => 'Springfield',
                 'country' => 'USA',
+                'venue_type' => VenueType::Cafe->value,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
@@ -180,8 +183,29 @@ describe('CRUD operations', function () {
         $venue = Location::query()->where('name', 'Back Office Venue')->firstOrFail();
 
         expect($venue->is_verified)->toBeTrue()
+            ->and($venue->venue_type)->toBe(VenueType::Cafe)
             ->and($venue->venueStatus())->toBe(Location::VENUE_STATUS_VERIFIED)
             ->and($venue->source)->toBe('admin');
+    });
+
+    test('a verified venue needs a venue type: the create form refuses one without it', function () {
+        // The public venue page the Verified badge stands for exists only for a
+        // venue with a commercial type (Location::scopePublicVenuePage). A
+        // typeless verified row promised a page it could not have.
+        actingAs($this->platformAdmin);
+        City::factory()->create(['city' => 'Springfield', 'slug' => 'springfield']);
+
+        Livewire\Livewire::test(CreateLocation::class)
+            ->fillForm([
+                'name' => 'Typeless Venue',
+                'address' => '3 Admin Way',
+                'city' => 'Springfield',
+                'country' => 'USA',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['venue_type' => 'required']);
+
+        expect(Location::query()->where('name', 'Typeless Venue')->exists())->toBeFalse();
     });
 
     test('an admin can create a suggested row on purpose', function () {
@@ -213,6 +237,34 @@ describe('CRUD operations', function () {
             ->assertFormSet(['is_verified' => false]);
     });
 
+    test('turning Verified on asks for the venue type, on the edit form too', function () {
+        City::factory()->create(['city' => 'Springfield', 'slug' => 'springfield']);
+        $venue = Location::factory()->create(['is_verified' => false, 'city' => 'Springfield']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $venue->getRouteKey()])
+            ->fillForm(['is_verified' => true])
+            ->call('save')
+            ->assertHasFormErrors(['venue_type' => 'required']);
+
+        expect($venue->fresh()->is_verified)->toBeFalse();
+    });
+
+    test('turning Verified on with a venue type saves', function () {
+        // The edit form accepts only a registry city label, so the venue needs one.
+        City::factory()->create(['city' => 'Springfield', 'slug' => 'springfield']);
+        $venue = Location::factory()->create(['is_verified' => false, 'city' => 'Springfield']);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditLocation::class, ['record' => $venue->getRouteKey()])
+            ->fillForm(['is_verified' => true, 'venue_type' => VenueType::Cafe->value])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($venue->fresh()->is_verified)->toBeTrue()
+            ->and($venue->fresh()->venue_type)->toBe(VenueType::Cafe);
+    });
+
     test('Platform Admin can edit a location via Filament', function () {
         $location = locationResourceHubLocation(['name' => 'Original Name']);
         actingAs($this->platformAdmin);
@@ -237,6 +289,7 @@ describe('Operational Parameters', function () {
         Livewire\Livewire::test(CreateLocation::class)
             ->fillForm([
                 'name' => 'Operational Venue',
+                'venue_type' => VenueType::Cafe->value,
                 'overlap_guidance' => 'Back-to-back slots are allowed.',
                 'fee_display' => '€5 cover',
                 'house_rules' => 'No outside food.',
@@ -257,7 +310,7 @@ describe('Operational Parameters', function () {
         actingAs($this->platformAdmin);
 
         Livewire\Livewire::test(CreateLocation::class)
-            ->fillForm(['name' => 'No Params Venue'])
+            ->fillForm(['name' => 'No Params Venue', 'venue_type' => VenueType::Cafe->value])
             ->call('create')
             ->assertHasNoFormErrors();
 

@@ -26,6 +26,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -194,9 +195,17 @@ class LocationResource extends Resource
                                     // default on the create page only; the edit form shows
                                     // the stored flag.
                                     ->default(fn (string $operation): bool => $operation === 'create')
+                                    // Live: the venue type's requirement below follows this
+                                    // toggle on screen.
+                                    ->live()
                                     ->helperText('A venue created here is verified from the start. An unverified venue that no game, campaign or event references is removed by the nightly prune after 24 hours.'),
                                 Select::make('venue_type')
                                     ->label('Venue Type')
+                                    // A verified venue needs a type (D382): the public venue page
+                                    // the Verified badge stands for exists only for one that has a
+                                    // commercial type (Location::scopePublicVenuePage), and the
+                                    // list's verify action asks for the type for the same reason.
+                                    ->required(fn (Get $get): bool => (bool) $get('is_verified'))
                                     ->options(collect(VenueType::cases())->mapWithKeys(fn (VenueType $case) => [$case->value => $case->label()])),
                                 TextInput::make('website_url')
                                     ->label('Website')
@@ -539,7 +548,7 @@ class LocationResource extends Resource
      */
     public const LIFECYCLE_HINTS = [
         Location::VENUE_STATUS_SUGGESTED => 'Entered by a host and reusable through dedupe; not listed publicly and no page.',
-        Location::VENUE_STATUS_VERIFIED => 'Has a public venue page.',
+        Location::VENUE_STATUS_VERIFIED => 'Verified: the gate for a public venue page. The page itself also needs a venue type that is a public place (a café, store or library).',
         Location::VENUE_STATUS_MERGED => 'A tombstone: its id and old URL resolve to the venue it was merged into. Hidden from every listing except Lifecycle = Merged.',
     ];
 
