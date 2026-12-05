@@ -131,7 +131,7 @@
             <p class="text-on-surface-variant mb-8 leading-relaxed">{{ __('privacy.content_third_intro') }}</p>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                @foreach (['posthog', 'paddle', 'cloudflare', 'nominatim', 'google'] as $service)
+                @foreach (['posthog', 'paddle', 'cloudflare', 'nominatim', 'resend', 'discord', 'push', 'google'] as $service)
                     <div class="bg-surface-container-lowest rounded-xl p-6 shadow-ambient">
                         <h3 class="font-heading font-semibold text-on-surface text-lg mb-2">
                             {{ __('privacy.heading_third_' . $service) }}
@@ -194,7 +194,7 @@
             <p class="text-on-surface-variant mb-6 leading-relaxed">{{ __('privacy.content_retention_intro') }}</p>
 
             <div class="space-y-3">
-                @foreach (['account', 'activity', 'analytics', 'legal'] as $type)
+                @foreach (['account', 'activity', 'places', 'analytics', 'legal'] as $type)
                     <div class="flex items-start gap-3">
                         <span class="material-symbols-outlined text-primary text-xl mt-0.5 shrink-0" aria-hidden="true">schedule</span>
                         <span class="text-on-surface-variant leading-relaxed">{{ __('privacy.content_retention_' . $type) }}</span>
