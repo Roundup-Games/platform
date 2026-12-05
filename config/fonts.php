@@ -60,7 +60,7 @@ return [
         'public', 'contact_support', 'flag',
 
         // Content & media
-        'edit', 'edit_note', 'draw', 'delete', 'delete_forever', 'description',
+        'edit', 'edit_note', 'draw', 'image', 'delete', 'delete_forever', 'description',
         'download', 'upload', 'cloud_upload', 'cloud_done', 'cloud_off',
         'save', 'publish', 'visibility', 'visibility_off',
         'notes', 'menu_book', 'school', 'psychology',
