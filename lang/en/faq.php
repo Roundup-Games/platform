@@ -38,6 +38,8 @@ return [
     'heading_section_trust' => 'Trust & privacy',
     'content_q_venue_verified' => 'How do venues get verified?',
     'content_a_venue_verified' => 'Venues are public places to play — cafés, game stores, libraries. A venue becomes verified when our team confirms it\'s a real, publicly accessible place — usually because the operator claimed it on the platform, or someone proposed it and the review checked out. Verified venues show their exact address and precise distance; for every other location, what you see is deliberately limited to protect the host\'s privacy.',
+    'content_q_location' => 'Do I have to share my location?',
+    'content_a_location' => 'No. Type your city instead, or skip the step and set your area later. If you let your browser share your device\'s location, it\'s rounded to a grid cell of about 5 km × 5 km before it reaches us — we never see your exact position, and we never ask for your address.',
     'content_q_data_rights' => 'What happens to my data? What are my GDPR rights?',
     'content_a_data_rights' => 'You stay in control. From your settings you can request a full export of your data and delete your account at any time. Under the GDPR you also have rights to access, correction, erasure, restriction, objection, and portability. The privacy policy explains each right in plain language — including what we store, who we share it with, and why.',
     'action_view_privacy' => 'Read the privacy policy',

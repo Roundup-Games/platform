@@ -33,10 +33,14 @@ return [
         'how-it-works' => '2026-11-10',
         'for-organizers' => '2026-11-10',
         'pricing' => '2026-11-10',
-        'faq' => '2026-11-10',
+        // Reviewed 2026-12-05: the location question was added (M086 close).
+        'faq' => '2026-12-05',
         'safety-tools' => '2026-11-10',
         'our-pledge' => '2026-11-10',
-        'our-pledge/algorithms' => '2026-11-10',
-        'our-pledge/roadmap' => '2026-11-10',
+        // Reviewed 2026-12-05: areas-and-places section added and the
+        // People Discovery cache figure corrected against the code (M086 close).
+        'our-pledge/algorithms' => '2026-12-05',
+        // Reviewed 2026-12-05: receipts for M084, M085 and M086 (K003).
+        'our-pledge/roadmap' => '2026-12-05',
     ],
 ];

@@ -38,6 +38,8 @@ return [
     'heading_section_trust' => 'Vertrauen & Privatsphäre',
     'content_q_venue_verified' => 'Wie werden Veranstaltungsorte verifiziert?',
     'content_a_venue_verified' => 'Veranstaltungsorte sind öffentliche Orte zum Spielen — Cafés, Spielläden, Bibliotheken. Verifiziert wird ein Veranstaltungsort, wenn unser Team bestätigt, dass es sich um einen echten, öffentlich zugänglichen Ort handelt — meist weil der Betreiber ihn über die Plattform beansprucht hat oder weil jemand ihn vorgeschlagen hat und die Prüfung erfolgreich war. Verifizierte Veranstaltungsorte zeigen ihre genaue Adresse und die exakte Entfernung; bei allen anderen Orten wird bewusst weniger angezeigt, um die Privatsphäre des Hosts zu schützen.',
+    'content_q_location' => 'Muss ich meinen Standort teilen?',
+    'content_a_location' => 'Nein. Tippe stattdessen Deine Stadt ein — oder überspringe den Schritt und lege Deine Gegend später fest. Wenn Du Deinem Browser erlaubst, den Standort Deines Geräts zu teilen, wird er auf eine Zelle von etwa 5 km × 5 km gerundet, bevor er uns erreicht — Deine genaue Position sehen wir nie, und nach Deiner Adresse fragen wir nicht.',
     'content_q_data_rights' => 'Was passiert mit meinen Daten? Welche Rechte habe ich nach der DSGVO?',
     'content_a_data_rights' => 'Du behältst die Kontrolle. Über Deine Einstellungen kannst Du jederzeit einen vollständigen Export Deiner Daten anfordern und Deinen Account löschen. Nach der DSGVO hast Du außerdem Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Übertragbarkeit. Die Datenschutzerklärung erklärt jedes Recht in klarer Sprache — inklusive dessen, was wir speichern, mit wem wir es teilen und warum.',
     'action_view_privacy' => 'Lies die Datenschutzerklärung',

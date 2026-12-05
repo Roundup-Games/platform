@@ -31,6 +31,7 @@
         ],
         'faq.heading_section_trust' => [
             ['faq.content_q_venue_verified', 'faq.content_a_venue_verified', null],
+            ['faq.content_q_location', 'faq.content_a_location', null],
             ['faq.content_q_data_rights', 'faq.content_a_data_rights',
                 '['.__('faq.action_view_privacy').']('.route('privacy', 'en', false).')'],
         ],

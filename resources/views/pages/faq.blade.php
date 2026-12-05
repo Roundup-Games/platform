@@ -114,6 +114,16 @@
                     </div>
                 </details>
 
+                <details id="q-location" class="group bg-surface-container rounded-xl">
+                    <summary class="px-5 py-3.5 cursor-pointer text-sm font-semibold text-on-surface flex items-center justify-between gap-3 hover:bg-surface-container-high rounded-xl transition-colors">
+                        {{ __('faq.content_q_location') }}
+                        <span class="material-symbols-outlined text-lg text-on-surface-variant group-open:rotate-180 transition-transform shrink-0" aria-hidden="true">expand_more</span>
+                    </summary>
+                    <div class="px-5 pb-4 text-sm text-on-surface-variant leading-relaxed">
+                        {{ __('faq.content_a_location') }}
+                    </div>
+                </details>
+
                 <details id="q-data-rights" class="group bg-surface-container rounded-xl">
                     <summary class="px-5 py-3.5 cursor-pointer text-sm font-semibold text-on-surface flex items-center justify-between gap-3 hover:bg-surface-container-high rounded-xl transition-colors">
                         {{ __('faq.content_q_data_rights') }}
