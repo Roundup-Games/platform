@@ -765,20 +765,20 @@
                         </tr>
                     </thead>
                     <tbody>
+                                                <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4 font-mono">{{ __('pages.content_pledge_algo_geohash_chars', ['count' => 3]) }}</td>
+                            <td class="py-2 pr-4">~156km &times; 156km</td>
+                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_region') }}</td>
+                        </tr>
                         <tr class="border-b border-outline-variant/50">
                             <td class="py-2 pr-4 font-mono">{{ __('pages.content_pledge_algo_geohash_chars', ['count' => 4]) }}</td>
-                            <td class="py-2 pr-4">~20km &times; 20km</td>
-                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_city') }}</td>
+                            <td class="py-2 pr-4">~19.5km &times; 39km</td>
+                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_tile') }}</td>
                         </tr>
-                        <tr class="border-b border-outline-variant/50">
+                        <tr class="">
                             <td class="py-2 pr-4 font-mono">{{ __('pages.content_pledge_algo_geohash_chars', ['count' => 5]) }}</td>
                             <td class="py-2 pr-4">~4.9km &times; 4.9km</td>
-                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_neighborhood') }}</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 pr-4 font-mono">{{ __('pages.content_pledge_algo_geohash_chars', ['count' => 6]) }}</td>
-                            <td class="py-2 pr-4">~0.6km &times; 1.2km</td>
-                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_venue') }}</td>
+                            <td class="py-2">{{ __('pages.content_pledge_algo_geohash_cell') }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -821,8 +821,10 @@
     {{-- Figures below are pinned in lang/en|de/pages.php (content_pledge_algo_areas_*):
          keep them in step with HomeAreaService (geohash-5 cell), GeocodingService
          (30-day cache, one request per second, five candidates),
-         GuestLocationRateLimiter (ten typed city searches a minute) and
-         PruneOrphanLocations (24-hour grace period). --}}
+         GuestLocationRateLimiter (ten typed city searches a minute),
+         PruneOrphanLocations (24-hour grace period), the name-match threshold
+         (CityRegistryService::searchByName, 0.35) and HomeAreaHint (eight hubs
+         on the area screen's list). --}}
     <section id="home-areas-places" class="py-16 sm:py-20 bg-surface scroll-mt-24">
         <div class="max-w-4xl mx-auto px-4 sm:px-6">
             <div class="flex items-center gap-3 mb-6">
@@ -878,6 +880,37 @@
                         <div>
                             <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_5') }}</div>
                             <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_5_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">6</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_area_6') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_area_6_desc') }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- How a hub is suggested --}}
+            <div class="bg-surface-container-high rounded-xl p-6 mb-8 border border-outline-variant">
+                <h3 class="font-heading font-semibold text-on-surface mb-4 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg" aria-hidden="true">my_location</span>
+                    {{ __('pages.content_pledge_algo_areas_suggest_heading') }}
+                </h3>
+                <div class="space-y-4">
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">1</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_suggest_1') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_suggest_1_desc') }}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="inline-flex items-center justify-center w-7 h-7 bg-primary/10 rounded-full text-primary text-sm font-bold shrink-0">2</span>
+                        <div>
+                            <div class="font-semibold text-on-surface text-sm">{{ __('pages.content_pledge_algo_areas_suggest_2') }}</div>
+                            <p class="text-on-surface-variant text-sm mt-1">{{ __('pages.content_pledge_algo_areas_suggest_2_desc') }}</p>
                         </div>
                     </div>
                 </div>
@@ -953,6 +986,14 @@
                             <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_searches_value') }}</td>
                         </tr>
                         <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_similarity') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_similarity_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
+                            <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_suggestions') }}</td>
+                            <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_suggestions_value') }}</td>
+                        </tr>
+                        <tr class="border-b border-outline-variant/50">
                             <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_areas_limit_candidates') }}</td>
                             <td class="py-2 font-mono">{{ __('pages.content_pledge_algo_areas_limit_candidates_value') }}</td>
                         </tr>
@@ -987,6 +1028,10 @@
                         <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
                         <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_4') }}</span>
                     </li>
+                    <li class="flex items-start gap-3">
+                        <span class="material-symbols-outlined text-primary text-lg mt-0.5 shrink-0" aria-hidden="true">chevron_right</span>
+                        <span class="text-on-surface-variant text-sm leading-relaxed">{{ __('pages.content_pledge_algo_areas_design_5') }}</span>
+                    </li>
                 </ul>
             </div>
 
@@ -997,6 +1042,12 @@
                    class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
                     <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
                     {{ __('pages.content_pledge_algo_source_home_area') }}
+                </a>
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Services/HomeAreaHint.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_home_area_hint') }}
                 </a>
                 <a href="https://github.com/roundup-games/platform/blob/main/app/Services/VenueIntakeService.php"
                    target="_blank" rel="noopener noreferrer"
@@ -1009,6 +1060,12 @@
                    class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
                     <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
                     {{ __('pages.content_pledge_algo_source_city_registry') }}
+                </a>
+                <a href="https://github.com/roundup-games/platform/blob/main/app/Services/CityAliasService.php"
+                   target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest text-on-surface rounded-xl font-semibold hover:bg-surface-container-low transition-colors text-sm shadow-ambient border border-outline-variant">
+                    <span class="material-symbols-outlined text-lg" aria-hidden="true">open_in_new</span>
+                    {{ __('pages.content_pledge_algo_source_city_aliases') }}
                 </a>
                 <a href="https://github.com/roundup-games/platform/blob/main/app/Console/Commands/PruneOrphanLocations.php"
                    target="_blank" rel="noopener noreferrer"
@@ -1188,7 +1245,7 @@
                     <tbody>
                         <tr class="border-b border-outline-variant/50">
                             <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_trending_geo_scope') }}</td>
-                            <td class="py-2">{{ __('pages.content_pledge_algo_trending_geo_value') }} (~20km &times; 20km)</td>
+                            <td class="py-2">{{ __('pages.content_pledge_algo_trending_geo_value') }} (~19.5km &times; 39km)</td>
                         </tr>
                         <tr class="border-b border-outline-variant/50">
                             <td class="py-2 pr-4">{{ __('pages.content_pledge_algo_trending_time_window') }}</td>
