@@ -26,7 +26,8 @@ use Livewire\Attributes\On;
  *
  * Two actions every consumer shares, so none of them re-implements them:
  *   - locateMe(): one Geolocation API call, reduced to a cell in the browser.
- *   - searchCity(): typed text → BrowseLocationResolver → a cell + a label.
+ *   - searchCity(): typed text → BrowseLocationResolver → a cell + a label,
+ *     within the visitor's own per-session budget (GuestLocationRateLimiter).
  *
  * Where the visitor stands for a search is searchOrigin(): the guest cell
  * when there is one, else the logged-in member's home area (D351). A member
@@ -203,6 +204,16 @@ trait HasGuestLocation
         $this->validate([
             'cityQuery' => 'required|string|min:2|max:200',
         ]);
+
+        // The registry answers most cities from our own index; a text it does not
+        // know costs one upstream lookup, and a request waiting for a slot holds
+        // its worker for up to three seconds. The visitor's budget is checked
+        // before anything is looked up.
+        if (GuestLocationRateLimiter::tooManySearches('browse_city')) {
+            $this->addError('cityQuery', __('common.error_rate_limit'));
+
+            return;
+        }
 
         try {
             $resolved = app(BrowseLocationResolver::class)->resolve((string) $this->cityQuery);

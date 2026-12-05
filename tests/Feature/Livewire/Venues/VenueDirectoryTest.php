@@ -12,8 +12,11 @@ use App\Services\Geohash;
 use App\Services\LocationDisclosureService;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Tests\Traits\CapturesLogRecords;
 
 use function Pest\Laravel\get;
+
+uses(CapturesLogRecords::class);
 
 // ═══════════════════════════════════════════════════════════
 // ROUTE + RENDER
@@ -437,6 +440,47 @@ describe('VenueDirectory typed city', function () {
             ->assertSet('guestCell', Geohash::tilePrefix(52.52, 13.405, 5))
             ->assertSet('guestLocationSource', 'manual')
             ->assertSet('guestLocationLabel', 'Berlin (DEU)');
+    });
+
+    it('stops looking a typed city up once the visitor\'s search budget is spent, before any upstream wait', function () {
+        $this->captureLogRecords();
+
+        // A text the registry does not know costs one geocoder lookup, and a
+        // request waiting for a slot holds its worker for up to three seconds.
+        // One session gets ten searches a minute: more than a person types, less
+        // than a script needs to hold the geocoder's one-request-a-second
+        // allowance — without it, one guest could leave every new member without
+        // a suggested hub.
+        $geocoder = Mockery::mock(GeocodingService::class);
+        $geocoder->shouldReceive('searchCities')->times(10)->andReturn([[
+            'osm_type' => 'R',
+            'osm_id' => 62422,
+            'osm_class' => 'boundary',
+            'wikidata_id' => 'Q64',
+            'name' => 'Somewhere',
+            'country_code' => 'DEU',
+            'latitude' => 52.52,
+            'longitude' => 13.405,
+        ]]);
+        app()->instance(GeocodingService::class, $geocoder);
+
+        $component = Livewire::test(VenueDirectory::class);
+
+        foreach (range(1, 10) as $n) {
+            $component->set('cityQuery', 'Somewhere '.$n)->call('searchCity')->assertHasNoErrors();
+        }
+
+        // The eleventh is refused before anything is looked up.
+        $component->set('cityQuery', 'Somewhere 11')
+            ->call('searchCity')
+            ->assertHasErrors(['cityQuery'])
+            ->assertSee(__('common.error_rate_limit'))
+            ->assertSet('cityQuery', 'Somewhere 11');
+
+        expect($this->logRecord('guest_location.search_rate_limited')['context'])->toBe([
+            'ip_hash' => hash('sha256', '127.0.0.1'),
+            'source' => 'browse_city',
+        ]);
     });
 
     it('shows a city-not-found error when neither the registry nor the geocoder knows the text', function () {
