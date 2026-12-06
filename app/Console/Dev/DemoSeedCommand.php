@@ -934,6 +934,20 @@ class DemoSeedCommand extends Command
     /** Share of the paid members who have cancelled and keep their benefits until the next billing date, in percent. */
     private const PAID_CANCEL_AT_PERIOD_END_PERCENT = 8;
 
+    /**
+     * Memory the seed needs. PHP gives a command 128M by default, and the
+     * default scale (10,000 users) exhausts that: a dry run peaks at about
+     * 165 MB, nearly all of it in the social graph, which creates and frees
+     * some 275,000 small rows.
+     */
+    private const MEMORY_NEEDED = '512M';
+
+    /**
+     * Rows per INSERT. 500 rows leave room for the widest row (a game
+     * carries about 45 columns) well inside the driver's 65,535 parameters.
+     */
+    private const INSERT_BATCH_SIZE = 500;
+
     /** VAT rate behind the advertised prices (prices include it). */
     private const VAT_RATE = 1.19;
 
@@ -996,6 +1010,8 @@ class DemoSeedCommand extends Command
 
             return self::FAILURE;
         }
+
+        $this->raiseMemoryLimit();
 
         $this->totalUsers = (int) $this->option('users');
         $this->totalGms = (int) $this->option('gms');
@@ -1100,6 +1116,41 @@ class DemoSeedCommand extends Command
         $this->printSummary();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Raise this process's memory limit to what the seed needs, so
+     * "php artisan demo:seed" works at its default scale without a custom
+     * php.ini. A higher limit is left as it is, and so is "unlimited".
+     */
+    private function raiseMemoryLimit(): void
+    {
+        $current = strtoupper(trim(ini_get('memory_limit')));
+        $needed = self::iniBytes(self::MEMORY_NEEDED);
+        $currentBytes = self::iniBytes($current);
+
+        if ($needed === null || $currentBytes === null || $currentBytes >= $needed) {
+            return;
+        }
+
+        ini_set('memory_limit', self::MEMORY_NEEDED);
+
+        $this->line('Memory limit raised from '.$current.' to '.self::MEMORY_NEEDED.' for this run; the default scale needs about 165 MB.');
+    }
+
+    /**
+     * An ini size such as "128M" or "1G", in bytes; null where the value is
+     * not a size or means no limit ("-1").
+     */
+    private static function iniBytes(string $value): ?int
+    {
+        if (preg_match('/^(\d+)([KMG])?$/i', $value, $matches) !== 1) {
+            return null;
+        }
+
+        $units = ['' => 1, 'K' => 1024, 'M' => 1024 ** 2, 'G' => 1024 ** 3];
+
+        return (int) $matches[1] * $units[strtoupper($matches[2] ?? '')];
     }
 
     // =========================================================================
@@ -1307,7 +1358,13 @@ class DemoSeedCommand extends Command
 
             return;
         }
-        DB::table($table)->insert($rows);
+
+        // In bounded batches: a statement binds at most 65,535 parameters
+        // (the driver's limit), and at the full scale of 10,000 users the
+        // campaign blocks gather thousands of rows before they insert.
+        foreach (array_chunk($rows, self::INSERT_BATCH_SIZE) as $batch) {
+            DB::table($table)->insert($batch);
+        }
     }
 
     /**
@@ -5556,9 +5613,9 @@ class DemoSeedCommand extends Command
         $this->newLine();
         $this->info('Seeding notifications...');
 
+        // The stories are built from the written games, campaigns and events,
+        // so a dry run has nothing to count here (the summary says so).
         if ($this->dryRun) {
-            $this->dryCounts['notifications'] = (int) (count($this->allUserIds) * 0.15 * 2.5);
-
             return;
         }
 

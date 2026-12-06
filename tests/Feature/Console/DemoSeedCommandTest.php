@@ -153,3 +153,31 @@ it('tears down every demo row and side effect', function () {
     expect(BadgeUser::whereIn('user_id', $demoUserIds)->count())->toBe(0);
     expect(BadgeEvent::whereHas('badgeUser', fn ($query) => $query->whereIn('user_id', $demoUserIds))->count())->toBe(0);
 });
+
+it('fits the memory limit to what the seed needs', function (string $given, string $expected) {
+    // PHP gives a command 128M by default; the default scale exhausts that
+    // (a dry run peaks at about 165 MB). The test process runs with more
+    // than the seed needs, so each case starts from a limit set here, and
+    // each case is its own test: a command keeps its state within a process.
+    $original = (string) ini_get('memory_limit');
+
+    try {
+        ini_set('memory_limit', $given);
+
+        $this->artisan('demo:seed', [
+            '--users' => '25',
+            '--gms' => '3',
+            '--subscribers' => '1',
+            '--cohort-only' => true,
+            '--dry-run' => true,
+        ])->assertSuccessful();
+
+        expect(ini_get('memory_limit'))->toBe($expected);
+    } finally {
+        ini_set('memory_limit', $original);
+    }
+})->with([
+    'a limit below what the seed needs is raised' => ['256M', '512M'],
+    'a higher limit is left alone' => ['2G', '2G'],
+    'no limit is left alone' => ['-1', '-1'],
+]);
