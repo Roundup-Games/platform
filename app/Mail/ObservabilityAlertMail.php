@@ -31,10 +31,12 @@ class ObservabilityAlertMail extends Mailable implements ShouldQueue
     /**
      * @param  string  $type  'alert' (scan page) or 'digest' (daily summary).
      * @param  list<AlertableError>  $rows  The alertable_errors rows included.
+     * @param  int  $clientErrorsOmitted  Digest only: browser-error rows that exist but were left out to keep the digest bounded.
      */
     public function __construct(
         public readonly string $type,
         public readonly array $rows,
+        public readonly int $clientErrorsOmitted = 0,
     ) {}
 
     public function envelope(): Envelope

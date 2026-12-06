@@ -3,6 +3,7 @@
 use App\Console\Commands\ObservabilityDigest;
 use App\Mail\ObservabilityAlertMail;
 use App\Models\AlertableError;
+use App\Services\ClientErrorReport;
 use Illuminate\Support\Facades\Mail;
 
 /*
@@ -97,6 +98,48 @@ it('sends nothing when there is nothing unresolved', function () {
 
     Mail::assertNothingQueued();
     Mail::assertNothingSent();
+});
+
+it('keeps at most ten browser-side errors in the digest so they cannot push server errors out', function () {
+    // Browser errors are filed per distinct error; one misbehaving browser
+    // extension can add dozens in a day. 30 of them against 25 server
+    // errors: the digest holds the 10 most recent browser errors, all 25
+    // server errors, and says how many browser errors it left out.
+    AlertableError::factory()->count(30)->sequence(fn ($sequence) => [
+        'message' => 'js.runtime_error TypeError: extension hiccup '.$sequence->index,
+        'message_hash' => hash('sha256', 'browser '.$sequence->index),
+        'last_seen_at' => now()->subMinutes($sequence->index),
+        'first_seen_at' => now()->subMinutes($sequence->index),
+    ])->create();
+    AlertableError::factory()->count(25)->sequence(fn ($sequence) => [
+        'message' => 'server.error number '.$sequence->index,
+        'message_hash' => hash('sha256', 'server '.$sequence->index),
+        'last_seen_at' => now()->subMinutes($sequence->index),
+        'first_seen_at' => now()->subMinutes($sequence->index),
+    ])->create();
+
+    $this->artisan(ObservabilityDigest::class)->assertSuccessful();
+
+    Mail::assertQueued(function (ObservabilityAlertMail $mail) {
+        $browser = collect($mail->rows)->filter(fn (AlertableError $row): bool => ClientErrorReport::isClientError($row->message));
+
+        return count($mail->rows) === 35
+            && $browser->count() === 10
+            && $mail->clientErrorsOmitted === 20;
+    });
+
+    // The 20 oldest browser errors are the rows left out, and they stay unwatermarked.
+    expect(AlertableError::query()->whereNull('last_notified_at')->count())->toBe(20)
+        ->and(AlertableError::query()->whereNull('last_notified_at')->where('message', 'not like', 'js.runtime_error%')->count())->toBe(0)
+        ->and(AlertableError::query()->whereNull('last_notified_at')->where('message', 'like', 'js.runtime_error%')->where('last_seen_at', '>=', now()->subMinutes(9))->count())->toBe(0);
+});
+
+it('says in the digest how many browser-side errors it left out', function () {
+    $row = AlertableError::factory()->critical('badges.sweep.user_failed')->seenAt(now()->subHour())->create();
+
+    $rendered = (new ObservabilityAlertMail('digest', [$row], clientErrorsOmitted: 20))->render();
+
+    expect($rendered)->toContain('20 more browser-side error(s)');
 });
 
 it('renders the digest mail grouped by level', function () {

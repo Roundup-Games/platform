@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ClientErrorReport;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -17,8 +18,10 @@ use Throwable;
  * exceptions for consented sessions: without this bridge, runtime errors
  * from non-consenting users never reach the server-side alerting pipeline.
  *
- * Failure posture mirrors TimezoneBeaconController: invalid payloads answer
- * 422, everything else answers 204. The log write is wrapped defensively —
+ * What is filed — and what is turned away as the visitor's device rather than
+ * the application — is decided in ClientErrorReport. Failure posture mirrors
+ * TimezoneBeaconController: invalid payloads answer 422, everything else
+ * answers 204. The log write is wrapped defensively —
  * a degraded log channel must never surface a second error to an
  * already-crashing client. Throttle + CSRF live on the route; guests are
  * allowed by design. No DB writes.
@@ -40,9 +43,11 @@ class ClientErrorReportController extends Controller
         ]);
 
         try {
-            Log::error('js.runtime_error', $validated + [
-                'ip_hash' => hash('sha256', (string) $request->ip()),
-            ]);
+            $report = ClientErrorReport::fromReport($validated, hash('sha256', (string) $request->ip()));
+
+            if ($report !== null) {
+                Log::error($report->message, $report->context);
+            }
         } catch (Throwable) {
             // Degraded log channel — drop the report rather than erroring
             // out toward an already-crashing client.

@@ -15,5 +15,9 @@ Unresolved alertable log errors as of this morning (top {{ count($rows) }} by la
 @endcomponent
 @endforeach
 
+@if ($clientErrorsOmitted > 0)
+{{ $clientErrorsOmitted }} more browser-side error(s) are not in this digest: it carries the ten most recent ones so that they cannot crowd out server errors. All of them are in the register (`alertable_errors`, messages starting `js.runtime_error`).
+@endif
+
 Sent automatically by `php artisan observability:digest` (daily).
 @endcomponent

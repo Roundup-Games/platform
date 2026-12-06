@@ -77,4 +77,21 @@ trait CapturesLogRecords
 
         return null;
     }
+
+    /**
+     * The first record whose message starts with the prefix, or null — for
+     * messages that carry a varying suffix, such as a fingerprint.
+     *
+     * @return array{message: string, level_name: string, context: array<string, mixed>}|null
+     */
+    protected function logRecordStartingWith(string $prefix): ?array
+    {
+        foreach ($this->logRecords() as $record) {
+            if (str_starts_with($record['message'], $prefix)) {
+                return $record;
+            }
+        }
+
+        return null;
+    }
 }

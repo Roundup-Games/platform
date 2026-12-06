@@ -61,6 +61,47 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Client Error Beacon
+    |--------------------------------------------------------------------------
+    |
+    | The browser's runtime-error beacon (POST /client-errors) files each
+    | distinct error as its own alertable_errors row
+    | (App\Services\ClientErrorReport). Listed here is what it turns away
+    | because it is the visitor's device, not the application:
+    |
+    | - ignored_messages: a device that refuses or cannot deliver a
+    |   position, and the browser's own ResizeObserver notices. The first
+    |   row the register ever held for browser errors was a position
+    |   request that timed out — 130 occurrences, none of them a fault here.
+    | - ignored_file_prefixes: scripts injected by browser extensions.
+    |
+    | digest_rows caps how many browser-error rows the daily digest carries.
+    | They are filed per distinct error, so one misbehaving extension could
+    | otherwise fill the digest and push server errors out of it.
+    |
+    */
+
+    'client_errors' => [
+        'ignored_messages' => [
+            'Location request timed out.',
+            'User denied Geolocation',
+            'Location information is unavailable.',
+            'ResizeObserver loop limit exceeded',
+            'ResizeObserver loop completed with undelivered notifications',
+        ],
+
+        'ignored_file_prefixes' => [
+            'chrome-extension://',
+            'moz-extension://',
+            'safari-web-extension://',
+            'safari-extension://',
+        ],
+
+        'digest_rows' => 10,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Operator Recipients
     |--------------------------------------------------------------------------
     |
