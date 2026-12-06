@@ -5,10 +5,12 @@ namespace App\Console\Dev;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\User;
+use App\Services\CityDirectoryService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -73,9 +75,11 @@ class DemoTeardownCommand extends Command
                 ['game_applications', 'all matching'],
                 ['campaign_participants', 'all matching'],
                 ['campaign_applications', 'all matching'],
-                ['session_zero_surveys', 'all matching'],
-                ['session_zero_confirmations', 'all matching'],
+                ['session_zero_surveys + versions + confirmations (charters)', 'all matching'],
                 ['session_debriefings', 'all matching'],
+                ['campaign_goals', 'all matching'],
+                ['character_state_changes', 'all matching'],
+                ['game_bulletins (on demo games)', 'all matching'],
                 ['attendance_reports', 'all matching'],
                 ['notifications', 'all matching'],
                 ['activity_logs', 'all matching'],
@@ -83,6 +87,8 @@ class DemoTeardownCommand extends Command
                 ['gm_profiles', 'all matching'],
                 ['gm_social_links', 'all matching'],
                 ['local_subscriptions', 'all matching'],
+                ['customers, subscriptions, subscription_items, transactions (billing)', 'all matching'],
+                ['teams + team_members (demo-created)', 'all matching'],
                 ['user_game_system_preferences', 'all matching'],
                 ['user_vibe_preferences', 'all matching'],
                 ['linked_accounts', 'all matching'],
@@ -129,6 +135,27 @@ class DemoTeardownCommand extends Command
         $poDrafts += $this->chunkedDelete('previously_on_drafts', 'campaign_id', $demoCampaignIds);
         $this->info("Deleted {$poDrafts} from previously_on_drafts.");
 
+        // Campaign depth: goals, character changes and host bulletins. Each
+        // cascades from its campaign or game, but the teardown stays explicit
+        // and countable (same as every table above).
+        $goalCount = $this->chunkedDelete('campaign_goals', 'campaign_id', $demoCampaignIds);
+        $this->info("Deleted {$goalCount} from campaign_goals.");
+
+        $stateCount = $this->chunkedDelete('character_state_changes', 'campaign_id', $demoCampaignIds);
+        $this->info("Deleted {$stateCount} from character_state_changes.");
+
+        $bulletinCount = $this->chunkedDelete('game_bulletins', 'game_id', $demoGameIds);
+        $this->info("Deleted {$bulletinCount} from game_bulletins.");
+
+        // Charters live in the session_zero_* tables (the table names predate
+        // the feature's name). A survey cascades from its campaign and takes
+        // its versions and confirmations with it.
+        $charterIds = $this->chunkedPluck(DB::table('session_zero_surveys'), 'id', 'campaign_id', $demoCampaignIds);
+        $charterCount = $this->chunkedDelete('session_zero_confirmations', 'session_zero_survey_id', $charterIds);
+        $charterCount += $this->chunkedDelete('session_zero_survey_versions', 'session_zero_survey_id', $charterIds);
+        $charterCount += $this->chunkedDelete('session_zero_surveys', 'id', $charterIds);
+        $this->info("Deleted {$charterCount} from the charter tables (session_zero_*).");
+
         // Step 2: Reviews
         $reviewCount = $this->chunkedDeleteWith('reviews', 'reviewable_id', $demoGameIds, 'reviewable_type', (new Game)->getMorphClass());
         $reviewCount += $this->chunkedDeleteWith('reviews', 'reviewable_id', $demoCampaignIds, 'reviewable_type', (new Campaign)->getMorphClass());
@@ -165,6 +192,24 @@ class DemoTeardownCommand extends Command
         }
         $this->info('Deleted '.$this->chunkedDeleteWith('model_has_roles', 'model_id', $demoUserIds, 'model_type', (new User)->getMorphClass()).' from model_has_roles.');
         $this->info('Deleted '.$this->chunkedDeleteWith('model_has_permissions', 'model_id', $demoUserIds, 'model_type', (new User)->getMorphClass()).' from model_has_permissions.');
+
+        // Step 6b: Teams and billing records. A team cascades from its
+        // creator and a member row from its member, but they are deleted
+        // here like every other table. The four billing tables have no
+        // foreign key at all: without this they would outlive the demo and
+        // keep pointing at deleted members.
+        $teamIds = $this->chunkedPluck(DB::table('teams'), 'id', 'created_by', $demoUserIds);
+        $teamMemberCount = $this->chunkedDelete('team_members', 'team_id', $teamIds);
+        $teamMemberCount += $this->chunkedDelete('team_members', 'user_id', $demoUserIds);
+        $teamDeleted = $this->chunkedDelete('teams', 'created_by', $demoUserIds);
+        $this->info("Deleted {$teamMemberCount} from team_members and {$teamDeleted} teams.");
+
+        $subscriptionIds = $this->chunkedPluck(DB::table('subscriptions'), 'id', 'billable_id', $demoUserIds);
+        $billingCount = $this->chunkedDelete('subscription_items', 'subscription_id', $subscriptionIds);
+        $billingCount += $this->chunkedDelete('subscriptions', 'billable_id', $demoUserIds);
+        $billingCount += $this->chunkedDelete('transactions', 'billable_id', $demoUserIds);
+        $billingCount += $this->chunkedDelete('customers', 'billable_id', $demoUserIds);
+        $this->info("Deleted {$billingCount} billing records (customers, subscriptions, items, transactions).");
 
         // Step 7: Media + short links
         $mediaCount = $this->chunkedDeleteWith('media', 'model_id', $demoUserIds, 'model_type', (new User)->getMorphClass());
@@ -227,6 +272,18 @@ class DemoTeardownCommand extends Command
         $locCount = DB::table('locations')->where('source', 'demo-seed')->delete();
         $this->info("Deleted {$locCount} demo locations.");
 
+        // Hub pages list their venues from a cache, and a hub's snapshot
+        // columns (members, upcoming activity, verified venues) are written
+        // by the hourly recompute — both would keep showing the demo's
+        // numbers until then. The hubs themselves stay: they are real
+        // cities, and what the seeder wrote on them (curation, the
+        // registry's cells) describes those cities, not the demo.
+        app(CityDirectoryService::class)->forgetAll();
+
+        if (Artisan::call('cityhubs:recompute') !== self::SUCCESS) {
+            $this->warn('Hub snapshots were not refreshed — run "php artisan cityhubs:recompute".');
+        }
+
         // Clear caches
         $cleared = 0;
         $scopes = ['week', 'feed', 'contributions', 'opportunities'];
@@ -259,6 +316,28 @@ class DemoTeardownCommand extends Command
             ->whereIn('organizer_id', $demoUserIds)
             ->count();
 
+        $remainVenues = DB::table('locations')
+            ->where('source', 'demo-seed')
+            ->count();
+
+        // Counted in chunks: a full demo has more users than one query
+        // may bind.
+        $remainNotifications = 0;
+        $remainBilling = 0;
+
+        foreach ($demoUserIds->chunk(2000) as $chunk) {
+            $remainNotifications += DB::table('notifications')->whereIn('notifiable_id', $chunk)->count();
+
+            // The billing tables have no foreign key — this is the only
+            // check that can catch a record left behind.
+            foreach (['customers', 'subscriptions', 'transactions'] as $table) {
+                $remainBilling += DB::table($table)->whereIn('billable_id', $chunk)->count();
+            }
+        }
+
+        $remainTeams = DB::table('teams')->whereIn('created_by', $demoUserIds)->count();
+        $remainBilling += $this->chunkedCount('subscription_items', 'subscription_id', $subscriptionIds);
+
         $this->table(
             ['Check', 'Expected', 'Actual', 'OK'],
             [
@@ -266,6 +345,10 @@ class DemoTeardownCommand extends Command
                 ['Games', '0', (string) $remainGames, $remainGames === 0 ? '✅' : '❌'],
                 ['Campaigns', '0', (string) $remainCampaigns, $remainCampaigns === 0 ? '✅' : '❌'],
                 ['Events', '0', (string) $remainEvents, $remainEvents === 0 ? '✅' : '❌'],
+                ['Venues', '0', (string) $remainVenues, $remainVenues === 0 ? '✅' : '❌'],
+                ['Notifications', '0', (string) $remainNotifications, $remainNotifications === 0 ? '✅' : '❌'],
+                ['Teams', '0', (string) $remainTeams, $remainTeams === 0 ? '✅' : '❌'],
+                ['Billing records', '0', (string) $remainBilling, $remainBilling === 0 ? '✅' : '❌'],
             ]
         );
 
@@ -294,6 +377,23 @@ class DemoTeardownCommand extends Command
         }
 
         return $result->unique()->values();
+    }
+
+    /**
+     * Rows of a table that match a column over a list of ids, counted in
+     * chunks to stay under PDO's 65535 parameter limit.
+     *
+     * @param  Collection<int, mixed>  $ids
+     */
+    private function chunkedCount(string $table, string $column, Collection $ids): int
+    {
+        $total = 0;
+
+        foreach ($ids->chunk(2000) as $chunk) {
+            $total += DB::table($table)->whereIn($column, $chunk)->count();
+        }
+
+        return $total;
     }
 
     /**

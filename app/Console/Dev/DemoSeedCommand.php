@@ -2,31 +2,68 @@
 
 namespace App\Console\Dev;
 
+use App\Dto\CharterContent;
 use App\Enums\ActivityType;
 use App\Enums\AttendanceStatus;
+use App\Enums\CampaignStatus;
 use App\Enums\ExperienceLevel;
 use App\Enums\GameStatus;
 use App\Enums\GameType;
 use App\Enums\GmProficiency;
+use App\Enums\LocalSubscriptionSource;
 use App\Enums\OAuthProvider;
 use App\Enums\ParticipantRole;
 use App\Enums\ParticipantStatus;
 use App\Enums\RelationshipType;
+use App\Enums\VenueType;
 use App\Enums\VibeFlag;
 use App\Enums\Visibility;
 use App\Models\Campaign;
 use App\Models\City;
+use App\Models\EventAnnouncement;
+use App\Models\EventRegistration;
 use App\Models\Game;
+use App\Models\GameBulletin;
 use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\MembershipType;
+use App\Models\Review;
+use App\Models\SessionZeroSurvey;
 use App\Models\User;
+use App\Notifications\ApplicationApproved;
+use App\Notifications\BaseNotification;
+use App\Notifications\BulletinPosted;
+use App\Notifications\CharterPublished;
+use App\Notifications\DebriefingAvailable;
+use App\Notifications\EntityCancelled;
+use App\Notifications\EntityInvitation;
+use App\Notifications\EventAnnouncementPublished;
+use App\Notifications\EventRegistrationConfirmed;
+use App\Notifications\NewApplication;
+use App\Notifications\NewFollower;
+use App\Notifications\ParticipantJoined;
+use App\Notifications\PlayerBenched;
+use App\Notifications\PromotedFromBench;
+use App\Notifications\RecapPosted;
+use App\Notifications\ReviewReported;
+use App\Notifications\SessionAddedToCampaign;
+use App\Notifications\SessionReminder;
+use App\Notifications\WaitlistPromoted;
+use App\Services\CityAliasService;
+use App\Services\CityDirectoryService;
+use App\Services\Geohash;
 use Carbon\Carbon;
 use Database\Factories\UserFactory;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Laravel\Paddle\Subscription as CashierSubscription;
+use Laravel\Paddle\Transaction as CashierTransaction;
+use Spatie\Permission\Models\Role;
 
 class DemoSeedCommand extends Command
 {
@@ -45,10 +82,10 @@ class DemoSeedCommand extends Command
 
     /**
      * The demo hubs: each demo city's canonical identity as OpenStreetMap
-     * holds it (its relation and Wikidata id) and its centroid — the centre
-     * allVenueData() scatters the city's venues around. A demo member's home
-     * area is their city's hub (D351); the seeder finds the registry row or
-     * creates it.
+     * holds it (its relation and Wikidata id) and its centroid. Every demo
+     * venue is linked to its city's hub and every demo member's home area is
+     * that hub, optionally refined to a neighborhood (D351); the seeder
+     * finds the registry row or creates it.
      *
      * Real identities on purpose (D359): a hub with a made-up OSM id reads as
      * canonical to cityhubs:rebuild-canonical, which then never adopts the
@@ -66,6 +103,397 @@ class DemoSeedCommand extends Command
         'Berlin' => ['lat' => 52.5173885, 'lng' => 13.3951309, 'osm_id' => 62422, 'wikidata_id' => 'Q64'],
         'Hamburg' => ['lat' => 53.5501721, 'lng' => 10.0013165, 'osm_id' => 62782, 'wikidata_id' => 'Q1055'],
         'München' => ['lat' => 48.1371079, 'lng' => 11.5753822, 'osm_id' => 62428, 'wikidata_id' => 'Q1726', 'names' => ['en' => 'Munich', 'de' => 'München']],
+    ];
+
+    /**
+     * What the seeder writes on each demo hub when it curates it: the
+     * introduction a visitor reads under the hub's title, per language, and
+     * whether the hub is featured (Berlin: it then shows in the featured
+     * rail). The texts describe the scene and the page, never counts —
+     * counts on a hub page are live.
+     *
+     * @var array<string, array{featured: bool, intro: array<string, string>}>
+     */
+    private const HUB_CURATION = [
+        'Berlin' => [
+            'featured' => true,
+            'intro' => [
+                'en' => 'Berlin\'s tabletop scene runs from café tables in Kreuzberg and Neukölln to club nights in Wedding and convention weekends in Moabit. This page gathers the public games, campaigns and events in and around the city, and the venues where you can sit down and play.',
+                'de' => 'Berlins Tabletop-Szene reicht vom Cafétisch in Kreuzberg und Neukölln über Spieleabende in Wedding bis zum Convention-Wochenende in Moabit. Diese Seite bündelt die öffentlichen Runden, Kampagnen und Events in und um die Stadt — und die Veranstaltungsorte, an denen Du Dich zum Spielen niederlassen kannst.',
+            ],
+        ],
+        'Hamburg' => [
+            'featured' => false,
+            'intro' => [
+                'en' => 'In Hamburg the games night is never far: café tables in St. Pauli and Eimsbüttel, a back room in Altona, and open-air rounds in Planten un Blomen in summer. Find public games, campaigns and events across the city, and the venues that host them.',
+                'de' => 'In Hamburg ist der Spieleabend nie weit: Cafétische in St. Pauli und Eimsbüttel, ein Hinterzimmer in Altona und im Sommer Runden im Freien in Planten un Blomen. Finde öffentliche Runden, Kampagnen und Events in der ganzen Stadt — und die Veranstaltungsorte, die dafür Raum geben.',
+            ],
+        ],
+        'München' => [
+            'featured' => false,
+            'intro' => [
+                'en' => 'Munich\'s tabletop scene is at home in Schwabing\'s game cafés, the bars around Glockenbach and Haidhausen, and on the lawns of the Englischer Garten in summer. See which public games, campaigns and events are coming up in and around the city, and where you can join a table.',
+                'de' => 'Münchens Tabletop-Szene ist zu Hause in den Spielecafés Schwabings, den Bars rund ums Glockenbachviertel und Haidhausen — und im Sommer auf den Wiesen des Englischen Gartens. Sieh nach, welche öffentlichen Runden, Kampagnen und Events in und um die Stadt anstehen, und wo Du zu einem Tisch kommst.',
+            ],
+        ],
+    ];
+
+    /**
+     * Real districts of each demo city with the approximate centre of each —
+     * what Nominatim returns for a member's device cell. A geohash-5 cell
+     * is about 4.9 km × 3 km, and the platform records one district per
+     * cell, so where two districts share a cell only the first is handed out
+     * (cityDistricts()).
+     *
+     * @var array<string, list<array{string, float, float}>>
+     */
+    private const DISTRICTS = [
+        'Berlin' => [
+            ['Kreuzberg', 52.4985, 13.4035],
+            ['Prenzlauer Berg', 52.5340, 13.4240],
+            ['Friedrichshain', 52.5160, 13.4530],
+            ['Wedding', 52.5460, 13.3510],
+            ['Charlottenburg', 52.5050, 13.2880],
+            ['Schöneberg', 52.4840, 13.3480],
+            ['Steglitz', 52.4570, 13.3190],
+            ['Spandau', 52.5360, 13.1990],
+            ['Pankow', 52.5680, 13.4110],
+        ],
+        'Hamburg' => [
+            ['St. Pauli', 53.5525, 9.9620],
+            ['Eimsbüttel', 53.5670, 9.9610],
+            ['Winterhude', 53.5860, 10.0150],
+            ['Barmbek', 53.5810, 10.0440],
+            ['Wandsbek', 53.5675, 10.0700],
+            ['Harburg', 53.4595, 9.9770],
+            ['Altona', 53.5520, 9.9380],
+            ['Ottensen', 53.5455, 9.9250],
+            ['Niendorf', 53.6000, 9.9500],
+            ['Wilhelmsburg', 53.5070, 10.0100],
+        ],
+        'München' => [
+            ['Schwabing', 48.1630, 11.5860],
+            ['Glockenbach', 48.1280, 11.5670],
+            ['Sendling', 48.1180, 11.5490],
+            ['Neuhausen', 48.1520, 11.5440],
+            ['Bogenhausen', 48.1430, 11.6130],
+            ['Pasing', 48.1410, 11.4580],
+            ['Laim', 48.1370, 11.5030],
+            ['Giesing', 48.1180, 11.5900],
+            ['Milbertshofen', 48.1810, 11.5780],
+            ['Haidhausen', 48.1320, 11.5940],
+        ],
+    ];
+
+    /**
+     * The demo venues. Every entry is a complete place: its type, where it
+     * is, what it is like, and — for the venues the seeder invents — how a
+     * game fits there (fee, house rules, what to tell players about the
+     * space). A handful are real public places (libraries and parks) and
+     * carry only what is generally known about them; no fees, rules or
+     * websites are invented for a real business.
+     *
+     * All are verified, so each commercial venue gets a public page and is
+     * listed on /venues and on its hub. Parks are typed `other` on purpose:
+     * a place for games, without a venue page. `managed` hands the venue to
+     * a demo organizer of its city once the organizers exist.
+     *
+     * Names are unique: the drift sweep flags the same name twice within
+     * 200 m as a duplicate.
+     *
+     * @var array<string, list<array{name: string, type: string, address: string, plz: string, lat: float, lng: float, desc: string, website?: string, meta?: array{fee?: string, rules?: string, overlap?: string}, managed?: bool}>>
+     */
+    private const VENUES = [
+        'Berlin' => [
+            // Real places.
+            ['name' => 'Café Oblomow', 'type' => 'cafe', 'address' => 'Knaackstr. 22', 'plz' => '10405', 'lat' => 52.5375, 'lng' => 13.4235,
+                'desc' => 'Café in Prenzlauer Berg with shelves of board games. Order at the counter and settle into one of the cosy back-room tables for an afternoon.'],
+            ['name' => 'Zentral- und Landesbibliothek Berlin', 'type' => 'library', 'address' => 'Blücherplatz 1', 'plz' => '10961', 'lat' => 52.5030, 'lng' => 13.3960,
+                'desc' => 'Berlin\'s central library in Kreuzberg. Free entry, reading rooms and plenty of tables for a quiet afternoon game.',
+                'website' => 'https://zlb.de'],
+            ['name' => 'Tempelhofer Feld', 'type' => 'other', 'address' => 'Columbia-Damm', 'plz' => '12101', 'lat' => 52.4780, 'lng' => 13.4000,
+                'desc' => 'Former airfield turned public park. In summer its wide plains are used for open-air games; bring a blanket and something to weigh down the cards.'],
+            ['name' => 'Volkspark Friedrichshain', 'type' => 'other', 'address' => 'Am Friedrichshain 1', 'plz' => '10249', 'lat' => 52.5155, 'lng' => 13.4540,
+                'desc' => 'Berlin\'s oldest city park, with a beer garden and meadows that work for picnic-style games in summer.'],
+            ['name' => 'Das Gift', 'type' => 'bar', 'address' => 'Herrfurthstr. 13', 'plz' => '12049', 'lat' => 52.4840, 'lng' => 13.4340,
+                'desc' => 'Small neighbourhood bar in Neukölln, a few minutes from Volkspark Hasenheide.'],
+            // Invented places, complete with how a game fits there.
+            ['name' => 'Spielwiese', 'type' => 'cafe', 'address' => 'Bergmannstr. 24', 'plz' => '10961', 'lat' => 52.4920, 'lng' => 13.3890,
+                'desc' => 'Board-game café on Bergmannstraße in Kreuzberg. Games are chosen at the counter and brought to the table.',
+                'meta' => ['fee' => '€3 table fee per person, taken off the bill', 'rules' => 'Games stay in the café — please return boxes to the shelf.']],
+            ['name' => 'Next Level', 'type' => 'bar', 'address' => 'Oranienstr. 58', 'plz' => '10969', 'lat' => 52.4995, 'lng' => 13.4240,
+                'desc' => 'Games bar in Kreuzberg: arcade cabinets and consoles along the walls, tables for board games in the middle.'],
+            ['name' => 'Mitte Board Game Café', 'type' => 'cafe', 'address' => 'Auguststr. 20', 'plz' => '10117', 'lat' => 52.5275, 'lng' => 13.4010,
+                'desc' => 'Board-game café in Mitte\'s gallery district. Two floors, a long games shelf and a kitchen that serves until late.',
+                'meta' => ['fee' => '€3.50 table fee per person, taken off the bill', 'rules' => 'Please keep to one table per group; the mezzanine opens after 18:00.',
+                    'overlap' => 'Weekend afternoons are busy — the quietest tables are upstairs before 15:00.'],
+                'managed' => true],
+            ['name' => 'Kneipe zum Würfel', 'type' => 'bar', 'address' => 'Sonnenallee 45', 'plz' => '12047', 'lat' => 52.4845, 'lng' => 13.4270,
+                'desc' => 'Traditional Neukölln pub with a corner kept for games nights: wooden tables, cheap beer and little else.'],
+            ['name' => 'Tabletop Treff', 'type' => 'community_center', 'address' => 'Gerichtstr. 23', 'plz' => '13347', 'lat' => 52.5460, 'lng' => 13.3520,
+                'desc' => 'Member-run games club in Wedding with an open club night every Tuesday. Beginners get their own table.'],
+            ['name' => 'Freiraum', 'type' => 'community_center', 'address' => 'Boxhagener Str. 18', 'plz' => '10245', 'lat' => 52.5145, 'lng' => 13.4555,
+                'desc' => 'Community space in Friedrichshain with an open games night every Thursday and a shelf of donated games.',
+                'meta' => ['fee' => 'Free — donations for the space are welcome', 'rules' => 'Bring your own games or pick one from the shelf.'],
+                'managed' => true],
+            ['name' => 'Zoulou Café', 'type' => 'cafe', 'address' => 'Gipsstr. 5', 'plz' => '10119', 'lat' => 52.5280, 'lng' => 13.4030,
+                'desc' => 'Small café near Rosenthaler Platz: board games in the back room, cakes at the counter.'],
+            ['name' => 'Spielkreis', 'type' => 'flgs', 'address' => 'Kantstr. 28', 'plz' => '10623', 'lat' => 52.5065, 'lng' => 13.3405,
+                'desc' => 'Game store near Savignyplatz with two play tables and a weekly demo night for new releases.'],
+            ['name' => 'Werkstatt-Halle Moabit', 'type' => 'convention', 'address' => 'Stromstr. 30', 'plz' => '10551', 'lat' => 52.5260, 'lng' => 13.3450,
+                'desc' => 'Converted industrial hall in Moabit for conventions and larger games days: 400 square metres, a stage, a bar and a loading door.',
+                'meta' => ['fee' => 'Rentable by the day for conventions and games days',
+                    'overlap' => 'The loading door is open until 12:00 on event days; after that use the side entrance.'],
+                'managed' => true],
+            ['name' => 'Spieleabend Schöneberg', 'type' => 'community_center', 'address' => 'Goltzstr. 34', 'plz' => '10781', 'lat' => 52.4845, 'lng' => 13.3480,
+                'desc' => 'Games night in a neighbourhood community hall in Schöneberg, on the first Saturday of the month.'],
+            ['name' => 'Wühlischspiele', 'type' => 'cafe', 'address' => 'Wühlischstr. 12', 'plz' => '10245', 'lat' => 52.5130, 'lng' => 13.4525,
+                'desc' => 'Games café and bar on Wühlischstraße: heavy Euros on weekdays, party games at the weekend.'],
+            ['name' => 'Pankow Spielzimmer', 'type' => 'cafe', 'address' => 'Breite Str. 40', 'plz' => '13187', 'lat' => 52.5680, 'lng' => 13.4110,
+                'desc' => 'Family-run games room in Pankow: a relaxed spot for afternoon games, children welcome.'],
+            ['name' => 'Treptower Spieletreff', 'type' => 'bar', 'address' => 'Puschkinallee 12', 'plz' => '12435', 'lat' => 52.4885, 'lng' => 13.4615,
+                'desc' => 'Canalside pub in Treptow; the back room hosts a fortnightly strategy games night.'],
+            ['name' => 'Spandau Brettspielrunde', 'type' => 'community_center', 'address' => 'Carl-Schurz-Str. 20', 'plz' => '13597', 'lat' => 52.5370, 'lng' => 13.1975,
+                'desc' => 'Weekly board game round in Spandau\'s old town, hosted in a community centre.'],
+            ['name' => 'Steglitz Spielewelt', 'type' => 'flgs', 'address' => 'Schloßstr. 12', 'plz' => '12163', 'lat' => 52.4560, 'lng' => 13.3190,
+                'desc' => 'Game store on Schloßstraße with tables for open play and a used-games exchange.'],
+            ['name' => 'Würfelnest', 'type' => 'flgs', 'address' => 'Alt-Moabit 60', 'plz' => '10555', 'lat' => 52.5245, 'lng' => 13.3430,
+                'desc' => 'Small game store in Moabit with a focus on family and two-player games; a table in the window for testing.',
+                'managed' => true],
+            ['name' => 'Lichtenberg Boardgame Meet', 'type' => 'community_center', 'address' => 'Möllendorffstr. 30', 'plz' => '10367', 'lat' => 52.5310, 'lng' => 13.4990,
+                'desc' => 'Open games afternoon in Lichtenberg every Sunday, from children\'s games to heavy strategy.'],
+            ['name' => 'Würfel & Wort', 'type' => 'flgs', 'address' => 'Boxhagener Str. 55', 'plz' => '10245', 'lat' => 52.5110, 'lng' => 13.4535,
+                'desc' => 'Independent game store for role-playing games and indie titles; weekly one-shot nights in the basement.',
+                'managed' => true],
+            ['name' => 'Kneipe Kollwitzplatz', 'type' => 'bar', 'address' => 'Kollwitzstr. 45', 'plz' => '10405', 'lat' => 52.5335, 'lng' => 13.4215,
+                'desc' => 'Corner pub off Kollwitzplatz: dice trays behind the bar and a back room for tables of six.'],
+            ['name' => 'Tempelhof Spieltisch', 'type' => 'community_center', 'address' => 'Boyenstr. 15', 'plz' => '12101', 'lat' => 52.4700, 'lng' => 13.3950,
+                'desc' => 'Weekly drop-in games evening in Tempelhof; beginners get a table of their own.'],
+        ],
+        'Hamburg' => [
+            // Real places.
+            ['name' => 'Bücherhallen Hamburg – Zentralbibliothek', 'type' => 'library', 'address' => 'Willy-Brandt-Str. 41', 'plz' => '20457', 'lat' => 53.5525, 'lng' => 9.9935,
+                'desc' => 'Hamburg\'s central library just off the Mönckebergstraße: reading terraces, quiet rooms and a café.',
+                'website' => 'https://www.buecherhallen.de'],
+            ['name' => 'Planten un Blomen', 'type' => 'other', 'address' => 'Glacischaussee', 'plz' => '20355', 'lat' => 53.5595, 'lng' => 9.9700,
+                'desc' => 'Large inner-city park between the Alster and the exhibition halls; lawns and benches for open-air games in summer.'],
+            // Invented places, complete with how a game fits there.
+            ['name' => 'Spielcafé St. Pauli', 'type' => 'cafe', 'address' => 'Reeperbahn 20', 'plz' => '20359', 'lat' => 53.5495, 'lng' => 9.9635,
+                'desc' => 'Board-game café a few steps off the Reeperbahn, quieter than its address suggests.',
+                'meta' => ['fee' => '€3 table fee per person', 'rules' => 'Under-18s are welcome until 20:00.'],
+                'managed' => true],
+            ['name' => 'Brettspielbar Sternschanze', 'type' => 'bar', 'address' => 'Sternstr. 12', 'plz' => '20357', 'lat' => 53.5595, 'lng' => 9.9690,
+                'desc' => 'Games bar in Sternschanze: long wooden tables, a wall of games and a kitchen until midnight.'],
+            ['name' => 'Tabletop Treff Eimsbüttel', 'type' => 'community_center', 'address' => 'Osterstr. 30', 'plz' => '20259', 'lat' => 53.5680, 'lng' => 9.9610,
+                'desc' => 'Games club in Eimsbüttel meeting in a community centre; open night on Wednesdays.'],
+            ['name' => 'Spieleabend Winterhude', 'type' => 'community_center', 'address' => 'Mühlenkamp 15', 'plz' => '22303', 'lat' => 53.5855, 'lng' => 10.0150,
+                'desc' => 'Neighbourhood games night in Winterhude, every other Friday; all experience levels.'],
+            ['name' => 'Board Game Night Altona', 'type' => 'bar', 'address' => 'Ottenser Hauptstr. 10', 'plz' => '22769', 'lat' => 53.5535, 'lng' => 9.9355,
+                'desc' => 'Pub on Ottenser Hauptstraße with a back room for games; the weekly night fills up early.'],
+            ['name' => 'Hamburg Spieletreff', 'type' => 'cafe', 'address' => 'Eppendorfer Baum 8', 'plz' => '20249', 'lat' => 53.5915, 'lng' => 9.9860,
+                'desc' => 'Café near Eppendorfer Baum with a games shelf and a quiet room for longer rounds.'],
+            ['name' => 'Kneipe zum Doppelkopf', 'type' => 'bar', 'address' => 'Süderstr. 25', 'plz' => '20097', 'lat' => 53.5420, 'lng' => 10.0225,
+                'desc' => 'Card-game pub south of the Elbe bridges; a corner table is kept free for board games.'],
+            ['name' => 'Wandsbek Spielewelt', 'type' => 'flgs', 'address' => 'Wandsbeker Allee 18', 'plz' => '22041', 'lat' => 53.5695, 'lng' => 10.0700,
+                'desc' => 'Game store on Wandsbeker Allee with a big play area and weekend tournaments.'],
+            ['name' => 'Harburg Brettspielabend', 'type' => 'community_center', 'address' => 'Lüneburger Str. 5', 'plz' => '21073', 'lat' => 53.4595, 'lng' => 9.9770,
+                'desc' => 'Weekly board game evening in Harburg\'s centre, hosted in a community centre.'],
+            ['name' => 'Barmbek Game Table', 'type' => 'cafe', 'address' => 'Fuhlsbüttler Str. 50', 'plz' => '22305', 'lat' => 53.5810, 'lng' => 10.0440,
+                'desc' => 'Café on Fuhlsbüttler Straße with one long table kept for drop-in games.'],
+            ['name' => 'Hallenspiel Bahrenfeld', 'type' => 'convention', 'address' => 'Schnackenburgallee 20', 'plz' => '22525', 'lat' => 53.5685, 'lng' => 9.9250,
+                'desc' => 'Event hall in Bahrenfeld for conventions and games days: 600 square metres on one level, a stage and a bar.',
+                'meta' => ['fee' => 'Rentable by the day for conventions and games days',
+                    'overlap' => 'Set-up starts at 08:00; cars can unload at the hall door until 10:00.'],
+                'managed' => true],
+            ['name' => 'Spielkontor Ottensen', 'type' => 'flgs', 'address' => 'Ottenser Hauptstr. 42', 'plz' => '22769', 'lat' => 53.5545, 'lng' => 9.9305,
+                'desc' => 'Independent game store in Ottensen with a focus on strategy games and a used-games shelf.',
+                'managed' => true],
+        ],
+        'München' => [
+            // Real places.
+            ['name' => 'Englischer Garten (Chinesischer Turm)', 'type' => 'other', 'address' => 'Englischer Garten 3', 'plz' => '80538', 'lat' => 48.1645, 'lng' => 11.5915,
+                'desc' => 'One of the largest city parks in the world. In summer the meadows around the Chinese Tower are a favourite spot for open-air games.'],
+            ['name' => 'Münchner Stadtbibliothek', 'type' => 'library', 'address' => 'Bavariaring 7', 'plz' => '80336', 'lat' => 48.1285, 'lng' => 11.5655,
+                'desc' => 'Munich\'s public library in the Gasteig HP8 cultural centre, a short walk from the Sendlinger Tor.',
+                'website' => 'https://www.muenchner-stadtbibliothek.de'],
+            // Invented places, complete with how a game fits there.
+            ['name' => 'Spielcafé Schwabing', 'type' => 'cafe', 'address' => 'Leopoldstr. 30', 'plz' => '80802', 'lat' => 48.1605, 'lng' => 11.5860,
+                'desc' => 'Board-game café on Leopoldstraße with a balcony for summer evenings.',
+                'meta' => ['fee' => '€3 table fee per person', 'rules' => 'Games stay in the café — please return boxes to the shelf.']],
+            ['name' => 'Glockenbach Brettspielbar', 'type' => 'bar', 'address' => 'Klenzestr. 12', 'plz' => '80469', 'lat' => 48.1275, 'lng' => 11.5670,
+                'desc' => 'Games bar in the Glockenbachviertel: candles, long tables and a shelf that leans towards strategy.'],
+            ['name' => 'Maxvorstadt Tabletop Club', 'type' => 'community_center', 'address' => 'Amalienstr. 20', 'plz' => '80333', 'lat' => 48.1515, 'lng' => 11.5730,
+                'desc' => 'Student-run games club near the universities; open night every Thursday during term.'],
+            ['name' => 'Haidhausen Spieletreff', 'type' => 'community_center', 'address' => 'Weißenburger Str. 8', 'plz' => '81667', 'lat' => 48.1320, 'lng' => 11.5940,
+                'desc' => 'Games afternoon in Haidhausen\'s neighbourhood centre, Sundays from 14:00.'],
+            ['name' => 'Sendlinger Spieleabend', 'type' => 'bar', 'address' => 'Sendlinger Str. 30', 'plz' => '80331', 'lat' => 48.1310, 'lng' => 11.5655,
+                'desc' => 'Bar near Sendlinger Tor with a cellar room kept for games nights.'],
+            ['name' => 'Isar Board Game Café', 'type' => 'cafe', 'address' => 'Thalkirchner Str. 15', 'plz' => '80337', 'lat' => 48.1285, 'lng' => 11.5620,
+                'desc' => 'Board-game café a few steps from the Isar with a large terrace and a serious two-player shelf.',
+                'meta' => ['fee' => '€4 per person for the whole day, drinks extra', 'rules' => 'Outside food is fine; please clear your table when you leave.'],
+                'managed' => true],
+            ['name' => 'Neuhausen Brettspielrunde', 'type' => 'community_center', 'address' => 'Nymphenburger Str. 40', 'plz' => '80335', 'lat' => 48.1525, 'lng' => 11.5445,
+                'desc' => 'Weekly board game round in Neuhausen, hosted in a parish hall; newcomers welcome.'],
+            ['name' => 'Bogenhausen Game Night', 'type' => 'bar', 'address' => 'Ismaninger Str. 50', 'plz' => '81675', 'lat' => 48.1425, 'lng' => 11.6130,
+                'desc' => 'Neighbourhood bar in Bogenhausen with a quiet corner for games on Monday nights.'],
+            ['name' => 'Pasing Spieletreff', 'type' => 'flgs', 'address' => 'Bodenseestr. 10', 'plz' => '81243', 'lat' => 48.1405, 'lng' => 11.4580,
+                'desc' => 'Game store near Pasing station with two tables and a monthly used-games market.'],
+            ['name' => 'Olympia Spielewelt', 'type' => 'convention', 'address' => 'Lerchenauer Str. 5', 'plz' => '80809', 'lat' => 48.1745, 'lng' => 11.5525,
+                'desc' => 'Event space by the Olympiapark for conventions and large games days: two halls, a stage and a terrace.',
+                'meta' => ['fee' => 'Rentable by the day for conventions and games days',
+                    'overlap' => 'The smaller hall is booked most Saturdays; the terrace is open in summer.'],
+                'managed' => true],
+            ['name' => 'Die Spielkammer', 'type' => 'flgs', 'address' => 'Türkenstr. 50', 'plz' => '80799', 'lat' => 48.1585, 'lng' => 11.5785,
+                'desc' => 'Role-playing and board game shop in the Maxvorstadt; basement tables for drop-in one-shots.',
+                'managed' => true],
+            ['name' => 'Spielzimmer Giesing', 'type' => 'community_center', 'address' => 'Heiligkreuzstr. 6', 'plz' => '81549', 'lat' => 48.1180, 'lng' => 11.5900,
+                'desc' => 'Monthly games afternoon in Giesing for families and anyone who prefers shorter games.'],
+        ],
+    ];
+
+    /**
+     * The demo's events: registered, ticketed get-togethers that host
+     * several tables (one table = one game under the event). Until
+     * 2026-12-06 the only demo events were the badge cohort's fixtures.
+     *
+     * Dates are relative to now (K014): `days` are the days from today the
+     * event starts and ends; `registration` is [days from today it opened
+     * (negative: past), days before the event it closes]. Fees are cents.
+     * `venue` names an entry of VENUES in the same city; the event mirrors
+     * the place as an organizer would type it. Currency symbols are kept
+     * out of the copy on purpose: the page prints the figure.
+     *
+     * A schedule entry names its day by index (0: the first day) and a
+     * time; the date label is computed from the event's dates at seed time.
+     * `registrations` is how many demo members registered; a paid event's
+     * rows cover paid, pending and cancelled-with-refund.
+     *
+     * @var list<array{city: string, venue: string, type: string, language: string, status: string, name: string, short: string, about: string, days: array{int, int}, max: int, fee: int, early_bird?: int, featured?: bool, registration: array{int, int}, phone: ?string, rules: list<string>, schedule: list<array{day: int, time: string, title: string}>, announcements: list<array{pinned: bool, visibility: string, title: string, content: string}>, registrations: int}>
+     */
+    private const EVENTS = [
+        [
+            'city' => 'Berlin', 'venue' => 'Freiraum', 'type' => 'convention', 'language' => 'en', 'status' => 'registration_open',
+            'name' => 'Spree Spiele Con',
+            'short' => 'A free two-day community convention in Friedrichshain: hosted tables from heavy Euros to party games, a bring-and-swap shelf and a raffle on Sunday evening.',
+            'about' => 'Doors open at 10:00 on both days. Hosts run four-hour tables in three slots; registered guests pick their tables from the event page a week before. The bar serves drinks and snacks all weekend, the swap shelf is open the whole time, and for the raffle on Sunday at 18:00 you have to be in the room to win.',
+            'days' => [45, 46], 'max' => 120, 'fee' => 0, 'registration' => [-14, 2], 'phone' => '+49301234567',
+            'rules' => [
+                'The X-Card is on every table: tap it and the scene stops, no questions asked.',
+                'Outside drinks stay in the bag; the bar is how the space pays its rent.',
+                'Swap shelf: bring a game, take a game, and write both in the book.',
+            ],
+            'schedule' => [
+                ['day' => 0, 'time' => '10:00', 'title' => 'Doors open, table sign-up and swap shelf'],
+                ['day' => 0, 'time' => '11:00', 'title' => 'Slot 1: morning tables'],
+                ['day' => 0, 'time' => '15:00', 'title' => 'Slot 2: afternoon tables'],
+                ['day' => 0, 'time' => '19:00', 'title' => 'Slot 3: long games into the night'],
+                ['day' => 1, 'time' => '11:00', 'title' => 'Slot 4: family tables and teaching rounds'],
+                ['day' => 1, 'time' => '18:00', 'title' => 'Raffle and closing circle'],
+            ],
+            'announcements' => [
+                ['pinned' => true, 'visibility' => 'all', 'title' => 'Table sign-up opens on Saturday', 'content' => 'Registered guests pick their tables from this page a week before the convention. Every table has a host who teaches.'],
+                ['pinned' => false, 'visibility' => 'registered', 'title' => 'What to bring', 'content' => 'Your confirmation e-mail, a cup for the water tap, and a game for the swap shelf if you have one to spare.'],
+            ],
+            'registrations' => 14,
+        ],
+        [
+            'city' => 'Hamburg', 'venue' => 'Hallenspiel Bahrenfeld', 'type' => 'convention', 'language' => 'en', 'status' => 'registration_open',
+            'name' => 'Elbe Con',
+            'short' => 'A ticketed two-day convention in Bahrenfeld: hosted tables across two days, a tournament track and a designer alley.',
+            'about' => 'Your ticket covers both days. Tables are hosted by local organizers; pick your seats after you register, and early birds pay less until two weeks before. The tournament track needs a separate sign-up at the door, and the designer alley is open to everyone with a ticket.',
+            'days' => [30, 31], 'max' => 200, 'fee' => 4500, 'early_bird' => 1500, 'featured' => true, 'registration' => [-14, 3], 'phone' => '+494012345678',
+            'rules' => [
+                'Tickets are personal and checked at the door.',
+                'Tournament sign-up opens at 09:00 on Saturday, at the track desk.',
+                'Refunds are possible until seven days before the event.',
+            ],
+            'schedule' => [
+                ['day' => 0, 'time' => '09:00', 'title' => 'Badge pickup and tournament sign-up'],
+                ['day' => 0, 'time' => '10:00', 'title' => 'Doors open, hosted tables and designer alley'],
+                ['day' => 1, 'time' => '11:00', 'title' => 'Tournament finals'],
+                ['day' => 1, 'time' => '17:00', 'title' => 'Closing and awards'],
+            ],
+            'announcements' => [
+                ['pinned' => true, 'visibility' => 'all', 'title' => 'Early-bird pricing ends two weeks before', 'content' => 'Register by then and the discount is taken off the ticket price at checkout. The page shows the current price.'],
+                ['pinned' => false, 'visibility' => 'registered', 'title' => 'Picking your seats', 'content' => 'Seat selection opens for registered guests one week before the convention. You will get a notification here.'],
+            ],
+            'registrations' => 9,
+        ],
+        [
+            'city' => 'München', 'venue' => 'Glockenbach Brettspielbar', 'type' => 'social', 'language' => 'de', 'status' => 'registration_open',
+            'name' => 'Glockenbach Spieleabend',
+            'short' => 'Ein lockerer Spieleabend in der Glockenbach-Brettspielbar: Lange Tische, eine Spielewand und Leute, die gerne erklären.',
+            'about' => 'Ab 19:00 sind die Tische für uns reserviert. Bring Dein Lieblingsspiel mit oder such Dir eins von der Wand — jedes Spiel wird erklärt. Der Abend ist kostenlos, um eine Spende für den Raum wird gebeten. Wer angemeldet ist, bekommt vorab einen Platz; ohne Anmeldung geht es, solange Plätze frei sind.',
+            'days' => [12, 12], 'max' => 40, 'fee' => 0, 'registration' => [-10, 0], 'phone' => '+498912345678',
+            'rules' => [
+                'Reservierte Tische gelten bis 19:30 — danach werden freie Plätze weitergegeben.',
+                'Bitte bestell an der Bar: der Raum wird über die Getränke finanziert.',
+                'Die X-Karte liegt auf jedem Tisch — ein Fingertipp genügt.',
+            ],
+            'schedule' => [
+                ['day' => 0, 'time' => '19:00', 'title' => 'Türen auf, erste Runden'],
+                ['day' => 0, 'time' => '21:00', 'title' => 'Zweite Runde und lange Spiele'],
+            ],
+            'announcements' => [
+                ['pinned' => true, 'visibility' => 'all', 'title' => 'Anmeldung und Platzreservierung', 'content' => 'Angemeldet heißt: Bis 19:30 ist Dein Platz sicher. Danach geht es auch ohne Anmeldung, solange etwas frei ist.'],
+                ['pinned' => false, 'visibility' => 'registered', 'title' => 'Was Du mitbringen kannst', 'content' => 'Ein Spiel, das Du loswerden willst, für den Tauschtisch. Und Durst.'],
+            ],
+            'registrations' => 38,
+        ],
+        [
+            'city' => 'Berlin', 'venue' => 'Lichtenberg Boardgame Meet', 'type' => 'game_day', 'language' => 'de', 'status' => 'published',
+            'name' => 'Lichtenberg Spieltag',
+            'short' => 'Ein Spieltag im Lichtenberg Boardgame Meet: offene Tische für Familien am Nachmittag, abends ein langer Strategie-Slot.',
+            'about' => 'Der Spieltag läuft von 14:00 bis 22:00. Nachmittags stehen Familienspiele und kurze Runden im Vordergrund, ab 18:00 gibt es einen langen Slot für Strategen. Der Eintritt ist frei, um Anmeldung wird gebeten, damit die Tische geplant werden können. Die Anmeldung öffnet in etwa einer Woche.',
+            'days' => [60, 60], 'max' => 30, 'fee' => 0, 'registration' => [10, 1], 'phone' => null,
+            'rules' => [
+                'Jeder Tisch hat einen Game Master, der erklärt.',
+                'Kinder sind willkommen — am Nachmittag mit, abends bitte erst ab 16.',
+            ],
+            'schedule' => [
+                ['day' => 0, 'time' => '14:00', 'title' => 'Türen auf, Familienspiele'],
+                ['day' => 0, 'time' => '18:00', 'title' => 'Langer Slot für Strategen'],
+                ['day' => 0, 'time' => '22:00', 'title' => 'Ende'],
+            ],
+            'announcements' => [
+                ['pinned' => true, 'visibility' => 'all', 'title' => 'Die Anmeldung öffnet nächste Woche', 'content' => 'Der Spieltag ist kostenlos. Über die Anmeldung planen wir die Tische — es lohnt sich, früh dabei zu sein.'],
+                ['pinned' => false, 'visibility' => 'registered', 'title' => 'Vor dem Spieltag', 'content' => 'Hier steht eine Woche vorher, welche Spiele auf welchem Tisch laufen.'],
+            ],
+            'registrations' => 0,
+        ],
+    ];
+
+    /**
+     * Player bios, in their own voice: what they like at the table and what
+     * they bring to it. `{city}` is the member's demo city.
+     *
+     * @var list<string>
+     */
+    private const PLAYER_BIOS = [
+        'A {city}-based euro gamer: heavy strategy on Thursdays, party games when the group is mixed. Always up for a teach.',
+        'Co-op fan with a soft spot for deck-builders and anything with a campaign sheet.',
+        'I host more than I play these days — ask me about beginner-friendly tables.',
+        'Two-player games specialist; my partner and I are forever hunting the perfect duel.',
+        'Warhammer refugee rediscovering tabletop through narrative campaigns.',
+        'Here for the long campaigns: political intrigue, maps, and a group that actually shows up.',
+        'Party game instigator. If there is a loud table laughing, that is probably us.',
+        'Old-school dungeon crawler: graph paper, minis, and no map for the players.',
+        'Designer and illustrator who plays games to steal ideas for layouts.',
+        'Parent of two; I mostly get to play at afternoon family tables, and I love it.',
+        'New to the hobby since moving from Lisbon; still learning what a "cube" is.',
+        'TTRPG first, board games second. I will play anything with a good story.',
+        'Sudoku brain: I like tight engine builders and a rules teach that respects my time.',
+        'Weekly games-night regular at my local café; the staff know my order.',
+        'Improviser and Game Master; I run one-shots where the dice are mostly a formality.',
+        'Collecting old Avalon Hill games I never get to play. Maybe here?',
+        'I prefer campaigns to one-offs: I like a character that grows.',
+        'Quiet strategist. I will not say much, but I will win the long game.',
+        'I bring snacks. Good ones. That is my role at the table.',
+        'Retired teacher running a neighbourhood games afternoon for all ages.',
+        'Horror and investigation games are my thing — the darker, the better.',
+        'Weekend convention volunteer; weekdays are for two-player games with my kid.',
+        'Translator who collects bilingual editions; ask me about rulebook translations gone wrong.',
+        'Player, not a host — but I never cancel, and I always bring a game.',
     ];
 
     // ── Runtime state ──────────────────────────────────────────────
@@ -96,7 +524,7 @@ class DemoSeedCommand extends Command
     /** @var array<string, array<int, string>> */
     private array $gmFollowers = [];
 
-    /** @var list<array{game_id: string, owner_id: string, participant_ids: array<string>, language: string, is_session_zero: bool}> completed games eligible for reviews */
+    /** @var list<array{game_id: string, owner_id: string, participant_ids: array<string>, language: string, is_session_zero: bool, campaign_id: string|null}> completed games eligible for reviews */
     private array $completedGames = [];
 
     /** @var list<array{game_id: string, owner_id: string, reported_id: string, attendance: string}> completed games needing attendance reports */
@@ -120,6 +548,30 @@ class DemoSeedCommand extends Command
 
     /** @var array<string, City> demo city => its hub, resolved on first use */
     private array $homeHubs = [];
+
+    /** @var array<string, list<array{name: string, cell: string}>> demo city => its districts, one per cell, built on first use */
+    private array $districtsByCity = [];
+
+    /** @var array<string, list<string>> demo city => ids of the venues that get a manager once the organizers exist */
+    private array $managedVenueIds = [];
+
+    /** @var array<string, array<string, string>> demo city => venue name => its id */
+    private array $venueIdsByName = [];
+
+    /** @var list<string> confirmed registrations of demo events, for the bell */
+    private array $eventRegistrationIds = [];
+
+    /** @var list<string> public announcements of demo events, for the bell */
+    private array $eventAnnouncementIds = [];
+
+    /** @var list<array{charter_id: string, campaign_id: string, user_id: string}> charters written, and a player each is told of */
+    private array $charterSamples = [];
+
+    /** @var list<string> charters every player signed, which carry the countersignature */
+    private array $fullySignedCharters = [];
+
+    /** @var list<array{game_id: string, user_id: string, recipient_id: string, bulletin_id: string}> bulletins written, by whom, and who is told */
+    private array $bulletinSamples = [];
 
     /** @var array<string, int> table => row count for dry-run summary */
     private array $dryCounts = [];
@@ -150,6 +602,9 @@ class DemoSeedCommand extends Command
     private int $totalGms;
 
     private int $totalSubscribers;
+
+    /** @var array{paid: int, comp: int, free: int} what the demo game masters hold, for the summary */
+    private array $membershipCounts = ['paid' => 0, 'comp' => 0, 'free' => 0];
 
     /** @var bool dry-run mode: simulate without DB writes */
     private bool $dryRun = false;
@@ -290,13 +745,13 @@ class DemoSeedCommand extends Command
     /** @var array<string, string[]> Recaps keyed by language */
     private const RECAPS = [
         'en' => [
-            'Great session! Everyone was engaged and we finished the game. Looking forward to the next one.',
+            'Great game! Everyone was engaged and we finished. Looking forward to the next one.',
             'Fantastic evening — the highlight was the final round where everything came together.',
             'Close game, the winner was decided in the last turn. Well played by everyone.',
             'Wonderful group, very cooperative spirit. Beat the scenario on expert difficulty.',
-            'Good session despite a slow start. Picked up after round two and everyone had a blast.',
+            'Good game despite a slow start. Picked up after round two and everyone had a blast.',
             'New players picked up the rules quickly. Welcome to the group!',
-            'Long but rewarding session. Thanks for staying focused everyone!',
+            'Long but rewarding game. Thanks for staying focused everyone!',
             'Lighthearted fun evening with lots of laughs. Exactly what game nights should be.',
             'Tense final round — came down to one die roll. What a finish!',
             'Solid group, good sportsmanship. Already planning the rematch.',
@@ -308,7 +763,7 @@ class DemoSeedCommand extends Command
             'Wunderbare Gruppe, sehr kooperativ. Das Szenario auf Experte geschafft!',
             'Guter Abend trotz holprigem Start. Nach Runde zwei lief es richtig gut.',
             'Neue Spieler haben die Regeln schnell kapiert. Willkommen in der Gruppe!',
-            'Lange aber lohnende Session. Danke für die Konzentration!',
+            'Lange aber lohnende Runde. Danke für die Konzentration!',
             'Lockerer Abend mit vielen Lachern. Genau so muss ein Spieleabend sein.',
             'Spannende letzte Runde — es kam auf einen Würfelwurf an. Wahnsinn!',
             'Solide Truppe, fair gespielt. Revanche ist schon geplant.',
@@ -319,14 +774,14 @@ class DemoSeedCommand extends Command
     private const REVIEW_BODIES = [
         'en' => [
             'Great GM, kept the game moving and made sure everyone was included.',
-            'Really enjoyed the session. Good pacing and clear rule explanations.',
+            'Really enjoyed the game. Good pacing and clear rule explanations.',
             'Excellent atmosphere and storytelling. Would definitely play again!',
             'Had a lot of fun. Patient with new players and very engaging.',
-            'Well-prepared session with nice touches. Recommended!',
+            'Well-prepared game with nice touches. Recommended!',
             'Good balance of roleplay and mechanics. Thoroughly enjoyed it.',
-            'Creative encounters and great NPC voices. A memorable session.',
+            'Creative encounters and great NPC voices. A memorable game.',
             'Welcoming and inclusive. Felt comfortable even as a first-time player.',
-            'Solid session, good energy. A few pacing issues but overall great.',
+            'Solid game, good energy. A few pacing issues but overall great.',
             'Knows the rules inside out but keeps things moving. Great facilitator.',
         ],
         'de' => [
@@ -334,7 +789,7 @@ class DemoSeedCommand extends Command
             'Runde hat großen Spaß gemacht. Gutes Tempo und klare Regelerklärungen.',
             'Tolle Atmosphäre und Erzählung. Würde jederzeit wieder mitspielen!',
             'Hatte viel Spaß. Geduldig mit neuen Spielern und sehr engagiert.',
-            'Gut vorbereitete Session mit schönen Details. Sehr empfehlenswert!',
+            'Gut vorbereitete Runde mit schönen Details. Sehr empfehlenswert!',
             'Gute Balance zwischen Rollenspiel und Mechaniken. Hat mir sehr gefallen.',
             'Kreative Begegnungen und tolle NPC-Stimmen. Ein unvergesslicher Abend.',
             'Willkommen und inklusiv. Hab mich als Neuling wohlgefühlt.',
@@ -369,17 +824,17 @@ class DemoSeedCommand extends Command
 
     /** @var array<string, string[]> Session-name suffixes keyed by language */
     private const SESSION_SUFFIXES = [
-        'en' => ['Evening', 'Night', 'Session', 'Game Night', 'Meetup'],
-        'de' => ['Abend', 'Runde', 'Session', 'Spieleabend', 'Treffen'],
+        'en' => ['Evening', 'Night', 'Game Night', 'Meetup'],
+        'de' => ['Abend', 'Runde', 'Spieleabend', 'Treffen'],
     ];
 
     /** @var array<string, string[]> Board game session descriptions keyed by language */
     private const BOARD_DESCRIPTIONS = [
         'en' => [
-            'Organized board game session. All skill levels welcome.',
+            'Organized board game night. All skill levels welcome.',
             'Board game night featuring a great group. Come join us!',
             'Casual board game evening. Beginners welcome.',
-            'Competitive board game session for experienced players.',
+            'Competitive board game night for experienced players.',
             'Friendly board game meetup. Good vibes guaranteed.',
         ],
         'de' => [
@@ -408,7 +863,7 @@ class DemoSeedCommand extends Command
         'de' => [
             'Laufende Kampagne mit einer festen Gruppe. Suche engagierte Spieler.',
             'Langzeit-Kampagne mit reicher Geschichte und Charakterentwicklung.',
-            'Wöchentliche Kampagnen-Session. Pünktlichkeit und Engagement erwünscht.',
+            'Wöchentliche Kampagnen-Runde. Pünktlichkeit und Engagement erwünscht.',
             'Kampagne läuft seit mehreren Monaten. Regelmäßige Teilnahme erwartet.',
         ],
     ];
@@ -436,10 +891,10 @@ class DemoSeedCommand extends Command
             'Open table night — drop in, grab a drink, and let us roll some dice.',
         ],
         'de' => [
-            'Setzt euch dazu! Wir spielen eine Mischung aus leichten und schweren Spielen — Neueinsteiger immer willkommen.',
-            'Lockerer Spieleabend. Bringt ein Spiel mit oder probiert etwas von unserem Regal.',
+            'Setz Dich dazu! Wir spielen eine Mischung aus leichten und schweren Spielen — Neueinsteiger sind immer willkommen.',
+            'Lockerer Spieleabend. Bring ein Spiel mit oder probier etwas von unserem Regal.',
             'Familiäre Gruppe, alle Erfahrungsstufen. Wir erklären jedes Spiel, das wir spielen.',
-            'Offener Spieleabend — kommt vorbei, holt euch etwas zu trinken und wir würfeln.',
+            'Offener Spieleabend — komm vorbei, hol Dir etwas zu trinken und wir würfeln.',
         ],
     ];
 
@@ -454,6 +909,76 @@ class DemoSeedCommand extends Command
         'Long-term campaign GM with focus on immersive worldbuilding and continuity.',
         'Narrative TTRPG specialist. Investigation and mystery are my favorite genres.',
         'Game organizer running everything from light party games to heavy strategy.',
+    ];
+
+    /**
+     * Why a demo game master holds a comp grant. The reason is the admin's
+     * record of the grant, not something the member reads.
+     *
+     * @var list<string>
+     */
+    private const COMP_REASONS = [
+        'Runs the weekly open table at a neighbourhood café and brings in new players.',
+        'On the programme team of a convention; the membership is the convention\'s thank-you.',
+        'Teaches games at a school club and a youth centre.',
+        'Translates and reviews the German game-system pages.',
+        'Long-time community organiser; comped by the support team.',
+    ];
+
+    /** Share of the game masters holding a comp grant (one in this many). */
+    private const COMPS_ONE_IN = 20;
+
+    /** Share of the paid members on the annual plan rather than the monthly one, in percent. */
+    private const PAID_ANNUAL_PERCENT = 20;
+
+    /** Share of the paid members who have cancelled and keep their benefits until the next billing date, in percent. */
+    private const PAID_CANCEL_AT_PERIOD_END_PERCENT = 8;
+
+    /** VAT rate behind the advertised prices (prices include it). */
+    private const VAT_RATE = 1.19;
+
+    /**
+     * A few league-style play groups, one per hub. Teams is a minor, logged-in
+     * surface (D176) whose vocabulary comes from sport leagues; a team here is
+     * what a tabletop league fields — a captain and the players who play with
+     * them — with none of the jersey and position fields filled.
+     *
+     * @var list<array{city: string, name: string, language: string, founded: string, colours: array{string, string}, description: array{en: string, de: string}}>
+     */
+    private const TEAMS = [
+        [
+            'city' => 'Berlin',
+            'name' => 'Kreuzberg Kraken',
+            'language' => 'en',
+            'founded' => '2022',
+            'colours' => ['#1f6f8b', '#f4a259'],
+            'description' => [
+                'en' => 'Seven friends who met at a pub quiz and stayed for the board games. We field a team in the Berlin league and run an open beginners\' night once a month.',
+                'de' => 'Sieben Freundinnen und Freunde, die sich bei einem Kneipenquiz kennengelernt haben und für die Gesellschaftsspiele geblieben sind. Wir stellen ein Team in der Berliner Liga und veranstalten einmal im Monat einen offenen Anfängerabend.',
+            ],
+        ],
+        [
+            'city' => 'Hamburg',
+            'name' => 'Hafen Hasen',
+            'language' => 'de',
+            'founded' => '2023',
+            'colours' => ['#b23a48', '#f2e8cf'],
+            'description' => [
+                'en' => 'A cheerful bunch from the north: strategy games in winter, garden games in summer, and a league table that nobody takes too seriously.',
+                'de' => 'Ein fröhlicher Haufen aus dem Norden: Strategiespiele im Winter, Gartenspiele im Sommer und eine Ligatabelle, die niemand zu ernst nimmt.',
+            ],
+        ],
+        [
+            'city' => 'München',
+            'name' => 'Isar Igel',
+            'language' => 'de',
+            'founded' => '2021',
+            'colours' => ['#3a7d44', '#ffe08a'],
+            'description' => [
+                'en' => 'We meet every other Thursday above a brewery near the river. Heavy on co-operative games, light on house rules; new players get a seat and an introduction.',
+                'de' => 'Wir treffen uns jeden zweiten Donnerstag über einer Brauerei am Fluss. Viele kooperative Spiele, wenige Hausregeln; neue Spielerinnen und Spieler bekommen einen Platz und eine Einführung.',
+            ],
+        ],
     ];
 
     // =========================================================================
@@ -515,20 +1040,25 @@ class DemoSeedCommand extends Command
         // the badge cohort never reads (2026-11-02 harness report; games
         // pick from the curated city pools either way). Full-scale demo
         // environments keep all 126.
-        $this->createLocations(withGenericVenues: ! $cohortOnly);
+        $this->prepareHomeHubs();
+        $this->createLocations();
+        $this->rememberHomeCells();
         $this->createUsers();
         $this->setupGMs();
+        $this->assignVenueManagers();
 
         if (! $cohortOnly) {
             $this->buildSocialGraph();
             $this->seedUserPreferences();
             $this->seedGmSocialLinks();
+            $this->createTeams();
         }
 
         $this->createCompletedBoardGameSessions();
 
         if (! $cohortOnly) {
             $this->createScheduledBoardGameSessions();
+            $this->createEvents();
         }
 
         $this->createAttendanceReports();
@@ -547,6 +1077,7 @@ class DemoSeedCommand extends Command
             $this->seedActivityLogs();
             $this->createShortLinks();
             $this->assignShortLinkAttribution();
+            $this->advanceIdSequence('short_links');
             $this->seedNotifications();
         }
 
@@ -562,8 +1093,10 @@ class DemoSeedCommand extends Command
             // projection and the backfill are gone with the legacy recap
             // paths) — campaign sessions only, one-shots get nothing.
             $this->createDemoJournalRecaps();
+            $this->enrichCampaigns();
         }
 
+        $this->refreshHubs();
         $this->printSummary();
 
         return self::SUCCESS;
@@ -802,8 +1335,6 @@ class DemoSeedCommand extends Command
         }
     }
 
-    // =========================================================================
-    // LOCATIONS
     /**
      * Generate a row ID for tables with bigint auto-increment PKs.
      * Queries the current max on first call per table, then increments.
@@ -823,174 +1354,247 @@ class DemoSeedCommand extends Command
     }
 
     // =========================================================================
+    // HUBS AND PLACES
+    // =========================================================================
 
-    private function createLocations(bool $withGenericVenues = true): void
+    /**
+     * Resolve the three demo hubs, curate the ones nobody has touched, and
+     * teach the registry their names in other languages.
+     *
+     * A hub is public only once a place is linked to it (CityDirectoryService
+     * ::resolveCity), so the hubs come first: every venue created afterwards
+     * is linked to its city's hub. Curation is applied to a discovered hub
+     * only — one an admin has already curated keeps their text.
+     */
+    private function prepareHomeHubs(): void
+    {
+        if ($this->dryRun) {
+            return;
+        }
+
+        $curated = 0;
+        foreach (array_keys(self::HOME_HUBS) as $city) {
+            $hub = $this->homeHub($city);
+
+            // A just-created row carries no state on the model yet (the default lives in the database).
+            if (blank($hub->curation_state) || $hub->curation_state === 'discovered') {
+                $curation = self::HUB_CURATION[$city];
+
+                // The state is set here, not left to the City::saving hook: the
+                // hook promotes a row that carries "discovered", and a hub this
+                // process has just created does not carry it yet.
+                $hub->fill([
+                    'curation_state' => 'curated',
+                    'intro' => $curation['intro'],
+                    'featured' => $curation['featured'],
+                    'hidden' => false,
+                ])->save();
+                $curated++;
+            }
+
+            // D390: a hub's names in other languages are learned as aliases,
+            // so the other spelling finds the hub without a request.
+            $names = array_values(array_filter(
+                $hub->getTranslations('display_name'),
+                fn ($name): bool => is_string($name) && $name !== '' && $name !== $hub->city,
+            ));
+
+            if ($names !== []) {
+                app(CityAliasService::class)->learn($hub, $names, CityAliasService::SOURCE_CANONICAL);
+            }
+        }
+
+        $this->info('Curated '.$curated.' hub(s); all '.count(self::HOME_HUBS).' demo hubs are in place.');
+    }
+
+    /**
+     * The curated demo venues (VENUES), each complete and linked to its hub.
+     *
+     * CityRegistryService::linkToCity() is deliberately not used: it resolves
+     * a place through its cell, and an unknown cell costs a Nominatim
+     * request — a thousand of them on a fresh demo database. The catalogue
+     * already states each place's city, so the link is written directly and
+     * rememberHomeCells() hands the registry every demo cell up front.
+     */
+    /**
+     * One text of a venue's operational notes from the catalogue (VENUES), or null when the venue has none.
+     *
+     * @param  array<string, string>  $meta
+     */
+    private function catalogueText(array $meta, string $key): ?string
+    {
+        $value = $meta[$key] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    private function createLocations(): void
     {
         $this->newLine();
-        $this->info('Creating locations...');
-        $allVenues = $this->allVenueData($withGenericVenues);
-        $total = array_sum(array_map('count', $allVenues));
+        $this->info('Creating the demo venues...');
+        $total = array_sum(array_map('count', self::VENUES));
         $bar = $this->output->createProgressBar($total);
         $bar->start();
 
-        foreach ($allVenues as $city => $venues) {
+        foreach (self::VENUES as $city => $venues) {
             $this->locationsByCity[$city] = [];
-            foreach ($venues as $v) {
+            $hubId = $this->homeHub($city)->getKey();
+
+            foreach ($venues as $venue) {
+                $locId = (string) Str::uuid7();
+                $meta = $venue['meta'] ?? [];
+                $metadata = array_filter([
+                    'fee_display' => $this->catalogueText($meta, 'fee'),
+                    'house_rules' => $this->catalogueText($meta, 'rules'),
+                    'overlap_guidance' => $this->catalogueText($meta, 'overlap'),
+                ], fn (?string $value): bool => $value !== null);
+
                 if ($this->dryRun) {
-                    $locId = (string) Str::uuid7();
                     $this->dryCounts['locations'] = ($this->dryCounts['locations'] ?? 0) + 1;
                 } else {
-                    $loc = Location::create([
-                        'id' => $locId = (string) Str::uuid7(),
-                        'name' => (is_string($v['name'] ?? null) ? $v['name'] : '').' '.self::MARKER,
-                        'description' => (is_string($ds = $v['desc'] ?? '') ? $ds : '').' '.self::MARKER,
-                        'address' => ($v['address'] ?? null),
+                    $location = new Location([
+                        'id' => $locId,
+                        'name' => $venue['name'].' '.self::MARKER,
+                        'description' => $venue['desc'].' '.self::MARKER,
+                        'address' => $venue['address'],
                         'city' => $city,
-                        'postal_code' => $v['plz'] ?? null,
-                        'country' => 'DE',
-                        'latitude' => $v['lat'],
-                        'longitude' => $v['lng'],
+                        'postal_code' => $venue['plz'],
+                        'country' => 'DEU',
+                        'latitude' => $venue['lat'],
+                        'longitude' => $venue['lng'],
                         'source' => 'demo-seed',
+                        'is_verified' => true,
+                        'venue_type' => VenueType::from($venue['type']),
+                        ...(isset($venue['website']) ? ['website_url' => $venue['website']] : []),
+                        ...($metadata !== [] ? ['venue_metadata' => $metadata] : []),
                     ]);
-                    $locId = $loc->id;
+
+                    // city_id is not mass-assignable; the link is the seeder's own here.
+                    $location->forceFill(['city_id' => $hubId]);
+                    $location->save();
                 }
+
                 $this->locationsByCity[$city][] = $locId;
+                $this->venueIdsByName[$city][$venue['name']] = $locId;
+
+                if (isset($venue['managed'])) {
+                    $this->managedVenueIds[$city][] = $locId;
+                }
+
                 $bar->advance();
             }
         }
 
         $bar->finish();
         $this->newLine();
-        $this->info("Created {$total} locations across ".count($this->locationsByCity).' cities.');
+        $this->info("Created {$total} venues across ".count($this->locationsByCity).' cities, each linked to its hub.');
     }
 
     /**
-     * @return array<string, list<array<string, mixed>>>
+     * Hand the registry every demo cell — those of the venues and of the
+     * districts — so nothing in the demo ever needs the geocoder: a device
+     * fix in a demo district, a place, a typed area, all resolve from the
+     * cell cache.
      */
-    private function allVenueData(bool $withGenericVenues = true): array
+    private function rememberHomeCells(): void
     {
-        $berlin = $this->berlinVenues();
-        $hamburg = $this->hamburgVenues();
-        $munchen = $this->munchenVenues();
-
-        if ($withGenericVenues) {
-            $berlin = [...$berlin, ...$this->genericVenues('Berlin', 52.5200, 13.4050, 42, '10')];
-            $hamburg = [...$hamburg, ...$this->genericVenues('Hamburg', 53.5511, 9.9937, 20, '20')];
-            $munchen = [...$munchen, ...$this->genericVenues('München', 48.1351, 11.5820, 20, '80')];
+        if ($this->dryRun) {
+            return;
         }
 
-        return [
-            'Berlin' => $berlin,
-            'Hamburg' => $hamburg,
-            'München' => $munchen,
-        ];
-    }
+        $cells = [];
 
-    /**
-     * @return array{lat: float, lng: float}
-     */
-    private function coord(float $baseLat, float $baseLng, float $dLat, float $dLng): array
-    {
-        return ['lat' => round($baseLat + $dLat, 4), 'lng' => round($baseLng + $dLng, 4)];
-    }
+        foreach (array_keys(self::HOME_HUBS) as $city) {
+            $hubId = $this->homeHub($city)->getKey();
 
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function berlinVenues(): array
-    {
-        $B = 52.5200;
-        $L = 13.4050;
+            if ($hubId === null) {
+                continue;
+            }
 
-        return [
-            array_merge(['name' => 'Spielwiese', 'address' => 'Bergmannstr. 24', 'plz' => '10961', 'desc' => 'Brettspielcafé Kreuzberg'], $this->coord($B, $L, -0.028, -0.016)),
-            array_merge(['name' => 'Café Oblomow', 'address' => 'Knaackstr. 22', 'plz' => '10405', 'desc' => 'Spielecafé Prenzlauer Berg'], $this->coord($B, $L, 0.018, 0.018)),
-            array_merge(['name' => 'Das Gift', 'address' => 'Herrfurthstr. 13', 'plz' => '12049', 'desc' => 'Bar & Spieleabend Neukölln'], $this->coord($B, $L, -0.040, 0.029)),
-            array_merge(['name' => 'Next Level', 'address' => 'Oranienstr. 58', 'plz' => '10969', 'desc' => 'Gaming Bar Kreuzberg'], $this->coord($B, $L, -0.021, 0.019)),
-            array_merge(['name' => 'Freiraum', 'address' => 'Boxhagener Str. 18', 'plz' => '10245', 'desc' => 'Community Space Friedrichshain'], $this->coord($B, $L, -0.005, 0.050)),
-            array_merge(['name' => 'Zoulou Café', 'address' => 'Gipsstr. 5', 'plz' => '10119', 'desc' => 'Café & Spiele Mitte'], $this->coord($B, $L, 0.002, -0.003)),
-            array_merge(['name' => 'B-Flat', 'address' => 'Rosenthaler Str. 13', 'plz' => '10119', 'desc' => 'Jazz Bar & Event Space'], $this->coord($B, $L, 0.005, -0.004)),
-            array_merge(['name' => 'Tempelhofer Feld', 'address' => 'Columbia-Damm', 'plz' => '12101', 'desc' => 'Outdoor Gaming'], $this->coord($B, $L, -0.052, -0.018)),
-            array_merge(['name' => 'Volkspark', 'address' => 'Am Friedrichshain', 'plz' => '10249', 'desc' => 'Outdoor Gaming'], $this->coord($B, $L, 0.008, 0.052)),
-            array_merge(['name' => 'Spielkreis', 'address' => 'Kantstr. 28', 'plz' => '10623', 'desc' => 'Brettspielcafé Charlottenburg'], $this->coord($B, $L, -0.004, -0.100)),
-            array_merge(['name' => 'Kneipe zum Würfel', 'address' => 'Sonnenallee 45', 'plz' => '12047', 'desc' => 'Kneipe Neukölln'], $this->coord($B, $L, -0.041, 0.030)),
-            array_merge(['name' => 'Tabletop Treff', 'address' => 'Gerichtstr. 23', 'plz' => '13347', 'desc' => 'Spieleclub Wedding'], $this->coord($B, $L, 0.028, -0.037)),
-            array_merge(['name' => 'Arminius Markthalle', 'address' => 'Arminiusstr. 2', 'plz' => '10559', 'desc' => 'Brettspielbar Moabit'], $this->coord($B, $L, 0.008, -0.062)),
-            array_merge(['name' => 'Spieleabend Schöneberg', 'address' => 'Goltzstr. 34', 'plz' => '10781', 'desc' => 'Community Space'], $this->coord($B, $L, -0.024, -0.054)),
-            array_merge(['name' => 'Wühlischspiele', 'address' => 'Wühlischstr. 12', 'plz' => '10245', 'desc' => 'Spiele Friedrichshain'], $this->coord($B, $L, -0.002, 0.048)),
-            array_merge(['name' => 'Pankow Spielzimmer', 'address' => 'Breite Str. 40', 'plz' => '13187', 'desc' => 'Community Pankow'], $this->coord($B, $L, 0.060, 0.012)),
-            array_merge(['name' => 'Treptower Spieletreff', 'address' => 'Köpenicker Str. 18', 'plz' => '12435', 'desc' => 'Spieletreff Treptow'], $this->coord($B, $L, -0.035, 0.062)),
-            array_merge(['name' => 'Spandau Brettspielrunde', 'address' => 'Claire-Waldoff-Str. 5', 'plz' => '13589', 'desc' => 'Spiele Spandau'], $this->coord($B, $L, 0.015, -0.208)),
-            array_merge(['name' => 'Steglitz Spielewelt', 'address' => 'Schloßstr. 12', 'plz' => '12163', 'desc' => 'Spiele Steglitz'], $this->coord($B, $L, -0.063, -0.079)),
-            array_merge(['name' => 'Mitte Board Game Café', 'address' => 'Auguststr. 20', 'plz' => '10117', 'desc' => 'Board Game Café'], $this->coord($B, $L, 0.006, -0.010)),
-            array_merge(['name' => 'Neukölln Game Night', 'address' => 'Hermannstr. 42', 'plz' => '12049', 'desc' => 'Game Night'], $this->coord($B, $L, -0.041, 0.024)),
-            array_merge(['name' => 'Friedrichshain Tabletop Club', 'address' => 'Simon-Dach-Str. 10', 'plz' => '10245', 'desc' => 'Tabletop Club'], $this->coord($B, $L, -0.003, 0.048)),
-            array_merge(['name' => 'Moabit Brettspiel Club', 'address' => 'Stromstr. 30', 'plz' => '10551', 'desc' => 'Brettspiel Club'], $this->coord($B, $L, 0.010, -0.055)),
-            array_merge(['name' => 'Lichtenberg Boardgame Meet', 'address' => 'Frankfurter Allee 35', 'plz' => '10247', 'desc' => 'Board Game Meet'], $this->coord($B, $L, -0.002, 0.091)),
-        ];
-    }
+            foreach (self::VENUES[$city] as $venue) {
+                $cells[Geohash::tilePrefix($venue['lat'], $venue['lng'], 5)] = $hubId;
+            }
 
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function hamburgVenues(): array
-    {
-        $B = 53.5511;
-        $L = 9.9937;
-
-        return [
-            array_merge(['name' => 'Spielcafé St. Pauli', 'address' => 'Reeperbahn 20', 'plz' => '20359', 'desc' => 'Spielcafé'], $this->coord($B, $L, -0.002, -0.033)),
-            array_merge(['name' => 'Brettspielbar Sternschanze', 'address' => 'Sternstr. 12', 'plz' => '20357', 'desc' => 'Brettspielbar'], $this->coord($B, $L, 0.009, -0.021)),
-            array_merge(['name' => 'Tabletop Treff Eimsbüttel', 'address' => 'Osterstr. 30', 'plz' => '20259', 'desc' => 'Tabletop Treff'], $this->coord($B, $L, 0.016, -0.041)),
-            array_merge(['name' => 'Spieleabend Winterhude', 'address' => 'Mühlenkamp 15', 'plz' => '22303', 'desc' => 'Spieleabend'], $this->coord($B, $L, 0.032, 0.022)),
-            array_merge(['name' => 'Board Game Night Altona', 'address' => 'Ottenser Hauptstr. 10', 'plz' => '22769', 'desc' => 'Board Game Night'], $this->coord($B, $L, -0.003, -0.059)),
-            array_merge(['name' => 'Hamburg Spieletreff', 'address' => 'Eppendorfer Baum 8', 'plz' => '20249', 'desc' => 'Spieletreff'], $this->coord($B, $L, 0.029, -0.013)),
-            array_merge(['name' => 'Kneipe zum Doppelkopf', 'address' => 'Süderstr. 25', 'plz' => '20097', 'desc' => 'Kneipe'], $this->coord($B, $L, -0.015, 0.010)),
-            array_merge(['name' => 'Wandsbek Spielewelt', 'address' => 'Wandsbeker Allee 18', 'plz' => '22041', 'desc' => 'Spielewelt'], $this->coord($B, $L, 0.038, 0.057)),
-            array_merge(['name' => 'Harburg Brettspielabend', 'address' => 'Lüneburger Str. 5', 'plz' => '21073', 'desc' => 'Brettspielabend'], $this->coord($B, $L, -0.098, 0.032)),
-            array_merge(['name' => 'Barmbek Game Table', 'address' => 'Fuhlsbüttler Str. 50', 'plz' => '22305', 'desc' => 'Game Table'], $this->coord($B, $L, 0.040, 0.022)),
-        ];
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function munchenVenues(): array
-    {
-        $B = 48.1351;
-        $L = 11.5820;
-
-        return [
-            array_merge(['name' => 'Spielcafé Schwabing', 'address' => 'Leopoldstr. 30', 'plz' => '80802', 'desc' => 'Spielcafé'], $this->coord($B, $L, 0.026, 0.000)),
-            array_merge(['name' => 'Glockenbach Brettspielbar', 'address' => 'Klenzestr. 12', 'plz' => '80469', 'desc' => 'Brettspielbar'], $this->coord($B, $L, -0.007, -0.013)),
-            array_merge(['name' => 'Maxvorstadt Tabletop Club', 'address' => 'Amalienstr. 20', 'plz' => '80333', 'desc' => 'Tabletop Club'], $this->coord($B, $L, 0.016, -0.009)),
-            array_merge(['name' => 'Haidhausen Spieletreff', 'address' => 'Weißenburger Str. 8', 'plz' => '81667', 'desc' => 'Spieletreff'], $this->coord($B, $L, -0.001, 0.017)),
-            array_merge(['name' => 'Sendlinger Spieleabend', 'address' => 'Sendlinger Str. 30', 'plz' => '80331', 'desc' => 'Spieleabend'], $this->coord($B, $L, -0.016, -0.036)),
-            array_merge(['name' => 'München Board Game Café', 'address' => 'Thalkirchner Str. 15', 'plz' => '80337', 'desc' => 'Board Game Café'], $this->coord($B, $L, -0.020, -0.023)),
-            array_merge(['name' => 'Neuhausen Brettspielrunde', 'address' => 'Nymphenburger Str. 40', 'plz' => '80335', 'desc' => 'Brettspielrunde'], $this->coord($B, $L, 0.007, -0.034)),
-            array_merge(['name' => 'Bogenhausen Game Night', 'address' => 'Ismaninger Str. 50', 'plz' => '81675', 'desc' => 'Game Night'], $this->coord($B, $L, 0.005, 0.026)),
-            array_merge(['name' => 'Pasing Spieletreff', 'address' => 'Bodenseestr. 10', 'plz' => '81243', 'desc' => 'Spieletreff'], $this->coord($B, $L, 0.001, -0.139)),
-            array_merge(['name' => 'Olympia Spielewelt', 'address' => 'Lerchenauer Str. 5', 'plz' => '80809', 'desc' => 'Spielewelt'], $this->coord($B, $L, 0.034, -0.028)),
-        ];
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function genericVenues(string $city, float $cLat, float $cLng, int $count, string $plzPrefix): array
-    {
-        $types = ['Spielcafé', 'Brettspielcafé', 'Spieleabend', 'Spieletreff', 'Brettspielbar', 'Tabletop Club', 'Game Night', 'Spielewelt'];
-        $out = [];
-        for ($i = 1; $i <= $count; $i++) {
-            $out[] = [
-                'name' => $types[array_rand($types)].' '.$city.' '.($i + 10),
-                'plz' => $plzPrefix.str_pad((string) random_int(0, 99), 2, '0', STR_PAD_LEFT),
-                'lat' => round($cLat + random_int(-50, 50) / 1000, 4),
-                'lng' => round($cLng + random_int(-50, 50) / 1000, 4),
-            ];
+            foreach (self::DISTRICTS[$city] as [$name, $lat, $lng]) {
+                $cells[Geohash::tilePrefix($lat, $lng, 5)] = $hubId;
+            }
         }
 
-        return $out;
+        $now = now();
+        $rows = [];
+
+        foreach ($cells as $cell => $hubId) {
+            $rows[] = ['geohash' => $cell, 'city_id' => $hubId, 'created_at' => $now];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DB::table('city_cells')->insertOrIgnore($chunk);
+        }
+
+        $this->info('Taught the registry '.count($rows).' demo cells.');
+    }
+
+    /**
+     * The districts a demo member of a city may live in, one per geohash-5
+     * cell — the platform records a cell's district once, at its centre, so
+     * two districts sharing a cell would never both be stored.
+     *
+     * @return list<array{name: string, cell: string}>
+     */
+    private function cityDistricts(string $city): array
+    {
+        if (! isset($this->districtsByCity[$city])) {
+            $seen = [];
+            $districts = [];
+
+            foreach (self::DISTRICTS[$city] as [$name, $lat, $lng]) {
+                $cell = Geohash::tilePrefix($lat, $lng, 5);
+
+                if (isset($seen[$cell])) {
+                    continue;
+                }
+
+                $seen[$cell] = true;
+                $districts[] = ['name' => $name, 'cell' => $cell];
+            }
+
+            $this->districtsByCity[$city] = $districts;
+        }
+
+        return $this->districtsByCity[$city];
+    }
+
+    /**
+     * Hand the venues marked `managed` in the catalogue to a demo organizer
+     * of their city: a managed venue shows its manager on the public page
+     * and is the one kind of place a claim would make a member.
+     */
+    private function assignVenueManagers(): void
+    {
+        if ($this->dryRun || $this->managedVenueIds === []) {
+            return;
+        }
+
+        $organizersByCity = [];
+        foreach ($this->gmInfo as $gm) {
+            $organizersByCity[$gm['city']][] = $gm['id'];
+        }
+
+        $assigned = 0;
+        foreach ($this->managedVenueIds as $city => $venueIds) {
+            $organizers = $organizersByCity[$city] ?? [];
+
+            foreach ($venueIds as $venueId) {
+                if ($organizers === []) {
+                    break;
+                }
+
+                DB::table('locations')->where('id', $venueId)->update(['managed_by' => $organizers[array_rand($organizers)]]);
+                $assigned++;
+            }
+        }
+
+        $this->info("Gave {$assigned} venues a manager from the demo organizers.");
     }
 
     // =========================================================================
@@ -1035,6 +1639,10 @@ class DemoSeedCommand extends Command
                     : ($gender === 'male' ? self::FIRST_MALE : array_merge(self::FIRST_FEMALE, self::FIRST_MALE));
                 $first = $firstNamePool[array_rand($firstNamePool)];
                 $last = self::LAST_NAMES[array_rand(self::LAST_NAMES)];
+                $districts = $this->cityDistricts($city);
+                // About four in ten members have refined their area to a neighborhood.
+                $district = mt_rand() / mt_getrandmax() < 0.40 ? $districts[array_rand($districts)] : null;
+
                 $suffix = random_int(1000, 9999);
 
                 $email = Str::slug("{$first}.{$last}.{$suffix}").'@example.org';
@@ -1051,9 +1659,9 @@ class DemoSeedCommand extends Command
                     'password' => $password,
                     'slug' => Str::slug("{$first}-{$last}").'-'.Str::random(6),
                     'email_verified_at' => now(),
-                    'bio' => 'Gaming enthusiast based in '.$city.'. '.self::MARKER,
+                    'bio' => $this->playerBio($city).' '.self::MARKER,
                     'pronouns' => $userPronouns,
-                    ...$this->homeAreaColumns($city),
+                    ...$this->homeAreaColumns($city, $district),
                     'preferred_language' => mt_rand(0, 1) === 1 ? 'de' : 'en',
                     'profile_complete' => true,
                     'profile_version' => 1,
@@ -1107,8 +1715,16 @@ class DemoSeedCommand extends Command
         $gmUserIds = array_slice($shuffled, 0, $this->totalGms);
         $this->playerIds = array_values(array_diff($this->allUserIds, $gmUserIds));
 
-        // Spatie role assignment (batch)
-        $role = DB::table('roles')->where('name', 'Game Master')->first();
+        // Spatie role assignment (batch). The application creates the role
+        // the first time it makes a game master (GmRoleService::assignGMRole),
+        // so a fresh database does not have it yet: without this every demo
+        // game master would hold a profile and a membership but not the role,
+        // and the game-master features would be off for all of them. A dry run
+        // never creates it. (The name is GmRoleService::ROLE_NAME, which is
+        // private there.)
+        $roleAttributes = ['name' => 'Game Master', 'guard_name' => 'web', 'team_id' => null];
+        $role = Role::where($roleAttributes)->first()
+            ?? ($this->dryRun ? null : Role::firstOrCreate($roleAttributes));
         if ($role !== null) {
             $rows = array_map(fn ($uid) => [
                 'role_id' => $role->id,
@@ -1177,42 +1793,9 @@ class DemoSeedCommand extends Command
         $bar->finish();
         $this->newLine();
 
-        // GM subscriptions for early adopters
-        $gmPlan = null;
-        try {
-            $gmPlan = MembershipType::whereJsonContains('metadata->gm_plan', true)->first();
-        } catch (\Throwable $e) {
-            // Table may not exist or metadata column not json — handled below
-        }
-        if ($gmPlan !== null) {
-            $subIds = $gmUserIds;
-            shuffle($subIds);
-            $subIds = array_slice($subIds, 0, $this->totalSubscribers);
-
-            // Subscriptions must predate game/campaign creation.
-            // Games start ~7-180 days ago, campaigns ~14-60 days ago.
-            // Subscriptions start 60-150 days ago to always come first.
-            $rows = array_map(fn ($uid) => [
-                'id' => (string) Str::uuid7(),
-                'user_id' => $uid,
-                'membership_type_id' => $gmPlan->id,
-                'status' => 'active',
-                'starts_at' => now()->subDays(random_int(60, 150)),
-                'ends_at' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ], $subIds);
-            foreach (array_chunk($rows, 500) as $chunk) {
-                $this->dryInsertMany('local_subscriptions', $chunk);
-            }
-            $this->info('Created '.count($subIds).' GM subscriptions.');
-        } elseif ($this->dryRun) {
-            // In dry-run, simulate subscription count even without the plan in DB
-            $this->dryCounts['local_subscriptions'] = ($this->dryCounts['local_subscriptions'] ?? 0) + $this->totalSubscribers;
-            $this->warn("No GM membership plan found. Simulating {$this->totalSubscribers} subscriptions for dry-run.");
-        } else {
-            $this->warn('No GM membership type found. Skipping subscriptions.');
-        }
+        // Memberships come before any game or campaign: a game master's
+        // first game must not predate the membership that allows it.
+        $this->createGmMemberships($gmUserIds);
 
         $this->info('GMs: '.count($this->gmInfo).' set up with profiles.');
     }
@@ -1239,17 +1822,33 @@ class DemoSeedCommand extends Command
     }
 
     /**
-     * A demo member's home area: their city's hub at hub precision, with the
-     * columns UserFactory::homeArea() derives — the home-area factory state,
-     * written as part of the bulk row. HomeAreaService is not called: it
-     * refreshes caches and queues a job per member, and this seeder writes
-     * thousands of rows in batches.
+     * A demo member's home area: their city's hub, optionally refined to one
+     * neighborhood, with the columns UserFactory::homeArea() derives — the
+     * home-area factory state, written as part of the bulk row. A
+     * neighborhood is the centre of its geohash-5 cell; its district is the
+     * one the registry would return for that cell. HomeAreaService is not
+     * called: it refreshes caches and queues a job per member, and this
+     * seeder writes thousands of rows in batches.
      *
-     * @return array{home_latitude: string|null, home_longitude: string|null, home_geohash_4: string|null, home_geohash_5: string|null, home_city_id: string|null, home_precision: string, home_district: null, home_source: null, home_set_at: \Illuminate\Support\Carbon}
+     * @param  array{name: string, cell: string}|null  $district
+     * @return array{home_latitude: string|null, home_longitude: string|null, home_geohash_4: string|null, home_geohash_5: string|null, home_city_id: string|null, home_precision: string, home_district: string|null, home_source: string, home_set_at: Carbon}
      */
-    private function homeAreaColumns(string $city): array
+    private function homeAreaColumns(string $city, ?array $district = null): array
     {
-        return UserFactory::homeArea($this->homeHub($city));
+        $columns = UserFactory::homeArea($this->homeHub($city), $district['cell'] ?? null);
+
+        // A neighborhood is where the member's device put them; a hub alone
+        // is what they declared.
+        $columns['home_source'] = $district !== null ? 'browser' : 'declared';
+        $columns['home_district'] = $district['name'] ?? null;
+
+        return $columns;
+    }
+
+    /** A player's bio, in their own voice. */
+    private function playerBio(string $city): string
+    {
+        return str_replace('{city}', $city, self::PLAYER_BIOS[array_rand(self::PLAYER_BIOS)]);
     }
 
     /**
@@ -1783,6 +2382,7 @@ class DemoSeedCommand extends Command
                         'participant_ids' => $participantIds,
                         'language' => $language,
                         'is_session_zero' => false,
+                        'campaign_id' => null,
                     ];
 
                     // Queue attendance reports: GM reports attendance for each attended player
@@ -2421,15 +3021,15 @@ class DemoSeedCommand extends Command
                     if ($szCompleted) {
                         // Exclude GM from survey participants — surveys are for players
                         $surveyParticipantIds = array_values(array_filter($attendedPids, fn ($pid) => $pid !== $gm['id']));
-                        $szEntry = [
+                        // Also fed into completedGames so createReviews() generates TTRPG reviews
+                        $this->completedGames[] = [
                             'game_id' => $szId,
                             'owner_id' => $gm['id'],
                             'language' => $language,
                             'participant_ids' => $surveyParticipantIds,
+                            'is_session_zero' => true,
+                            'campaign_id' => null,
                         ];
-                        // Also feed into completedGames so createReviews() generates TTRPG reviews
-                        $szEntry['is_session_zero'] = true;
-                        $this->completedGames[] = $szEntry;
 
                         // Queue attendance reports for session zero participants
                         foreach ($surveyParticipantIds as $pid) {
@@ -2482,13 +3082,13 @@ class DemoSeedCommand extends Command
                     if ($isGathering) {
                         $sessionLabel = $language === 'de' ? "Spieleabend {$sessionNum}" : "Game Night {$sessionNum}";
                         $sessionDesc = $language === 'de'
-                            ? 'Offener Spieleabend — bringt eure Lieblingsspiele mit. '.self::MARKER
+                            ? 'Offener Spieleabend — bring Dein Lieblingsspiel mit. '.self::MARKER
                             : 'Open game night — bring your favourite games. '.self::MARKER;
                     } else {
-                        $sessionLabel = $language === 'de' ? "Sitzung {$sessionNum}" : "Session {$sessionNum}";
+                        $sessionLabel = $language === 'de' ? "Runde {$sessionNum}" : "Game {$sessionNum}";
                         $sessionDesc = $language === 'de'
-                            ? "Abgeschlossene Kampagnensitzung {$sessionNum}. ".self::MARKER
-                            : "Completed campaign session {$sessionNum}. ".self::MARKER;
+                            ? "Abgeschlossene Runde {$sessionNum} der Kampagne. ".self::MARKER
+                            : "Completed game {$sessionNum} of the campaign. ".self::MARKER;
                     }
 
                     // ~3% of past sessions were cancelled
@@ -2600,6 +3200,7 @@ class DemoSeedCommand extends Command
                             'participant_ids' => $pastAttendedPids,
                             'language' => $language,
                             'is_session_zero' => false,
+                            'campaign_id' => $campaignId,
                         ];
 
                         // Queue attendance reports for attended players
@@ -2649,10 +3250,10 @@ class DemoSeedCommand extends Command
                             ? 'Nächster Spieleabend — alle willkommen. '.self::MARKER
                             : 'Next game night — everyone welcome. '.self::MARKER;
                     } else {
-                        $sessionLabel = $language === 'de' ? "Sitzung {$sessionNum}" : "Session {$sessionNum}";
+                        $sessionLabel = $language === 'de' ? "Runde {$sessionNum}" : "Game {$sessionNum}";
                         $sessionDesc = $language === 'de'
-                            ? "Kampagnensitzung {$sessionNum}. ".self::MARKER
-                            : "Campaign session {$sessionNum}. ".self::MARKER;
+                            ? "Runde {$sessionNum} der Kampagne. ".self::MARKER
+                            : "Game {$sessionNum} of the campaign. ".self::MARKER;
                     }
 
                     // Cancelled campaigns have all future sessions cancelled too
@@ -2799,6 +3400,272 @@ class DemoSeedCommand extends Command
         $bar->finish();
         $this->newLine();
         $this->info("Created {$totalCampaigns} campaigns with {$totalSessions} sessions ({$totalGatherings} gatherings).");
+    }
+
+    // =========================================================================
+    // EVENTS
+    // =========================================================================
+
+    /**
+     * The demo's events (EVENTS) with their tables, registrations and
+     * announcements. Until 2026-12-06 the only demo events were the badge
+     * cohort's fixtures, named "Demo Table Night 1.1" with a placeholder
+     * for text.
+     *
+     * A table is a game under the event: public, scheduled, at the event's
+     * venue and on one of its days, hosted by a demo organizer — of the
+     * city where there is one, otherwise of any hub (see the fallback
+     * below). Every event is created at any scale; one is skipped only when
+     * there is no organizer, venue or game system at all.
+     * Rows are inserted directly — the way the rest of this seeder writes —
+     * so no model event fires and no registrant is mailed.
+     */
+    private function createEvents(): void
+    {
+        $this->newLine();
+        $this->info('Creating the demo events...');
+
+        $now = Carbon::now(community_timezone());
+        $eventBatch = [];
+        $gameBatch = [];
+        $participantBatch = [];
+        $registrationBatch = [];
+        $announcementBatch = [];
+
+        foreach (self::EVENTS as $spec) {
+            $city = $spec['city'];
+            // An organiser's home city is not where every event they run is
+            // held: a city without a demo organiser (possible at small scales,
+            // when the few game masters are spread over the hubs at random)
+            // borrows one, so the catalogue does not shrink with --gms.
+            $organizers = array_values(array_filter($this->gmInfo, fn (array $gm): bool => $gm['city'] === $city));
+
+            if ($organizers === []) {
+                $organizers = $this->gmInfo;
+            }
+            $venue = array_values(array_filter(self::VENUES[$city], fn (array $venue): bool => $venue['name'] === $spec['venue']))[0] ?? null;
+            $venueId = $this->venueIdsByName[$city][$spec['venue']] ?? null;
+            $pool = $this->boardGamePool !== [] ? $this->boardGamePool : $this->ttrpgPool;
+
+            if ($organizers === [] || $venue === null || $venueId === null || $pool === []) {
+                $this->warn("No organizer, venue or game system for the event {$spec['name']} — skipped.");
+
+                continue;
+            }
+
+            $language = $spec['language'];
+            $organizer = $organizers[0];
+            $eventId = (string) Str::uuid7();
+            $firstDay = $now->copy()->addDays($spec['days'][0])->setTime(10, 0);
+            $lastDay = $now->copy()->addDays($spec['days'][1])->setTime(22, 0);
+            $opensAt = $now->copy()->addDays($spec['registration'][0])->setTime(9, 0);
+            $closesAt = $firstDay->copy()->subDays($spec['registration'][1])->setTime(18, 0);
+
+            // The page prints each schedule entry as "date time" over its title.
+            $dateFormat = $language === 'de' ? 'ddd, D. MMM' : 'ddd, D MMM';
+
+            $schedule = array_map(function (array $item) use ($firstDay, $language, $dateFormat): array {
+                $day = $firstDay->copy()->addDays($item['day']);
+                $day->locale($language);
+
+                return [
+                    'date' => $day->isoFormat($dateFormat),
+                    'time' => $item['time'],
+                    'title' => $item['title'],
+                ];
+            }, $spec['schedule']);
+
+            $eventBatch[] = [
+                'id' => $eventId,
+                'name' => json_encode([$language => $spec['name'].' '.self::MARKER]),
+                'slug' => Str::slug($spec['name']).'-'.Str::random(6),
+                'description' => json_encode([$language => $spec['about']]),
+                'short_description' => json_encode([$language => $spec['short']]),
+                'type' => $spec['type'],
+                'status' => $spec['status'],
+                'venue_name' => $venue['name'],
+                'venue_address' => $venue['address'],
+                'city' => $city,
+                'postal_code' => $venue['plz'],
+                'country' => 'DEU',
+                'start_date' => $firstDay->toDateString(),
+                'end_date' => $lastDay->toDateString(),
+                'registration_opens_at' => $opensAt->copy()->setTimezone('UTC'),
+                'registration_closes_at' => $closesAt->copy()->setTimezone('UTC'),
+                'max_participants' => $spec['max'],
+                'individual_registration_fee' => $spec['fee'],
+                'early_bird_discount' => $spec['early_bird'] ?? null,
+                'early_bird_deadline' => isset($spec['early_bird']) ? $firstDay->copy()->subDays(14)->setTime(23, 59)->setTimezone('UTC') : null,
+                'contact_email' => $this->userEmailMap[$organizer['id']] ?? null,
+                'contact_phone' => $spec['phone'],
+                'rules' => json_encode($spec['rules']),
+                'schedule' => json_encode($schedule),
+                'is_public' => true,
+                'is_featured' => $spec['featured'] ?? false,
+                'language' => $language,
+                'organizer_id' => $organizer['id'],
+                'location_id' => $venueId,
+                'created_at' => $now->copy()->subDays(20)->setTimezone('UTC'),
+                'updated_at' => now(),
+            ];
+
+            // Three tables in three slots, each another host and another game.
+            $slotLabels = $language === 'de' ? ['Vormittagstisch', 'Nachmittagstisch', 'Abendtisch'] : ['morning table', 'afternoon table', 'evening table'];
+            $slotHours = [11, 15, 19];
+            $hosts = $organizers;
+            shuffle($hosts);
+            $systems = $this->randomKeys($pool, min(3, count($pool)));
+
+            foreach (array_slice($slotHours, 0, count($systems)) as $slot => $hour) {
+                $system = $pool[$systems[$slot]];
+                $host = $hosts[$slot % count($hosts)];
+                $gameId = (string) Str::uuid7();
+                $tableName = $system['name'].' — '.$slotLabels[$slot];
+
+                $gameBatch[] = [
+                    'id' => $gameId,
+                    'owner_id' => $host['id'],
+                    'campaign_id' => null,
+                    'event_id' => $eventId,
+                    'game_system_id' => $system['id'],
+                    'name' => json_encode([$language => $tableName.' '.self::MARKER]),
+                    'description' => json_encode([$language => ($language === 'de'
+                        ? "Begleiteter Tisch bei „{$spec['name']}“. Der Game Master bringt das Spiel mit und erklärt es; die Plätze werden nach der Anmeldung vergeben."
+                        : "A hosted table at {$spec['name']}. The host brings the game and teaches it; seats are picked after you register.").' '.self::MARKER]),
+                    'game_type' => GameType::BoardGame->value,
+                    'date_time' => $firstDay->copy()->setTime($hour, 0)->setTimezone('UTC'),
+                    'expected_duration' => 4,
+                    'location_id' => $venueId,
+                    'location' => $this->buildLocationJson($venueId),
+                    'status' => GameStatus::Scheduled->value,
+                    'visibility' => Visibility::Public->value,
+                    'experience_level' => ExperienceLevel::All->value,
+                    'min_players' => $system['min'],
+                    'max_players' => $system['max'],
+                    'bench_mode' => false,
+                    'vibe_flags' => json_encode($this->randomVibes('board')),
+                    'safety_rules' => json_encode([]),
+                    'language' => $language,
+                    'host_note' => $language === 'de'
+                        ? 'Tisch '.($slot + 1).' im Erdgeschoss — bring Würfel mit, wenn Du welche hast; das Spiel bringt der Game Master.'
+                        : 'Table '.($slot + 1).' on the ground floor — bring dice if you have them; the host brings the game.',
+                    'created_at' => $now->copy()->subDays(18)->setTimezone('UTC'),
+                    'updated_at' => now(),
+                ];
+
+                $participantBatch[] = [
+                    'id' => (string) Str::uuid7(),
+                    'game_id' => $gameId,
+                    'user_id' => $host['id'],
+                    'role' => ParticipantRole::Owner->value,
+                    'status' => ParticipantStatus::Approved->value,
+                    'attendance_status' => null,
+                    'join_source' => 'application',
+                    'invitee_email' => null,
+                    'benched_at' => null,
+                    'waitlisted_at' => null,
+                    'created_at' => $now->copy()->subDays(18)->setTimezone('UTC'),
+                    'approved_at' => $now->copy()->subDays(18)->setTimezone('UTC'),
+                ];
+                $this->scheduledBoardGames[] = ['game_id' => $gameId, 'owner_id' => $host['id']];
+            }
+
+            // Registrations: a free event confirms at once; a paid one has
+            // paid and pending seats and one cancellation with a refund.
+            $cityPlayers = array_values(array_filter($this->playerIds, fn (string $id): bool => ($this->userCityMap[$id] ?? null) === $city));
+            shuffle($cityPlayers);
+            $registrants = array_slice($cityPlayers, 0, $spec['registrations']);
+            $paidUntil = (int) ceil(count($registrants) * 0.55);
+            $pendingUntil = $paidUntil + (int) floor(count($registrants) * 0.25);
+
+            foreach ($registrants as $index => $playerId) {
+                $registrationId = (string) Str::uuid7();
+                $registeredAt = $opensAt->copy()->addMinutes(random_int(60, max(61, (int) ($now->copy()->diffInMinutes($opensAt, false) * -1))));
+                $isPaid = $spec['fee'] > 0;
+
+                $registrationBatch[] = [
+                    'id' => $registrationId,
+                    'event_id' => $eventId,
+                    'user_id' => $playerId,
+                    'status' => $isPaid && $index >= $paidUntil ? ($index < $pendingUntil ? 'pending' : 'cancelled') : 'confirmed',
+                    'payment_status' => ! $isPaid ? 'not_required' : ($index < $paidUntil ? 'paid' : ($index < $pendingUntil ? 'pending' : 'refunded')),
+                    'payment_id' => $isPaid && $index < $paidUntil ? 'txn_demo_'.Str::lower(Str::random(12)) : null,
+                    'notes' => null,
+                    'internal_notes' => null,
+                    'confirmed_at' => $isPaid && $index >= $paidUntil ? null : $registeredAt,
+                    'cancelled_at' => $isPaid && $index >= $pendingUntil ? $registeredAt->copy()->addDays(1) : null,
+                    'created_at' => $registeredAt->setTimezone('UTC'),
+                    'updated_at' => $registeredAt->setTimezone('UTC'),
+                ];
+
+                if (($isPaid && $index < $paidUntil) || (! $isPaid && $index < $paidUntil + 2)) {
+                    $this->eventRegistrationIds[] = $registrationId;
+                }
+            }
+
+            foreach ($spec['announcements'] as $announcement) {
+                $announcementId = (string) Str::uuid7();
+                $postedAt = $opensAt->copy()->addHours(random_int(2, 240));
+
+                $announcementBatch[] = [
+                    'id' => $announcementId,
+                    'event_id' => $eventId,
+                    'author_id' => $organizer['id'],
+                    'title' => json_encode([$language => $announcement['title']]),
+                    'content' => json_encode([$language => $announcement['content']]),
+                    'is_pinned' => $announcement['pinned'],
+                    'is_published' => true,
+                    'visibility' => $announcement['visibility'],
+                    'created_at' => $postedAt->setTimezone('UTC'),
+                    'updated_at' => $postedAt->setTimezone('UTC'),
+                ];
+
+                if ($announcement['visibility'] === 'all') {
+                    $this->eventAnnouncementIds[] = $announcementId;
+                }
+            }
+        }
+
+        $this->dryInsertMany('events', $eventBatch);
+        $this->dryInsertMany('games', $gameBatch);
+        $this->dryInsertMany('game_participants', $participantBatch);
+        $this->dryInsertMany('event_registrations', $registrationBatch);
+        $this->dryInsertMany('event_announcements', $announcementBatch);
+
+        $this->info('Created '.count($eventBatch).' events with '.count($gameBatch).' tables, '.count($registrationBatch).' registrations and '.count($announcementBatch).' announcements.');
+    }
+
+    /**
+     * A member hearing that their registration is confirmed, and the event's
+     * public announcement reaching someone who is going.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function eventStories(): array
+    {
+        $stories = [];
+        $registrations = EventRegistration::query()->with('event')->whereIn('id', $this->eventRegistrationIds)->get();
+        $users = $this->storyUsers(self::stringIds($registrations->pluck('user_id')->all()));
+
+        foreach ($registrations as $registration) {
+            if ($users->has($registration->user_id)) {
+                $stories[] = [$registration->user_id, new EventRegistrationConfirmed($registration)];
+            }
+        }
+
+        $announcements = EventAnnouncement::query()->with('event')->whereIn('id', $this->eventAnnouncementIds)->get();
+        $byEvent = $registrations->groupBy('event_id');
+
+        foreach ($announcements as $announcement) {
+            $registration = $byEvent->get($announcement->event_id)?->first();
+            $event = $announcement->event;
+
+            if ($registration !== null && $event !== null && $users->has($registration->user_id)) {
+                $stories[] = [$registration->user_id, new EventAnnouncementPublished($announcement, $event)];
+            }
+        }
+
+        return $stories;
     }
 
     // =========================================================================
@@ -3612,6 +4479,837 @@ class DemoSeedCommand extends Command
     }
 
     // =========================================================================
+    // CAMPAIGN DEPTH
+    // =========================================================================
+
+    /**
+     * Text for goals, character changes, journal entries and bulletins, by
+     * language. A Game Master is "Game Master" in both languages (K001).
+     *
+     * @var array<string, array<string, list<string>>>
+     */
+    private const CAMPAIGN_TEXT = [
+        'goal' => [
+            'en' => [
+                'Find out who is behind the attacks', 'Recover the stolen ledger', "Earn the council's trust",
+                'Lift the curse on the mill', 'Escort the caravan to the pass', 'Uncover the traitor at court',
+                'Keep the tavern through the winter', 'Map the flooded mines', 'Pay off the debt to the guild',
+                'Bring the heir home alive',
+            ],
+            'de' => [
+                'Herausfinden, wer hinter den Angriffen steckt', 'Das gestohlene Kontobuch zurückholen', 'Das Vertrauen des Rates gewinnen',
+                'Den Fluch über der Mühle brechen', 'Die Karawane bis zum Pass begleiten', 'Den Verräter am Hof entlarven',
+                'Die Taverne über den Winter retten', 'Die überfluteten Minen kartieren', 'Die Schulden bei der Gilde begleichen',
+                'Den Erben lebend nach Hause bringen',
+            ],
+        ],
+        'progression' => [
+            'en' => ['Reached level 4', 'Took the Sharpshooter feat', 'Learned a new cantrip', 'Unlocked the second stance'],
+            'de' => ['Stufe 4 erreicht', 'Feat Scharfschütze gewählt', 'Neuen Zaubertrick gelernt', 'Zweite Haltung freigeschaltet'],
+        ],
+        'item' => [
+            'en' => ['+1 vial of antitoxin', '−1 shortbow (broken)', '+1 map of the marshes', '+120 copper pieces', '+1 signet ring of the guild'],
+            'de' => ['+1 Giftgift-Fläschchen', '−1 Kurzbogen (zerbrochen)', '+1 Karte der Sümpfe', '+120 Kupfermünzen', '+1 Siegelring der Gilde'],
+        ],
+        'condition' => [
+            'en' => ['Poisoned until the next long rest', 'Cursed: cannot speak of the mine', 'Recovered: no longer exhausted', 'Branded: recognised by the cult on sight'],
+            'de' => ['Vergiftet bis zur nächsten langen Rast', 'Verflucht: kann von der Mine nicht sprechen', 'Erholt: nicht mehr erschöpft', 'Gezeichnet: wird vom Kult auf den Blick erkannt'],
+        ],
+        'note' => [
+            'en' => ['Now owes the ferryman a favour', "Rivals with the innkeeper's son", 'Knows the password to the cellar', 'Adopted the stray dog from the market'],
+            'de' => ['Schuldet dem Fährmann einen Gefallen', 'Rivale des Sohns des Wirts', 'Kennt das Passwort zum Keller', 'Hat den Streuner vom Markt aufgenommen'],
+        ],
+        'in_character' => [
+            'en' => [
+                '"We ride at dawn — and this time nobody touches the shrine." — Serah',
+                '"The ledger was in the mill all along. I owe you a drink." — Barnaby',
+                '"I did not sign up for a swamp. I signed up for a heist." — Odji',
+                '"If the council will not help, the tavern will." — Mara',
+            ],
+            'de' => [
+                '„Wir reiten im Morgengrauen — und diesmal fasst niemand den Schrein an." — Serah',
+                '„Das Kontobuch war die ganze Zeit in der Mühle. Ich schulde Dir einen Drink." — Barnaby',
+                '„Ich habe mich für einen Coup angemeldet, nicht für einen Sumpf." — Odji',
+                '„Wenn der Rat nicht hilft, hilft eben die Taverne." — Mara',
+            ],
+        ],
+        'prep_note' => [
+            'en' => [
+                'Next game: the flood map, three tokens per player, and the letter from the council at hand.',
+                'Prep still open: voices for the two ferrymen; reread the grapple rules.',
+                'The cult needs a name before anyone asks. Two sessions left in this arc.',
+                'Bring the older map. The players will recognise the river and I want that moment.',
+            ],
+            'de' => [
+                'Nächste Runde: die Karte des Hochwassers, drei Marker pro Person und der Brief des Rates griffbereit.',
+                'Noch offen: Stimmen für die beiden Fährleute; Ringen-Regeln nachlesen.',
+                'Der Kult braucht einen Namen, bevor jemand fragt. Noch zwei Runden in diesem Handlungsbogen.',
+                'Die alte Karte mitbringen. Die Spieler erkennen den Fluss wieder, und ich will diesen Moment.',
+            ],
+        ],
+        'bulletin' => [
+            'en' => [
+                'Table 2 upstairs — bring a d20 set if you have one.',
+                'The entrance is the blue door by the bakery; ring twice.',
+                'Newcomers: we teach the first game from scratch.',
+                'Running fifteen minutes late — the table is reserved, just ask for us.',
+            ],
+            'de' => [
+                'Tisch 2 oben — bring einen W20-Satz mit, wenn Du einen hast.',
+                'Der Eingang ist die blaue Tür neben der Bäckerei; zweimal klingeln.',
+                'Neueinsteiger: Das erste Spiel erklären wir von Null an.',
+                'Ich bin fünfzehn Minuten zu spät — der Tisch ist reserviert, frag einfach nach uns.',
+            ],
+        ],
+        'epilogue' => [
+            'en' => [
+                'Thanks for a great evening — the last round was one for the books.',
+                'The final score is in the album; add yours if you took a picture.',
+                'Same table, same game in a month? Reply here.',
+            ],
+            'de' => [
+                'Danke für den schönen Abend — die letzte Runde war großes Kino.',
+                'Der Endstand steht im Album; tragt Euren ein, wenn Ihr ein Foto habt.', 'Same table, same game in a month? Reply here.',
+            ],
+        ],
+    ];
+
+    /**
+     * What makes a campaign worth opening: a longer past for a few completed
+     * campaigns, a charter the table signed, goals, character changes, journal
+     * entries in more voices than recaps, and bulletins on games. Until
+     * 2026-12-06 the seeder wrote recaps and nothing else here, so the Journal
+     * tab was thin and the Chartered and Campaign Compleat badges could never
+     * appear in a demo.
+     */
+    private function enrichCampaigns(): void
+    {
+        $this->newLine();
+        $this->info('Writing charters, goals, character changes and bulletins...');
+
+        if ($this->dryRun) {
+            return;
+        }
+
+        $this->extendCompletedCampaigns();
+        $this->writeCharters();
+        $this->writeGoals();
+        $this->writeCharacterChanges();
+        $this->writeJournalEntries();
+        $this->writeBulletins();
+    }
+
+    /**
+     * The demo's campaigns and what hangs off them, as plain rows.
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: array<string, list<array<string, mixed>>>, 2: array<string, list<array<string, mixed>>>}
+     */
+    private function demoCampaignBook(): array
+    {
+        $organizers = array_column($this->gmInfo, 'id');
+        $campaigns = DB::table('campaigns')->whereIn('owner_id', $organizers)->orderBy('created_at')->get()->map(fn (object $row): array => self::rowOf($row))->all();
+        $campaignIds = array_map(fn (array $campaign): string => self::rowText($campaign, 'id'), $campaigns);
+
+        if ($campaignIds === []) {
+            return [[], [], []];
+        }
+
+        $games = DB::table('games')->whereIn('campaign_id', $campaignIds)->orderBy('date_time')->get()->map(fn (object $row): array => self::rowOf($row));
+        $players = DB::table('campaign_participants')->whereIn('campaign_id', $campaignIds)->where('status', 'approved')->get()->map(fn (object $row): array => self::rowOf($row));
+
+        return [$campaigns, self::rowsByCampaign($games), self::rowsByCampaign($players)];
+    }
+
+    /**
+     * Rows grouped by the campaign they belong to, in date order.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private static function rowsByCampaign(Collection $rows): array
+    {
+        $grouped = [];
+
+        foreach ($rows as $row) {
+            $grouped[self::rowText($row, 'campaign_id')][] = $row;
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * A row read through the query builder, as a plain array.
+     *
+     * @return array<string, mixed>
+     */
+    private static function rowOf(object $row): array
+    {
+        /** @var array<string, mixed> $array */
+        $array = (array) $row;
+
+        return $array;
+    }
+
+    /**
+     * A column of a row read as a plain array. The query builder returns
+     * untyped values; this is the one place they become strings (the driver
+     * sends every bound value as a string anyway).
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private static function rowColumn(array $row, string $key): ?string
+    {
+        $value = $row[$key] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_string($value)) {
+            return $value;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        if (is_bool($value)) {
+            return $value ? '1' : '0';
+        }
+
+        throw new \InvalidArgumentException("Column {$key} of a demo row is not a scalar.");
+    }
+
+    /**
+     * A column every row of its table carries.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private static function rowText(array $row, string $key): string
+    {
+        return self::rowColumn($row, $key) ?? throw new \InvalidArgumentException("Column {$key} is missing from a demo row.");
+    }
+
+    /**
+     * Ids plucked from models or rows, which arrive untyped, as strings.
+     *
+     * @param  iterable<mixed>  $ids
+     * @return list<string>
+     */
+    private static function stringIds(iterable $ids): array
+    {
+        $strings = [];
+
+        foreach ($ids as $id) {
+            if (is_string($id) || is_int($id)) {
+                $strings[] = (string) $id;
+            }
+        }
+
+        return $strings;
+    }
+
+    /**
+     * The completed games among a campaign's rows.
+     *
+     * @param  array<int, array<string, mixed>>  $games
+     * @return list<array<string, mixed>>
+     */
+    private static function completedAmong(array $games): array
+    {
+        return array_values(array_filter($games, fn (array $game): bool => self::rowColumn($game, 'status') === GameStatus::Completed->value));
+    }
+
+    /**
+     * Give a few completed role-playing campaigns a longer past. The campaign
+     * generator gives a campaign one to three completed games; Campaign
+     * Compleat reads a completed campaign with six completed games of which
+     * 80% carry a recap. For one campaign per fifty organizers, the earliest
+     * completed game becomes the template for earlier games — same table,
+     * same place, a week apart, each with its recap.
+     */
+    private function extendCompletedCampaigns(): void
+    {
+        [$campaigns, $games] = $this->demoCampaignBook();
+
+        $completed = array_values(array_filter($campaigns, fn (array $campaign): bool => self::rowColumn($campaign, 'status') === CampaignStatus::Completed->value && self::rowColumn($campaign, 'game_type') !== GameType::Gathering->value));
+        shuffle($completed);
+
+        $added = 0;
+
+        foreach (array_slice($completed, 0, max(1, (int) (count($this->gmInfo) / 50))) as $campaign) {
+            $completedGames = self::completedAmong($games[self::rowText($campaign, 'id')] ?? []);
+
+            if ($completedGames === []) {
+                continue;
+            }
+
+            $template = $completedGames[0];
+            $participants = DB::table('game_participants')->where('game_id', self::rowText($template, 'id'))->get()->map(fn (object $row): array => self::rowOf($row))->all();
+            $pivots = DB::table('game_game_system')->where('game_id', self::rowText($template, 'id'))->get()->map(fn (object $row): array => self::rowOf($row))->all();
+            $language = self::rowColumn($campaign, 'language') ?? 'en';
+            $date = Carbon::parse(self::rowText($template, 'date_time'));
+
+            $gameBatch = [];
+            $participantBatch = [];
+            $recapBatch = [];
+            $pivotBatch = [];
+
+            for ($count = count($completedGames); $count < 6; $count++) {
+                $date = $date->copy()->subDays(7);
+                $gameId = (string) Str::uuid7();
+                $label = $language === 'de' ? "Frühe Runde {$count}" : "Early game {$count}";
+
+                unset($template['id']);
+                $gameBatch[] = [
+                    ...$template,
+                    'id' => $gameId,
+                    'name' => json_encode([$language => $label.' '.self::MARKER]),
+                    'description' => json_encode([$language => ($language === 'de' ? "Frühe Runde {$count} der Kampagne." : "Early game {$count} of the campaign.").' '.self::MARKER]),
+                    'date_time' => $date,
+                    'created_at' => $date->copy()->subDays(7),
+                    'updated_at' => $date,
+                ];
+
+                foreach ($participants as $participant) {
+                    unset($participant['id']);
+                    $participantBatch[] = [
+                        ...$participant,
+                        'id' => (string) Str::uuid7(),
+                        'game_id' => $gameId,
+                        'attendance_status' => $participant['role'] === ParticipantRole::Owner->value ? null : AttendanceStatus::Attended->value,
+                        'created_at' => $date->copy()->subDays(7),
+                        'approved_at' => $date->copy()->subDays(7),
+                    ];
+                }
+
+                foreach ($pivots as $pivot) {
+                    $pivotBatch[] = [...$pivot, 'game_id' => $gameId];
+                }
+
+                $recapBatch[] = [
+                    'id' => (string) Str::uuid7(),
+                    'campaign_id' => $campaign['id'],
+                    'game_id' => $gameId,
+                    'author_user_id' => $campaign['owner_id'],
+                    'author_participant_id' => null,
+                    'kind' => 'recap',
+                    'visibility' => 'players',
+                    'body' => self::RECAPS[$language][array_rand(self::RECAPS[$language])].' '.self::MARKER,
+                    'created_at' => $date->copy()->addDay(),
+                    'updated_at' => $date->copy()->addDay(),
+                ];
+                $added++;
+            }
+
+            $this->dryInsertMany('games', $gameBatch);
+            $this->dryInsertMany('game_participants', $participantBatch);
+            $this->dryInsertMany('campaign_journal_entries', $recapBatch);
+            $this->dryInsertMany('game_game_system', $pivotBatch);
+        }
+
+        $this->info("Gave {$added} earlier games to completed campaigns.");
+    }
+
+    /**
+     * A charter for a share of the role-playing campaigns with a table to
+     * sign it. The content starts from what the charter form offers every
+     * host (CharterContent::quickStart) and fills in what the demo can
+     * honestly say: the campaign's own pitch, its place and cadence, and the
+     * table's agreements. It is validated with the charter's own rules
+     * before it is written.
+     *
+     * The Game Master's countersignature is written only where every approved
+     * player has signed — the rule CharterSigningService enforces.
+     */
+    private function writeCharters(): void
+    {
+        [$campaigns, $games, $players] = $this->demoCampaignBook();
+
+        $eligible = array_filter($campaigns, function (array $campaign) use ($games, $players): bool {
+            $campaignId = self::rowText($campaign, 'id');
+
+            return self::rowColumn($campaign, 'game_type') !== GameType::Gathering->value
+                && count($players[$campaignId] ?? []) >= 3
+                && self::completedAmong($games[$campaignId] ?? []) !== [];
+        });
+
+        $surveys = [];
+        $versions = [];
+        $confirmations = [];
+        $written = 0;
+
+        foreach ($eligible as $campaign) {
+            if (mt_rand() / mt_getrandmax() >= 0.45) {
+                continue;
+            }
+
+            $language = self::rowColumn($campaign, 'language') ?? 'en';
+            $campaignId = self::rowText($campaign, 'id');
+            // A model over the raw row: the charter's quick start reads the
+            // campaign's own fields and its game systems.
+            $model = (new Campaign)->setRawAttributes($campaign, true);
+            $content = $this->charterContent($model, $language);
+            $validator = Validator::make($content, CharterContent::rules());
+
+            if ($validator->fails()) {
+                throw new \RuntimeException('The demo charter for campaign '.$campaignId.' is not valid: '.implode(' ', $validator->errors()->all()));
+            }
+
+            $surveyId = (string) Str::uuid7();
+            $versionId = (string) Str::uuid7();
+            $campaignName = $model->getTranslation('name', $language, false);
+            $name = is_string($campaignName) ? trim($campaignName) : '';
+            $publishedAt = Carbon::parse(self::rowText($campaign, 'created_at'))->addDays(2);
+
+            $surveys[] = [
+                'id' => $surveyId,
+                'gm_profile_id' => null,
+                'campaign_id' => $campaignId,
+                'title' => ($language === 'de' ? 'Kampagnen-Charta' : 'Campaign charter').' — '.str_replace(' '.self::MARKER, '', $name),
+                'content' => json_encode($content, JSON_UNESCAPED_UNICODE),
+                'uuid' => (string) Str::uuid(),
+                'status' => 'active',
+                'current_version' => 1,
+                'created_at' => $publishedAt,
+                'updated_at' => $publishedAt,
+            ];
+
+            $versions[] = [
+                'id' => $versionId,
+                'session_zero_survey_id' => $surveyId,
+                'version_number' => 1,
+                'content' => json_encode($content, JSON_UNESCAPED_UNICODE),
+                'content_schema' => 1,
+                'changelog' => null,
+                'is_material' => false,
+                'published_at' => $publishedAt,
+                'created_at' => $publishedAt,
+                'updated_at' => $publishedAt,
+            ];
+
+            // One campaign in eight is still out for agreement: one player
+            // has not signed again, so there is no countersignature yet.
+            $playerRows = array_values(array_filter($players[$campaignId], fn (array $player): bool => $player['role'] !== ParticipantRole::Owner->value));
+            $unsignedIndex = count($playerRows) > 1 && mt_rand() / mt_getrandmax() < 0.125 ? array_rand($playerRows) : null;
+            $attestations = json_encode(array_fill_keys(['read_attestation', 'safety', 'policies', 'ai_tools', 'logistics'], true));
+
+            foreach ($playerRows as $index => $player) {
+                $signed = $index !== $unsignedIndex;
+
+                $confirmations[] = [
+                    'id' => (string) Str::uuid7(),
+                    'session_zero_survey_id' => $surveyId,
+                    'session_zero_survey_version_id' => $versionId,
+                    'user_id' => $player['user_id'],
+                    'role' => 'participant',
+                    'status' => $signed ? 'signed' : 'pending_reagreement',
+                    'attestations' => $signed ? $attestations : null,
+                    'private_answers' => null,
+                    'confirmed_at' => $signed ? $publishedAt->copy()->addHours(random_int(2, 96)) : null,
+                ];
+            }
+
+            if ($unsignedIndex === null) {
+                $confirmations[] = [
+                    'id' => (string) Str::uuid7(),
+                    'session_zero_survey_id' => $surveyId,
+                    'session_zero_survey_version_id' => $versionId,
+                    'user_id' => self::rowText($campaign, 'owner_id'),
+                    'role' => 'gm',
+                    'status' => 'signed',
+                    'attestations' => $attestations,
+                    'private_answers' => null,
+                    'confirmed_at' => $publishedAt->copy()->addDays(5),
+                ];
+                $this->fullySignedCharters[] = $surveyId;
+            }
+
+            $this->charterSamples[] = ['charter_id' => $surveyId, 'campaign_id' => $campaignId, 'user_id' => self::rowText($playerRows[0], 'user_id')];
+            $written++;
+        }
+
+        $this->dryInsertMany('session_zero_surveys', $surveys);
+        $this->dryInsertMany('session_zero_survey_versions', $versions);
+        $this->dryInsertMany('session_zero_confirmations', $confirmations);
+
+        $this->info('Wrote '.$written.' charters, '.count($this->fullySignedCharters).' of them countersigned.');
+    }
+
+    /**
+     * The charter of one demo campaign, in its language.
+     *
+     * @return array<string, mixed>
+     */
+    private function charterContent(Campaign $campaign, string $language): array
+    {
+        $german = $language === 'de';
+        $content = CharterContent::quickStart($campaign)->toArray();
+
+        /** @var array{overview: array<string, mixed>, boundaries: array<string, mixed>, safety: array<string, mixed>, policies: array<string, mixed>, ai_tools: array<string, mixed>, logistics: array<string, mixed>, character: array<string, mixed>} $sections */
+        $sections = array_intersect_key($content, array_flip(['overview', 'boundaries', 'safety', 'policies', 'ai_tools', 'logistics', 'character']));
+
+        // The model is built over a raw row here, so its values are strings.
+        $rawDescription = $campaign->getTranslation('description', $language, false);
+        $description = is_string($rawDescription) ? trim(str_replace(self::MARKER, '', strip_tags($rawDescription))) : '';
+        $duration = $campaign->session_duration + 0.0;
+
+        $content['overview'] = [
+            ...$sections['overview'],
+            'pitch' => ($german ? 'Eine Kampagne mit fester Gruppe. ' : 'A campaign with a fixed table. ').$description,
+            'system_notes' => $campaign->gameSystems->first()?->getTranslation('name', $language, false) ?? null,
+            'themes' => $german ? ['mystery', 'found_family'] : ['intrigue', 'survival'],
+            'expected_shape' => $campaign->status === CampaignStatus::Completed ? 'short_arc' : 'ongoing',
+            'table_size' => min(12, max(2, (int) $campaign->max_players)),
+            'may_add_players' => $campaign->status === CampaignStatus::Active,
+        ];
+
+        $content['boundaries'] = [
+            ...$sections['boundaries'],
+            'lines_categories' => ['harm_to_children', 'sexual_content'],
+            'veils_categories' => ['phobias', 'animal_harm'],
+            'veils_text' => $german ? 'Folter und detaillierte Verletzungen bleiben außen vor.' : 'Torture and detailed injuries happen off-screen.',
+            'intro_note' => $german
+                ? 'Du kannst Deine privaten Antworten jederzeit ändern; nur der Game Master liest sie.'
+                : 'Edit your private answers any time; only the Game Master reads them.',
+        ];
+
+        $content['safety'] = [
+            ...$sections['safety'],
+            'tools' => ['session-zero', 'lines-and-veils', 'x-card', 'open-door', 'breaks', 'stars-and-wishes'],
+            'signal_how' => $german
+                ? 'Tippe die X-Karte an — die Szene stoppt, ohne dass Du Dich erklären musst.'
+                : 'Tap the X-Card — the scene stops, no explanation needed.',
+            'revisit' => 'end_of_arc',
+        ];
+
+        $content['policies'] = [
+            ...$sections['policies'],
+            'pvp' => 'limited',
+            'character_death' => 'possible',
+            'advancement' => 'milestone',
+            'homebrew' => 'gm_approval',
+            'etiquette' => ['phones_away', 'respect_time'],
+            'etiquette_text' => $german
+                ? 'Regelfragen während der Szene sind okay; Nachschlagen wartet bis zur Pause.'
+                : 'Rules questions mid-scene are fine; lookups wait for a break.',
+        ];
+
+        $content['ai_tools'] = [
+            ...$sections['ai_tools'],
+            'custom_clause' => $german
+                ? 'Zusammenfassungen dürfen nur mit KI geschrieben werden, wenn alle am Tisch vorher zugestimmt haben.'
+                : 'Summaries may be written with AI only if everyone at the table has agreed beforehand.',
+        ];
+
+        $venue = $campaign->location_id !== null ? Location::query()->whereKey($campaign->location_id)->first() : null;
+        $venueType = $venue?->venue_type;
+
+        $content['logistics'] = [
+            ...$sections['logistics'],
+            'venue_mode' => $venue !== null ? 'location' : 'rotate',
+            'location_id' => $venue?->id,
+            'venue_access_notes' => $venue?->address,
+            'food_drink' => match (true) {
+                $venueType === VenueType::Cafe, $venueType === VenueType::Bar => 'venue_rules',
+                $venueType === VenueType::CommunityCenter => 'snack_rotation',
+                default => 'byo',
+            },
+            'cadence' => match ($campaign->recurrence) {
+                'weekly' => 'weekly',
+                'bi-weekly' => 'biweekly',
+                'monthly' => 'monthly',
+                default => 'irregular',
+            },
+            'session_length' => $duration <= 2 ? '2h' : ($duration <= 3 ? '3h' : ($duration <= 4 ? '4h' : 'other')),
+            'session_length_other' => $duration > 4 ? ($german ? 'etwa '.rtrim(rtrim(number_format($duration, 1), '0'), '.').' Stunden' : 'about '.rtrim(rtrim(number_format($duration, 1), '0'), '.').' hours') : '',
+            'attendance_note' => $german
+                ? 'Sag der Gruppe im Thread Bescheid, wenn Du nicht kommen kannst.'
+                : 'Tell the table in the thread if you cannot make it.',
+            'max_missed_sessions' => 3,
+            'absence_notice' => '24h',
+            'missing_player' => 'pc_as_npc',
+            'comms' => $venueType === VenueType::Flgs ? ['platform', 'discord'] : ['platform'],
+            'comms_other' => '',
+        ];
+
+        $content['character'] = [
+            ...$sections['character'],
+            'build_constraints' => $german ? 'Point Buy oder Standardarray; keine bösen Charaktere.' : 'Point buy or standard array; no evil characters.',
+            'backstory_requested' => true,
+            'backstory_guidance' => $german
+                ? 'Ein Absatz: warum der Charakter dabei ist und was er von der Gruppe will.'
+                : 'One paragraph: why the character is here and what they want from the group.',
+        ];
+
+        return CharterContent::fromArray($content)->toArray();
+    }
+
+    /**
+     * One to three goals per campaign that has played, with the status the
+     * campaign's own state implies: achieved at a game for a completed
+     * campaign, planned or under way for an active one.
+     */
+    private function writeGoals(): void
+    {
+        [$campaigns, $games] = $this->demoCampaignBook();
+        $rows = [];
+
+        foreach ($campaigns as $campaign) {
+            $completedGames = self::completedAmong($games[self::rowText($campaign, 'id')] ?? []);
+
+            if ($completedGames === [] || self::rowColumn($campaign, 'status') === CampaignStatus::Cancelled->value) {
+                continue;
+            }
+
+            $language = is_string($campaign['language'] ?? null) ? $campaign['language'] : 'en';
+            $titles = self::CAMPAIGN_TEXT['goal'][$language];
+            $keys = $this->randomKeys($titles, random_int(1, 3));
+
+            foreach ($keys as $sort => $key) {
+                $settled = $campaign['status'] === 'completed';
+                $failed = $settled && $sort === count($keys) - 1 && count($keys) > 1;
+
+                $rows[] = [
+                    'id' => (string) Str::uuid7(),
+                    'campaign_id' => $campaign['id'],
+                    'title' => $titles[$key],
+                    'description' => null,
+                    'status' => $failed ? 'failed' : ($settled ? 'achieved' : ($sort === 0 ? 'active' : 'planned')),
+                    'status_changed_at_game_id' => $settled ? $completedGames[min($sort, count($completedGames) - 1)]['id'] : null,
+                    'sort' => $sort + 1,
+                    'created_at' => Carbon::parse(self::rowText($campaign, 'created_at')),
+                    'updated_at' => now(),
+                ];
+            }
+        }
+
+        $this->dryInsertMany('campaign_goals', $rows);
+        $this->info('Wrote '.count($rows).' campaign goals.');
+    }
+
+    /**
+     * What the games changed for the characters: a level, an item, a
+     * condition or a note, on a completed campaign game, for a player of it.
+     */
+    private function writeCharacterChanges(): void
+    {
+        [, $games, $players] = $this->demoCampaignBook();
+        $candidates = [];
+
+        foreach ($games as $campaignId => $campaignGames) {
+            foreach ($campaignGames as $game) {
+                if (self::rowColumn($game, 'status') === GameStatus::Completed->value && ($players[$campaignId] ?? []) !== []) {
+                    $candidates[] = [$campaignId, $game];
+                }
+            }
+        }
+
+        shuffle($candidates);
+        $rows = [];
+        $types = ['progression', 'item', 'condition', 'note'];
+
+        foreach (array_slice($candidates, 0, 400) as [$campaignId, $game]) {
+            $campaignPlayers = $players[$campaignId];
+            $language = self::rowColumn($game, 'language') ?? 'en';
+            $changedAt = Carbon::parse(self::rowText($game, 'date_time'))->addDay();
+
+            for ($change = 0, $many = random_int(1, 2); $change < $many; $change++) {
+                $type = $types[array_rand($types)];
+                $text = self::CAMPAIGN_TEXT[$type][$language];
+                $participant = $campaignPlayers[array_rand($campaignPlayers)];
+
+                $rows[] = [
+                    'id' => (string) Str::uuid7(),
+                    'campaign_id' => $campaignId,
+                    'participant_id' => $participant['id'],
+                    'game_id' => $game['id'],
+                    'change_type' => $type,
+                    'delta' => $text[array_rand($text)].' '.self::MARKER,
+                    'created_at' => $changedAt,
+                    'updated_at' => $changedAt,
+                ];
+            }
+        }
+
+        $this->dryInsertMany('character_state_changes', $rows);
+        $this->info('Wrote '.count($rows).' character changes.');
+    }
+
+    /**
+     * The journal in more voices than the host's recaps: a line a character
+     * said, visible to the table, and a preparation note only Game Masters
+     * read.
+     */
+    private function writeJournalEntries(): void
+    {
+        [$campaigns, $games, $players] = $this->demoCampaignBook();
+        $rows = [];
+
+        foreach ($campaigns as $campaign) {
+            $completedGames = self::completedAmong($games[self::rowText($campaign, 'id')] ?? []);
+
+            if ($completedGames === [] || mt_rand() / mt_getrandmax() >= 0.5) {
+                continue;
+            }
+
+            $language = self::rowColumn($campaign, 'language') ?? 'en';
+            $campaignPlayers = $players[self::rowText($campaign, 'id')] ?? [];
+            $nonOwners = array_values(array_filter($campaignPlayers, fn (array $player): bool => $player['role'] !== ParticipantRole::Owner->value));
+            $owner = array_values(array_filter($campaignPlayers, fn (array $player): bool => $player['role'] === ParticipantRole::Owner->value))[0] ?? null;
+            $game = $completedGames[array_rand($completedGames)];
+            $after = Carbon::parse(self::rowText($game, 'date_time'))->addHours(random_int(2, 30));
+
+            if ($nonOwners !== []) {
+                $speaker = $nonOwners[array_rand($nonOwners)];
+                $rows[] = [
+                    'id' => (string) Str::uuid7(),
+                    'campaign_id' => $campaign['id'],
+                    'game_id' => $game['id'],
+                    'author_user_id' => $speaker['user_id'],
+                    'author_participant_id' => $speaker['id'],
+                    'kind' => 'in_character',
+                    'visibility' => 'players',
+                    'body' => self::CAMPAIGN_TEXT['in_character'][$language][array_rand(self::CAMPAIGN_TEXT['in_character'][$language])].' '.self::MARKER,
+                    'created_at' => $after,
+                    'updated_at' => $after,
+                ];
+            }
+
+            if ($owner !== null) {
+                $notes = self::CAMPAIGN_TEXT['prep_note'][$language];
+                $rows[] = [
+                    'id' => (string) Str::uuid7(),
+                    'campaign_id' => $campaign['id'],
+                    'game_id' => $game['id'],
+                    'author_user_id' => $owner['user_id'],
+                    'author_participant_id' => $owner['id'],
+                    'kind' => 'prep_note',
+                    'visibility' => 'gms',
+                    'body' => $notes[array_rand($notes)].' '.self::MARKER,
+                    'created_at' => $after->copy()->addHour(),
+                    'updated_at' => $after->copy()->addHour(),
+                ];
+            }
+        }
+
+        $this->dryInsertMany('campaign_journal_entries', $rows);
+        $this->info('Wrote '.count($rows).' journal entries in more voices.');
+    }
+
+    /**
+     * Bulletins where the board allows them: the host's pinned note on a
+     * scheduled game, and an epilogue by the host or a player on a finished
+     * one-shot. Nothing on a campaign game that is over — the journal is
+     * the record there.
+     */
+    private function writeBulletins(): void
+    {
+        $rows = [];
+        $scheduled = $this->scheduledBoardGames;
+        shuffle($scheduled);
+
+        $sample = array_slice($scheduled, 0, 200);
+        $languages = DB::table('games')->whereIn('id', array_column($sample, 'game_id'))->pluck('language', 'id')->all();
+        $players = $this->playersByGame(array_column($sample, 'game_id'));
+
+        foreach ($sample as $game) {
+            $recipients = $players[$game['game_id']] ?? [];
+
+            if ($recipients === [] || mt_rand() / mt_getrandmax() >= 0.30) {
+                continue;
+            }
+
+            $language = is_string($languages[$game['game_id']] ?? null) ? $languages[$game['game_id']] : 'en';
+            $bulletinId = (string) Str::uuid7();
+            $text = self::CAMPAIGN_TEXT['bulletin'][$language];
+
+            $rows[] = [
+                'id' => $bulletinId,
+                'game_id' => $game['game_id'],
+                'user_id' => $game['owner_id'],
+                'content' => $text[array_rand($text)].' '.self::MARKER,
+                'expires_at' => null,
+                'is_pinned' => true,
+                'created_at' => now()->subDays(random_int(0, 5)),
+                'updated_at' => now()->subDays(random_int(0, 5)),
+            ];
+            $this->bulletinSamples[] = ['game_id' => $game['game_id'], 'user_id' => $game['owner_id'], 'recipient_id' => $recipients[array_rand($recipients)], 'bulletin_id' => $bulletinId];
+        }
+
+        $oneShots = array_values(array_filter($this->completedGames, fn (array $game): bool => ! $game['is_session_zero'] && $game['campaign_id'] === null && $game['participant_ids'] !== []));
+        shuffle($oneShots);
+
+        foreach (array_slice($oneShots, 0, 150) as $game) {
+            if (mt_rand() / mt_getrandmax() >= 0.20) {
+                continue;
+            }
+
+            $bulletinId = (string) Str::uuid7();
+            $language = $game['language'];
+            $text = self::CAMPAIGN_TEXT['epilogue'][$language];
+            $byHost = mt_rand() / mt_getrandmax() < 0.5;
+            $author = $byHost ? $game['owner_id'] : $game['participant_ids'][array_rand($game['participant_ids'])];
+            // The host's epilogue reaches the table; a player's reaches the host.
+            $recipient = $byHost ? $game['participant_ids'][array_rand($game['participant_ids'])] : $game['owner_id'];
+
+            $rows[] = [
+                'id' => $bulletinId,
+                'game_id' => $game['game_id'],
+                'user_id' => $author,
+                'content' => $text[array_rand($text)].' '.self::MARKER,
+                'expires_at' => now()->addDays(30),
+                'is_pinned' => false,
+                'created_at' => now()->subDays(random_int(0, 3)),
+                'updated_at' => now()->subDays(random_int(0, 3)),
+            ];
+            $this->bulletinSamples[] = ['game_id' => $game['game_id'], 'user_id' => $author, 'recipient_id' => $recipient, 'bulletin_id' => $bulletinId];
+        }
+
+        $this->dryInsertMany('game_bulletins', $rows);
+        $this->info('Wrote '.count($rows).' bulletins.');
+    }
+
+    /**
+     * A player hearing that the campaign's charter is published, and the
+     * host hearing that a bulletin was posted on their game.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function campaignAgreementStories(): array
+    {
+        $stories = [];
+        $charters = SessionZeroSurvey::query()->whereIn('id', array_column($this->charterSamples, 'charter_id'))->get()->keyBy('id');
+        $campaigns = Campaign::query()->whereIn('id', array_column($this->charterSamples, 'campaign_id'))->get()->keyBy('id');
+
+        foreach ($this->charterSamples as $sample) {
+            $charter = $charters->get($sample['charter_id']);
+            $campaign = $campaigns->get($sample['campaign_id']);
+
+            if ($charter !== null && $campaign !== null) {
+                $stories[] = [$sample['user_id'], new CharterPublished($campaign, $charter)];
+            }
+        }
+
+        $bulletins = GameBulletin::query()->with('game')->whereIn('id', array_column($this->bulletinSamples, 'bulletin_id'))->get()->keyBy('id');
+        $users = $this->storyUsers(array_merge(array_column($this->bulletinSamples, 'user_id'), array_column($this->bulletinSamples, 'recipient_id')));
+
+        foreach ($this->bulletinSamples as $sample) {
+            $bulletin = $bulletins->get($sample['bulletin_id']);
+            $host = $users->get($sample['user_id']);
+            $recipient = $users->get($sample['recipient_id']);
+
+            $bulletinGame = $bulletin?->game;
+
+            if ($bulletinGame !== null && $host !== null && $recipient !== null) {
+                $stories[] = [$recipient->id, new BulletinPosted($bulletinGame, $host, $bulletin)];
+            }
+        }
+
+        return $stories;
+    }
+
+    // =========================================================================
     // SESSION ZERO SURVEYS
     // =========================================================================
 
@@ -3841,65 +5539,367 @@ class DemoSeedCommand extends Command
     // NOTIFICATIONS
     // =========================================================================
 
+    /**
+     * Notifications for the demo members, each built by the class that
+     * names it. Until 2026-12-06 this block wrote payloads by hand: three of
+     * its five classes no longer existed, the payload keys did not match what
+     * the classes render, and the rows carried the class name where the
+     * application queries by the morph alias — so none of them ever reached
+     * a member's bell.
+     *
+     * A notification is now `new <Class>(demo entities)->toDatabase($member)`:
+     * correct by construction, and tied to a real demo game, campaign,
+     * review or member.
+     */
     private function seedNotifications(): void
     {
         $this->newLine();
         $this->info('Seeding notifications...');
 
-        $batch = [];
-        $total = 0;
+        if ($this->dryRun) {
+            $this->dryCounts['notifications'] = (int) (count($this->allUserIds) * 0.15 * 2.5);
 
-        // Notification types and their sample data
-        $types = [
-            'App\\Notifications\\GameInvitation' => ['game_name', 'inviter_name'],
-            'App\\Notifications\\ApplicationApproved' => ['game_name'],
-            'App\\Notifications\\SessionReminder' => ['game_name', 'hours_until'],
-            'App\\Notifications\\NewReview' => ['rating'],
-            'App\\Notifications\\CampaignInvite' => ['campaign_name'],
+            return;
+        }
+
+        $stories = [
+            ...$this->gameStories(),
+            ...$this->campaignStories(),
+            ...$this->reviewStories(),
+            ...$this->followerStories(),
+            ...$this->eventStories(),
+            ...$this->campaignAgreementStories(),
         ];
 
-        // Pick ~15% of all users to have 1-4 notifications each
-        $notifiedCount = max(1, (int) (count($this->allUserIds) * 0.15));
-        $shuffled = $this->allUserIds;
-        shuffle($shuffled);
-        $notifiedUsers = array_slice($shuffled, 0, $notifiedCount);
+        // About 15% of the members get one to four notifications each. The
+        // stories are taken evenly across their kinds, so that a small demo
+        // still tells every story the platform has.
+        shuffle($stories);
+        $stories = $this->takeEvenlyAcrossKinds($stories, max(1, (int) (count($this->allUserIds) * 0.15 * 2.5)));
 
-        foreach ($notifiedUsers as $uid) {
-            $count = random_int(1, 4);
-            for ($n = 0; $n < $count; $n++) {
-                $type = array_rand($types);
-                $data = [];
-                foreach ($types[$type] as $field) {
-                    $data[$field] = $field === 'rating' ? random_int(2, 5)
-                        : ($field === 'hours_until' ? random_int(1, 24)
-                        : 'Demo '.$field.' '.self::MARKER);
+        $users = $this->storyUsers(array_unique(array_column($stories, 0)));
+
+        $rows = [];
+        $seeded = 0;
+        $notified = [];
+
+        foreach ($stories as [$notifiableId, $notification]) {
+            $notifiable = $users->get($notifiableId);
+
+            if ($notifiable === null) {
+                continue;
+            }
+
+            $at = now()->subDays(random_int(0, 13))->subMinutes(random_int(0, 1439));
+            $notified[$notifiableId] = true;
+            $rows[] = [
+                'id' => (string) Str::uuid(),
+                'type' => $notification::class,
+                'notifiable_type' => (new User)->getMorphClass(),
+                'notifiable_id' => $notifiableId,
+                'data' => json_encode($notification->toDatabase($notifiable)),
+                'read_at' => mt_rand() / mt_getrandmax() < 0.60 ? $at->copy()->addHours(random_int(1, 48)) : null,
+                'created_at' => $at,
+                'updated_at' => $at,
+            ];
+            $seeded++;
+
+            if (count($rows) >= 500) {
+                $this->dryInsertMany('notifications', $rows);
+                $rows = [];
+            }
+        }
+
+        if ($rows !== []) {
+            $this->dryInsertMany('notifications', $rows);
+        }
+
+        $this->info("Seeded {$seeded} notifications for ".count($notified).' users.');
+    }
+
+    /**
+     * Stories about a single game: being invited, approved, reminded and
+     * moved off a waitlist for a player; an application, a join and a
+     * cancellation for the host; the debriefing of a game that is over.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function gameStories(): array
+    {
+        $organizers = array_column($this->gmInfo, 'id');
+        $sample = fn (string $status, int $limit): \Illuminate\Database\Eloquent\Collection => Game::query()
+            ->whereIn('owner_id', $organizers)
+            ->where('status', $status)
+            ->whereNull('campaign_id')
+            ->inRandomOrder()
+            ->limit($limit)
+            ->get();
+
+        $scheduled = $sample(GameStatus::Scheduled->value, 240);
+        $cancelled = $sample(GameStatus::Canceled->value, 40);
+        $completed = $sample(GameStatus::Completed->value, 120);
+        $games = $scheduled->concat($cancelled)->concat($completed);
+
+        $players = $this->playersByGame(self::stringIds($games->modelKeys()));
+        $users = $this->storyUsers(self::stringIds([
+            ...$games->pluck('owner_id')->all(),
+            ...array_merge(...($players === [] ? [[]] : array_values($players))),
+        ]));
+
+        $stories = [];
+        $roster = function (Game $game) use ($players, $users): array {
+            $host = $users->get($game->owner_id);
+            $playerIds = $players[$game->id] ?? [];
+
+            if ($host === null || $playerIds === []) {
+                return [null, null];
+            }
+
+            return [$host, $users->get($playerIds[array_rand($playerIds)])];
+        };
+
+        foreach ($scheduled as $game) {
+            [$host, $player] = $roster($game);
+
+            if ($host === null || $player === null) {
+                continue;
+            }
+
+            $stories[] = [$player->id, new EntityInvitation($game, $host)];
+            $stories[] = [$player->id, new ApplicationApproved($game, 'game', $host)];
+            $stories[] = [$player->id, new SessionReminder($game, '24h')];
+            $stories[] = [$player->id, new WaitlistPromoted($game, $game->date_time?->copy()->subHours(20))];
+            $stories[] = [$host->id, new NewApplication($player, $game, 'game')];
+            $stories[] = [$host->id, new ParticipantJoined($player, $game, 'game')];
+        }
+
+        foreach ($cancelled as $game) {
+            [, $player] = $roster($game);
+
+            if ($player !== null) {
+                $stories[] = [$player->id, new EntityCancelled($game)];
+            }
+        }
+
+        foreach ($completed as $game) {
+            [, $player] = $roster($game);
+
+            if ($player !== null) {
+                $stories[] = [$player->id, new DebriefingAvailable($game)];
+            }
+        }
+
+        return $stories;
+    }
+
+    /**
+     * Stories about a campaign: a new session, a recap and a move off the
+     * bench for a player; an application and a join for the host.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function campaignStories(): array
+    {
+        $organizers = array_column($this->gmInfo, 'id');
+
+        $sessions = Game::query()
+            ->whereIn('owner_id', $organizers)
+            ->whereNotNull('campaign_id')
+            ->whereIn('status', [GameStatus::Scheduled->value, GameStatus::Completed->value])
+            ->inRandomOrder()
+            ->limit(160)
+            ->get();
+
+        if ($sessions->isEmpty()) {
+            return [];
+        }
+
+        $campaigns = Campaign::query()->whereIn('id', $sessions->pluck('campaign_id')->unique()->all())->get()->keyBy('id');
+
+        $players = DB::table('campaign_participants')
+            ->whereIn('campaign_id', $campaigns->modelKeys())
+            ->where('status', ParticipantStatus::Approved->value)
+            ->where('role', ParticipantRole::Player->value)
+            ->get()
+            ->groupBy('campaign_id')
+            ->map(fn (Collection $rows): array => self::stringIds($rows->pluck('user_id')->all()))
+            ->all();
+
+        $users = $this->storyUsers(self::stringIds([
+            ...$sessions->pluck('owner_id')->all(),
+            ...array_merge(...($players === [] ? [[]] : array_values($players))),
+        ]));
+
+        $stories = [];
+
+        foreach ($sessions as $session) {
+            $campaignId = $session->campaign_id;
+            $campaign = $campaignId !== null ? $campaigns->get($campaignId) : null;
+            $host = $users->get($session->owner_id);
+            $playerIds = $campaignId !== null ? ($players[$campaignId] ?? []) : [];
+
+            if ($campaign === null || $host === null || $playerIds === []) {
+                continue;
+            }
+
+            $player = $users->get($playerIds[array_rand($playerIds)]);
+
+            if ($player === null) {
+                continue;
+            }
+
+            if ($session->status === GameStatus::Completed) {
+                $stories[] = [$player->id, new RecapPosted($session, $host)];
+                $stories[] = [$player->id, new PromotedFromBench($session)];
+                $stories[] = [$player->id, new PlayerBenched($session, 'campaign')];
+            }
+
+            $stories[] = [$player->id, new SessionAddedToCampaign($session, $campaign)];
+            $stories[] = [$player->id, new EntityInvitation($campaign, $host)];
+            $stories[] = [$host->id, new NewApplication($player, $campaign, 'campaign')];
+            $stories[] = [$host->id, new ParticipantJoined($player, $campaign, 'campaign')];
+        }
+
+        return $stories;
+    }
+
+    /**
+     * A host hearing that a player reported a review, for the reviews the
+     * demo wrote.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function reviewStories(): array
+    {
+        $reviews = Review::query()
+            ->with('reviewable')
+            ->whereIn('reviewer_id', $this->playerIds)
+            ->inRandomOrder()
+            ->limit(120)
+            ->get();
+
+        $stories = [];
+        $reviewerIds = $reviews->pluck('reviewer_id')->unique()->all();
+        $users = $this->storyUsers(self::stringIds($reviewerIds));
+
+        foreach ($reviews as $review) {
+            $reviewer = $users->get($review->reviewer_id);
+
+            /** @var Game|Campaign|null $reviewable */
+            $reviewable = $review->reviewable;
+
+            if ($reviewer === null || $reviewable === null) {
+                continue;
+            }
+
+            $host = $this->storyUsers(self::stringIds([$reviewable->owner_id]))->get($reviewable->owner_id);
+
+            if ($host !== null) {
+                $stories[] = [$host->id, new ReviewReported($review, $reviewer)];
+            }
+        }
+
+        return $stories;
+    }
+
+    /**
+     * A game master hearing that someone new follows them.
+     *
+     * @return list<array{string, BaseNotification}>
+     */
+    private function followerStories(): array
+    {
+        $followers = [];
+        $gmIds = [];
+
+        foreach ($this->gmFollowers as $gmId => $followerIds) {
+            if ($followerIds !== []) {
+                $gmIds[] = $gmId;
+                $followers[] = $followerIds[array_rand($followerIds)];
+            }
+        }
+
+        $users = $this->storyUsers([...$gmIds, ...$followers]);
+        $stories = [];
+
+        foreach ($gmIds as $index => $gmId) {
+            $follower = $users->get($followers[$index]);
+            $gameMaster = $users->get($gmId);
+
+            if ($follower !== null && $gameMaster !== null) {
+                $stories[] = [$gameMaster->id, new NewFollower($follower)];
+            }
+        }
+
+        return $stories;
+    }
+
+    /**
+     * The first stories up to the budget, going round through the kinds so
+     * no kind is left out while another is told twice.
+     *
+     * @param  list<array{string, BaseNotification}>  $stories
+     * @return list<array{string, BaseNotification}>
+     */
+    private function takeEvenlyAcrossKinds(array $stories, int $budget): array
+    {
+        $byKind = [];
+
+        foreach ($stories as $story) {
+            $byKind[$story[1]::class][] = $story;
+        }
+
+        $picked = [];
+
+        while ($budget > 0 && $byKind !== []) {
+            foreach ($byKind as $kind => $ofKind) {
+                if ($budget === 0) {
+                    break;
                 }
 
-                $batch[] = [
-                    'id' => (string) Str::uuid(),
-                    'type' => $type,
-                    'notifiable_type' => User::class,
-                    'notifiable_id' => $uid,
-                    'data' => json_encode($data),
-                    'read_at' => mt_rand() / mt_getrandmax() < 0.60 ? now()->subDays(random_int(0, 7)) : null,
-                    'created_at' => now()->subDays(random_int(0, 14)),
-                    'updated_at' => now(),
-                ];
+                $picked[] = array_pop($ofKind);
+                $budget--;
 
-                if (count($batch) >= 500) {
-                    $this->dryInsertMany('notifications', $batch);
-                    $total += count($batch);
-                    $batch = [];
+                if ($ofKind === []) {
+                    unset($byKind[$kind]);
+                } else {
+                    $byKind[$kind] = $ofKind;
                 }
             }
         }
 
-        if ($batch !== []) {
-            $this->dryInsertMany('notifications', $batch);
-            $total += count($batch);
+        return $picked;
+    }
+
+    /**
+     * @param  array<int, string>  $userIds
+     * @return \Illuminate\Database\Eloquent\Collection<string, User>
+     */
+    private function storyUsers(array $userIds): \Illuminate\Database\Eloquent\Collection
+    {
+        return User::query()->whereIn('id', array_values(array_unique($userIds)))->get()->keyBy('id');
+    }
+
+    /**
+     * The approved players of each game, by game id.
+     *
+     * @param  list<string>  $gameIds
+     * @return array<int|string, list<string>>
+     */
+    private function playersByGame(array $gameIds): array
+    {
+        if ($gameIds === []) {
+            return [];
         }
 
-        $this->info("Seeded {$total} notifications for {$notifiedCount} users.");
+        return DB::table('game_participants')
+            ->whereIn('game_id', $gameIds)
+            ->where('status', ParticipantStatus::Approved->value)
+            ->where('role', ParticipantRole::Player->value)
+            ->get()
+            ->groupBy('game_id')
+            ->map(fn (Collection $rows): array => self::stringIds($rows->pluck('user_id')->all()))
+            ->all();
     }
 
     // =========================================================================
@@ -4007,7 +6007,7 @@ class DemoSeedCommand extends Command
                     ? [
                         'what_worked' => $language === 'de'
                             ? 'Gute Dynamik in der Gruppe.'
-                            : 'Good group dynamics this session.',
+                            : 'Good group dynamics this game.',
                         'what_improved' => $language === 'de'
                             ? 'Tempo könnte etwas schneller sein.'
                             : 'Pacing could be a bit tighter.',
@@ -4017,8 +6017,8 @@ class DemoSeedCommand extends Command
                             ? 'Weltbau war faszinierend.'
                             : 'Worldbuilding was captivating.',
                         'wishes' => $language === 'de'
-                            ? 'Mehr Exploration nächste Session.'
-                            : 'More exploration next session.',
+                            ? 'Mehr Exploration in der nächsten Runde.'
+                            : 'More exploration next game.',
                     ];
 
                 $batch[] = [
@@ -4125,7 +6125,7 @@ class DemoSeedCommand extends Command
                 'subject_type' => Game::class,
                 'subject_id' => null,
                 'event_type' => ActivityType::SessionScheduled->value,
-                'properties' => json_encode(['game_name' => 'Demo session '.self::MARKER]),
+                'properties' => json_encode(['game_name' => 'Demo game '.self::MARKER]),
                 'created_at' => now()->subDays(random_int(0, 14)),
             ],
         ];
@@ -4238,8 +6238,455 @@ class DemoSeedCommand extends Command
     }
 
     // =========================================================================
+    // MEMBERSHIPS
+    // =========================================================================
+
+    /**
+     * Give every demo game master a membership, as in the application: the
+     * Game Master role exists only while a membership does (GmRoleService::
+     * isGmActive), so there is no game master without one.
+     *
+     * Three kinds, as in production:
+     *  - paid members (--subscribers): a Paddle subscription — the customer,
+     *    the subscription, its item and one transaction per billing date —
+     *    which is what /membership and the billing portal read for a paid
+     *    member;
+     *  - comp grants: a local subscription with source "comp" and a reason;
+     *  - everyone else: the free local Game Master plan as a self-serve
+     *    subscription, which is what /membership gives a new game master for
+     *    as long as that plan is open. Once it is closed to self-serve
+     *    (metadata.legacy_free), only a payment or a comp makes a game
+     *    master, so everyone who is not comped is then a paid member.
+     *
+     * Until 2026-12-06 this block filed the first plan flagged gm_plan — "GM
+     * Monthly", a Paddle plan — as a local subscription: a row no real flow
+     * can write, and one that left the paid surfaces empty.
+     *
+     * @param  array<int, string>  $gmUserIds
+     */
+    private function createGmMemberships(array $gmUserIds): void
+    {
+        $this->newLine();
+        $this->info('Giving the game masters their memberships...');
+
+        // The same two lookups the application makes: the local plan through
+        // GmRoleService::activateGmSubscription(), a paid one through checkout.
+        $freePlan = MembershipType::active()
+            ->where('type', 'local')
+            ->whereJsonContains('metadata->gm_plan', true)
+            ->orderBy('price_cents')
+            ->first();
+
+        $paidPlans = MembershipType::active()
+            ->where('type', 'paddle')
+            ->whereJsonContains('metadata->gm_plan', true)
+            ->orderBy('duration_months')
+            ->get();
+
+        $monthly = $paidPlans->firstWhere('duration_months', 1);
+        $annual = $paidPlans->firstWhere('duration_months', '>=', 12);
+
+        $total = count($gmUserIds);
+        $shuffled = $gmUserIds;
+        shuffle($shuffled);
+
+        $compCount = intdiv($total, self::COMPS_ONE_IN);
+        $freeIsOpen = $freePlan !== null && ($freePlan->metadata['legacy_free'] ?? false) !== true;
+
+        if ($monthly === null && ! $freeIsOpen) {
+            $this->warn('No GM membership plan found — run MembershipTypeSeeder first. The demo game masters hold no membership.');
+
+            return;
+        }
+
+        // While the free plan is open, --subscribers says how many pay; once
+        // it is closed, only a payment or a comp makes a game master.
+        $paidCount = $monthly === null ? 0 : ($freeIsOpen ? min($this->totalSubscribers, $total) : $total);
+        $paidCount = max(0, min($paidCount, $total - $compCount));
+        $compIds = array_slice($shuffled, $paidCount, $compCount);
+        $freeIds = $freeIsOpen ? array_slice($shuffled, $paidCount + $compCount) : [];
+
+        if ($monthly !== null) {
+            $this->createPaidMemberships(array_slice($shuffled, 0, $paidCount), $monthly, $annual);
+        }
+        $this->createLocalGmSubscriptions($compIds, $freePlan, LocalSubscriptionSource::Comp);
+        $this->createLocalGmSubscriptions($freeIds, $freePlan, LocalSubscriptionSource::SelfServe);
+
+        $counts = $this->membershipCounts;
+        $this->info("Memberships: {$counts['paid']} paid, {$counts['comp']} comp, {$counts['free']} on the free plan.");
+    }
+
+    /**
+     * A paid member, as Paddle leaves the record: the customer, the "default"
+     * subscription with its item, and one completed transaction per billing
+     * date since. The amounts are the plan's advertised price with VAT
+     * included. The item carries the configured price id, or a demo one when
+     * no Paddle price is configured.
+     *
+     * The four tables take their ids from sequences and have no foreign key;
+     * the ids are left to the database, and the teardown removes the rows by
+     * member.
+     *
+     * @param  array<int, string>  $userIds
+     */
+    private function createPaidMemberships(array $userIds, MembershipType $monthly, ?MembershipType $annual): void
+    {
+        if ($userIds === []) {
+            return;
+        }
+
+        $now = now();
+        $billableType = (new User)->getMorphClass();
+        $customers = [];
+        $subscriptions = [];
+
+        /** @var array<string, array{user: string, price: string, total: string, tax: string, dates: list<Carbon>, next: Carbon, cancelling: bool}> $billing */
+        $billing = [];
+
+        foreach ($userIds as $userId) {
+            $onAnnual = $annual !== null && random_int(1, 100) <= self::PAID_ANNUAL_PERCENT;
+            $plan = $onAnnual ? $annual : $monthly;
+            $startedAt = $now->copy()->subDays(random_int(60, 150))->setTimezone('UTC');
+            $paddleId = 'sub_demo_'.bin2hex(random_bytes(8));
+
+            // One billing date per period since the start; the first date
+            // after now is the next one.
+            $dates = [];
+            $date = $startedAt->copy();
+
+            while ($date->lessThanOrEqualTo($now)) {
+                $dates[] = $date->copy();
+                $date = $onAnnual ? $date->copy()->addYear() : $date->copy()->addMonthNoOverflow();
+            }
+
+            $priceCents = $plan->price_cents;
+            $taxCents = $priceCents - (int) round($priceCents / self::VAT_RATE);
+            $configuredPrice = $plan->paddle_price_id;
+
+            $customers[] = [
+                'billable_type' => $billableType,
+                'billable_id' => $userId,
+                'paddle_id' => 'ctc_demo_'.bin2hex(random_bytes(8)),
+                'name' => $this->userNameMap[$userId] ?? 'Demo Game Master',
+                'email' => $this->userEmailMap[$userId] ?? null,
+                'trial_ends_at' => null,
+                'created_at' => $startedAt->copy()->subDays(3),
+                'updated_at' => $startedAt->copy()->subDays(3),
+            ];
+
+            // A member who cancelled keeps the plan until the next billing
+            // date: the subscription stays active and carries that date.
+            $cancelling = random_int(1, 100) <= self::PAID_CANCEL_AT_PERIOD_END_PERCENT;
+
+            $subscriptions[] = [
+                'billable_type' => $billableType,
+                'billable_id' => $userId,
+                'type' => CashierSubscription::DEFAULT_TYPE,
+                'paddle_id' => $paddleId,
+                'status' => CashierSubscription::STATUS_ACTIVE,
+                'trial_ends_at' => null,
+                'paused_at' => null,
+                'ends_at' => $cancelling ? $date->copy() : null,
+                'created_at' => $startedAt,
+                'updated_at' => $startedAt,
+            ];
+
+            $billing[$paddleId] = [
+                'user' => $userId,
+                'price' => filled($configuredPrice) ? $configuredPrice : ($onAnnual ? 'pri_demo_gm_annual' : 'pri_demo_gm_monthly'),
+                'total' => number_format($priceCents / 100, 2, '.', ''),
+                'tax' => number_format($taxCents / 100, 2, '.', ''),
+                'dates' => $dates,
+                'next' => $date->copy(),
+                'cancelling' => $cancelling,
+            ];
+        }
+
+        foreach (array_chunk($customers, 500) as $chunk) {
+            $this->dryInsertMany('customers', $chunk);
+        }
+
+        foreach (array_chunk($subscriptions, 500) as $chunk) {
+            $this->dryInsertMany('subscriptions', $chunk);
+        }
+
+        $this->membershipCounts['paid'] += count($userIds);
+
+        if ($this->dryRun) {
+            foreach ($billing as $entry) {
+                $this->dryInsertMany('subscription_items', [['subscription_id' => 0]]);
+
+                foreach ($entry['dates'] as $billedAt) {
+                    $this->dryInsertMany('transactions', [['billed_at' => $billedAt]]);
+                }
+            }
+
+            return;
+        }
+
+        /** @var array<string, int> $subscriptionIds paddle id => subscriptions.id */
+        $subscriptionIds = DB::table('subscriptions')
+            ->whereIn('paddle_id', array_keys($billing))
+            ->pluck('id', 'paddle_id')
+            ->all();
+
+        $items = [];
+        $transactions = [];
+        $invoice = 7000001;
+
+        foreach ($billing as $paddleId => $entry) {
+            $firstDate = $entry['dates'][0];
+
+            $items[] = [
+                'subscription_id' => $subscriptionIds[$paddleId],
+                'product_id' => 'pro_demo_gm',
+                'price_id' => $entry['price'],
+                'status' => CashierSubscription::STATUS_ACTIVE,
+                'quantity' => 1,
+                'created_at' => $firstDate,
+                'updated_at' => $now,
+            ];
+
+            foreach ($entry['dates'] as $billedAt) {
+                $transactions[] = [
+                    'billable_type' => $billableType,
+                    'billable_id' => $entry['user'],
+                    'paddle_id' => 'txn_demo_'.bin2hex(random_bytes(8)),
+                    'paddle_subscription_id' => $paddleId,
+                    // Paddle's invoice-number shape: two-digit year and a counter.
+                    'invoice_number' => sprintf('%s-%07d', $billedAt->format('y'), $invoice++),
+                    'status' => CashierTransaction::STATUS_COMPLETED,
+                    'total' => $entry['total'],
+                    'tax' => $entry['tax'],
+                    'currency' => 'EUR',
+                    'billed_at' => $billedAt,
+                    'created_at' => $billedAt,
+                    'updated_at' => $billedAt,
+                ];
+            }
+        }
+
+        foreach (array_chunk($items, 500) as $chunk) {
+            $this->dryInsertMany('subscription_items', $chunk);
+        }
+
+        foreach (array_chunk($transactions, 500) as $chunk) {
+            $this->dryInsertMany('transactions', $chunk);
+        }
+    }
+
+    /**
+     * A local subscription on the free Game Master plan — a comp grant (with
+     * the admin's reason; some dated) or the member's own activation. The
+     * demo has no admin, so a comp's granted_by stays empty rather than name
+     * someone who did not grant it.
+     *
+     * @param  array<int, string>  $userIds
+     */
+    private function createLocalGmSubscriptions(array $userIds, ?MembershipType $plan, LocalSubscriptionSource $source): void
+    {
+        if ($userIds === [] || $plan === null) {
+            return;
+        }
+
+        $isComp = $source === LocalSubscriptionSource::Comp;
+        $rows = [];
+
+        foreach ($userIds as $userId) {
+            $startsAt = now()->subDays(random_int(60, 150));
+            // A dated comp runs from its start for a good while; it never
+            // starts in the past far enough to have run out.
+            $endsAt = $isComp && random_int(1, 100) <= 25 ? $startsAt->copy()->addDays(random_int(200, 400)) : null;
+
+            $rows[] = [
+                'id' => (string) Str::uuid7(),
+                'user_id' => $userId,
+                'membership_type_id' => $plan->id,
+                'status' => 'active',
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'canceled_at' => null,
+                'source' => $source->value,
+                'granted_by' => null,
+                'reason' => $isComp ? self::COMP_REASONS[array_rand(self::COMP_REASONS)] : null,
+                'created_at' => $startsAt->copy(),
+                'updated_at' => $startsAt->copy(),
+            ];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $this->dryInsertMany('local_subscriptions', $chunk);
+        }
+
+        $this->membershipCounts[$isComp ? 'comp' : 'free'] += count($userIds);
+    }
+
+    // =========================================================================
+    // TEAMS
+    // =========================================================================
+
+    /**
+     * The league-style play groups (TEAMS): one per hub, each with a captain
+     * from the hub's demo game masters and up to eight of its players.
+     *
+     * Rows are inserted directly — no model event, no notification — like the
+     * rest of this seeder.
+     */
+    private function createTeams(): void
+    {
+        $this->newLine();
+        $this->info('Creating the demo teams...');
+        $now = now();
+        $teamRows = [];
+        $memberRows = [];
+        $membersByCity = [];
+
+        foreach ($this->playerIds as $playerId) {
+            $membersByCity[$this->cityForUser($playerId)][] = $playerId;
+        }
+
+        foreach (self::TEAMS as $team) {
+            $captains = array_values(array_filter($this->gmInfo, fn (array $gm): bool => $gm['city'] === $team['city']));
+
+            if ($captains === []) {
+                $captains = $this->gmInfo;
+            }
+            $players = $membersByCity[$team['city']] ?? $this->playerIds;
+
+            if ($captains === [] || $players === []) {
+                $this->warn("No captain or no players for the team {$team['name']} — skipped.");
+
+                continue;
+            }
+
+            $captainId = $captains[array_rand($captains)]['id'];
+            $others = array_values(array_diff($players, [$captainId]));
+            shuffle($others);
+            $memberIds = array_merge([$captainId], array_slice($others, 0, 8));
+            $teamId = (string) Str::uuid7();
+            $foundedAt = Carbon::parse($team['founded'].'-03-01', 'UTC');
+
+            $teamRows[] = [
+                'id' => $teamId,
+                'name' => $team['name'].' '.self::MARKER,
+                'slug' => Str::slug($team['name']).'-'.Str::random(6),
+                'description' => json_encode($team['description']),
+                'city' => $team['city'],
+                'country' => 'DEU',
+                'logo_url' => null,
+                'primary_color' => $team['colours'][0],
+                'secondary_color' => $team['colours'][1],
+                'founded_year' => $team['founded'],
+                'website' => null,
+                'social_links' => json_encode([]),
+                'is_active' => true,
+                'created_at' => $foundedAt,
+                'updated_at' => $foundedAt,
+                'created_by' => $captainId,
+                'language' => $team['language'],
+                'seo_title' => null,
+                'seo_description' => null,
+            ];
+
+            foreach ($memberIds as $memberId) {
+                $isCaptain = $memberId === $captainId;
+                $joinedAt = $isCaptain ? $foundedAt : $now->copy()->subDays(random_int(1, 700));
+
+                $memberRows[] = [
+                    'id' => (string) Str::uuid7(),
+                    'team_id' => $teamId,
+                    'user_id' => $memberId,
+                    'role' => $isCaptain ? 'captain' : 'player',
+                    'status' => 'active',
+                    'jersey_number' => null,
+                    'position' => null,
+                    'joined_at' => $joinedAt,
+                    'left_at' => null,
+                    'invited_by' => $isCaptain ? null : $captainId,
+                    'notes' => null,
+                ];
+            }
+        }
+
+        $this->dryInsertMany('teams', $teamRows);
+        $this->dryInsertMany('team_members', $memberRows);
+        $this->info('Created '.count($teamRows).' teams with '.count($memberRows).' members.');
+    }
+
+    // =========================================================================
     // SUMMARY
     // =========================================================================
+
+    /**
+     * Fresh hub pages after the seed. The registry caches each hub's
+     * resolution, and a hub's snapshot columns (members, upcoming activity,
+     * verified venues) are written by the hourly recompute — on a fresh demo
+     * database both would otherwise be empty until the next hour.
+     */
+    private function refreshHubs(): void
+    {
+        if ($this->dryRun) {
+            return;
+        }
+
+        app(CityDirectoryService::class)->forgetAll();
+
+        if (Artisan::call('cityhubs:recompute') !== self::SUCCESS) {
+            $this->warn('Hub snapshots were not refreshed — run "php artisan cityhubs:recompute".');
+        }
+    }
+
+    /**
+     * Put a table's id sequence past the ids this seeder wrote by hand.
+     *
+     * An explicit id does not advance the sequence. On a fresh database the
+     * demo's short links take ids 1..n while the sequence stays where it was,
+     * and the next real short link — a member's share link on the same
+     * database — asks for an id the demo already holds.
+     *
+     * Only the billing tables are left alone: their ids come from the
+     * database in the first place.
+     */
+    private function advanceIdSequence(string $table): void
+    {
+        if ($this->dryRun) {
+            return;
+        }
+
+        $sequence = (object) DB::selectOne('select pg_get_serial_sequence(?, ?) as name', [$table, 'id']);
+        DB::select('select setval(?, coalesce((select max(id) from '.$table.'), 1))', [$sequence->name]);
+    }
+
+    /** Rows of a table keyed directly by a demo member. */
+    private function countOwned(string $table, string $column): int
+    {
+        return DB::table($table)->whereIn($column, $this->allUserIds)->count();
+    }
+
+    /** Rows of a table that hang off the demo members' campaigns. */
+    private function countOwnedThrough(string $table, string $column, string $ownerColumn): int
+    {
+        return DB::table($table)
+            ->whereIn($column, fn ($query) => $query->select('id')->from('campaigns')->whereIn($ownerColumn, $this->allUserIds))
+            ->count();
+    }
+
+    /** Rows stored for demo members: a notification carries the member's morph alias beside the id. */
+    private function countNotifications(): int
+    {
+        return DB::table('notifications')
+            ->where('notifiable_type', (new User)->getMorphClass())
+            ->whereIn('notifiable_id', $this->allUserIds)
+            ->count();
+    }
+
+    /** The three kinds of membership the demo game masters hold, for the summary table. */
+    private function membershipSplit(): string
+    {
+        $counts = $this->membershipCounts;
+
+        return number_format($counts['paid']).' / '.number_format($counts['comp']).' / '.number_format($counts['free']);
+    }
 
     private function printSummary(): void
     {
@@ -4262,10 +6709,12 @@ class DemoSeedCommand extends Command
             $rows[] = ['', ''];
             $rows[] = ['Total users (simulated)', number_format(count($this->allUserIds))];
             $rows[] = ['GMs (simulated)', number_format(count($this->gmInfo))];
-            $rows[] = ['GM subscribers (simulated)', number_format(min($this->totalSubscribers, count($this->gmInfo)))];
+            $rows[] = ['GM memberships: paid / comp / free (simulated)', self::membershipSplit()];
             $rows[] = ['Locations (simulated)', number_format($totalLocations)];
             $rows[] = ['Completed board games (simulated)', number_format(count($this->completedGames))];
             $rows[] = ['Journal recaps queued', number_format(count($this->recapQueue))];
+            $rows[] = ['Charters, goals, character changes, bulletins, journal', 'not simulated — composed from the written campaigns in a real run'];
+            $rows[] = ['Notifications', 'not simulated — built from the written games, campaigns and events in a real run'];
 
             $this->table(['Table / Metric', 'Rows'], $rows);
             $this->newLine();
@@ -4290,7 +6739,7 @@ class DemoSeedCommand extends Command
             $this->table(['Metric', 'Count'], [
                 ['Total users', number_format(count($this->allUserIds))],
                 ['Game organizers (GMs)', number_format(count($this->gmInfo))],
-                ['GM subscribers', number_format(min($this->totalSubscribers, count($this->gmInfo)))],
+                ['GM memberships: paid / comp / free', self::membershipSplit()],
                 ['Locations (venues)', number_format($totalLocations)],
                 ['Game sessions (all)', number_format($gCount)],
                 ['  Completed board games', number_format(count($this->completedGames))],
@@ -4299,6 +6748,15 @@ class DemoSeedCommand extends Command
                 ['Reviews (published)', number_format($rCount)],
                 ['Follow relationships', number_format($fCount)],
                 ['Game participants', number_format($pCount)],
+                ['Events (with tables, registrations, announcements)', number_format($this->countOwned('events', 'organizer_id'))],
+                ['Teams', number_format($this->countOwned('teams', 'created_by'))],
+                ['Notifications', number_format($this->countNotifications())],
+                ['Campaign charters / goals / character changes / bulletins', sprintf('%s / %s / %s / %s',
+                    number_format($this->countOwnedThrough('session_zero_surveys', 'campaign_id', 'owner_id')),
+                    number_format($this->countOwnedThrough('campaign_goals', 'campaign_id', 'owner_id')),
+                    number_format($this->countOwnedThrough('character_state_changes', 'campaign_id', 'owner_id')),
+                    number_format($this->countOwned('game_bulletins', 'user_id')),
+                )],
             ]);
 
             $this->newLine();

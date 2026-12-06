@@ -15,8 +15,9 @@ use Illuminate\Support\Facades\DB;
 | DemoSeedCommand / DemoTeardownCommand
 |--------------------------------------------------------------------------
 |
-| demo:seed is a 3,838-LOC bulk seeder (10k users, games, campaigns, social
-| graph) registered ONLY outside production (AppServiceProvider::boot).
+| demo:seed is a single-file bulk seeder (10k users, venues and hubs,
+| memberships, games, campaigns, events, teams, social graph, notifications)
+| registered ONLY outside production (AppServiceProvider::boot).
 | These tests run it at toy scale to prove the invariants that break
 | silently when a model or schema changes, since nothing else in CI
 | executes it:
@@ -74,7 +75,19 @@ it('seeds marker-flagged demo data across the major models', function () {
     expect(Game::whereNotNull('attendance_resolved_at')->count())->toBeGreaterThan(0);
     expect(DB::table('discord_guilds')->whereIn('owner_user_id', $demoUsers->pluck('id'))->count())->toBe(2);
     expect(DB::table('discord_guild_organizers')->whereIn('user_id', $demoUsers->pluck('id'))->count())->toBe(3);
-    expect(DB::table('events')->whereIn('organizer_id', $demoUsers->pluck('id'))->count())->toBe(8);
+
+    // The short links carry ids this seeder wrote by hand: the sequence must
+    // sit past them, or the next real short link on the same database
+    // collides with a demo row.
+    $sequence = (object) DB::selectOne('select last_value, is_called from short_links_id_seq');
+    expect((int) $sequence->last_value)->toBeGreaterThanOrEqual((int) DB::table('short_links')->max('id'));
+
+    // Events: the eight badge-cohort fixtures plus the four catalogued
+    // events (DemoSeedCommand::EVENTS — a convention and three smaller
+    // days, each with tables, registrations and an announcement). Full mode
+    // only, and created at every scale: an event borrows an organizer from
+    // another hub when its city has none.
+    expect(DB::table('events')->whereIn('organizer_id', $demoUsers->pluck('id'))->count())->toBe(12);
 });
 
 it('refuses to seed twice without a teardown (idempotency guard)', function () {
