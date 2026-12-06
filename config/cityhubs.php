@@ -39,7 +39,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | Per-city summaries (cluster + activity counts) are cached for this many
-    | seconds, aligned with the discovery cache TTL default (900 = 15 min).
+    | seconds. The default is a backstop, not a freshness window — see the
+    | note above the setting.
     | Game/Event/Location saves flush the affected summary eagerly via
     | CityHubCacheObserver (62-03-T04); the TTL is now the staleness bound
     | only for campaign-side drift, which deliberately rides it.

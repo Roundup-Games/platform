@@ -42,7 +42,7 @@ class AlgorithmsSchema extends CustomSchemaFluent
                 'name' => 'How does People Discovery suggest nearby players?',
                 'acceptedAnswer' => [
                     '@type' => 'Answer',
-                    'text' => 'People Discovery uses a five-phase pipeline: (1) a single combined geohash query across the 4-char (~20km) and 3-char (~100km) tiles, excluding blocked users and existing follows, capped at 50 candidates; (2) a taste-based supplement that pulls in candidates sharing your favorite game systems even outside the geographic radius; (3) SQL-first scoring, where one JOIN query computes all overlap counts (shared game systems, vibes, teams, and follows) server-side; (4) scoring with taste similarity (Jaccard on game systems + vibes, weight 0.7) and social overlap (team + follow overlap, weight 0.3), re-weighted for hidden profile fields; (5) results precomputed by a background job and cached per viewer per tile for 5 minutes, paginated at 12 per page.',
+                    'text' => 'People Discovery uses a five-phase pipeline: (1) a single combined geohash query across the 4-char (about 20 km × 40 km) and 3-char (about 156 km × 156 km) tiles, excluding blocked users and existing follows, capped at 50 candidates; (2) a taste-based supplement that pulls in candidates sharing your favorite game systems even outside the geographic radius; (3) SQL-first scoring, where one JOIN query computes all overlap counts (shared game systems, vibes, teams, and follows) server-side; (4) scoring with taste similarity (Jaccard on game systems + vibes, weight 0.7) and social overlap (team + follow overlap, weight 0.3), re-weighted for hidden profile fields; (5) results precomputed by a background job and cached per viewer per tile for up to 30 minutes — and rebuilt as soon as something they read changes — paginated at 12 per page.',
                 ],
             ],
             [
@@ -74,7 +74,7 @@ class AlgorithmsSchema extends CustomSchemaFluent
                 'name' => 'How does the Proximity Engine find nearby sessions?',
                 'acceptedAnswer' => [
                     '@type' => 'Answer',
-                    'text' => 'The Proximity Engine uses a two-phase approach: first, a fast bounding-box pre-filter using a composite latitude/longitude B-tree index to eliminate distant rows; second, precise Haversine distance calculation filtering to the exact search radius. Results are cached per geohash tile (~4.9km × 4.9km at 5-character precision) with a 15-minute TTL.',
+                    'text' => 'The Proximity Engine uses a two-phase approach: first, a fast bounding-box pre-filter using a composite latitude/longitude B-tree index to eliminate distant rows; second, precise Haversine distance calculation filtering to the exact search radius. The lookup itself is not cached. A hub\'s page is cached per hub and cleared as soon as a game, an event or a place in it — or the hub\'s own entry — is saved or deleted, with an hourly re-warm and a six-hour backstop; the list of nearby players on a member\'s dashboard is cached for 15 minutes, per member and 4-character tile.',
                 ],
             ],
             [
@@ -82,7 +82,7 @@ class AlgorithmsSchema extends CustomSchemaFluent
                 'name' => 'How are trending and popular sessions determined?',
                 'acceptedAnswer' => [
                     '@type' => 'Answer',
-                    'text' => 'Trending sessions are identified by geographic scope (geohash-4 tile, ~20km × 20km), limited to public sessions in the next 14 days, sorted by participant count and creation date. The top 5 per tile are cached with a 10-minute TTL. This ensures freshness without expensive real-time queries.',
+                    'text' => 'Trending sessions are identified by geographic scope (geohash-4 tile, about 19.5 km × 39 km), limited to public sessions in the next 14 days, sorted by participant count and creation date. The top 5 per tile are cached with a 10-minute TTL. This ensures freshness without expensive real-time queries.',
                 ],
             ],
             [
@@ -90,7 +90,7 @@ class AlgorithmsSchema extends CustomSchemaFluent
                 'name' => 'What is the Platform Score and how is it calculated?',
                 'acceptedAnswer' => [
                     '@type' => 'Answer',
-                    'text' => 'The Platform Score ranks games and campaigns using a weighted formula: score = (favorites × w₁) + (total_games × w₂) + (campaigns × w₃) + (active_games × w₄). Weights differ by game type — board games weight active games higher (20 vs 10 for TTRPGs), while TTRPGs weight campaigns higher (15 vs 5 for board games). This reflects the different engagement patterns of each game type.',
+                    'text' => 'The Platform Score ranks game systems using a weighted formula: score = (favorites × w₁) + (total_games × w₂) + (campaigns × w₃) + (active_games × w₄). Weights differ by game type — board games weight active games higher (20 vs 10 for TTRPGs), while TTRPGs weight campaigns higher (15 vs 5 for board games). This reflects the different engagement patterns of each game type.',
                 ],
             ],
         ]);
