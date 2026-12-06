@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\City;
 use App\Models\CityAlias;
 use App\Models\CityCell;
-use App\Models\Location;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -78,13 +77,11 @@ class CityMergeService
             // events). locations.city_id is written only here and by
             // CityRegistryService::linkToCity().
             //
-            // Merged tombstones re-point too, so the read goes past the
-            // `unmerged` global scope: a tombstone keeps its city_id and
-            // locations_city_id_foreign is ON DELETE RESTRICT — one left
-            // behind would fail the source city's delete below with a
-            // constraint violation while nothing visible references it.
-            $moved = Location::withoutGlobalScope('unmerged')
-                ->where('city_id', $source->getKey())
+            // Merged tombstones re-point too (locationsIncludingMerged()):
+            // a tombstone keeps its city_id and locations_city_id_foreign is
+            // ON DELETE RESTRICT — one left behind would make the source
+            // city's delete below refuse while nothing visible references it.
+            $moved = $source->locationsIncludingMerged()
                 ->update(['city_id' => $target->getKey()]);
 
             // The cell cache follows the hub, so a merged spelling never

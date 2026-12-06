@@ -24,11 +24,9 @@ class EditCity extends EditRecord
             LocaleSwitcher::make(),
             ...parent::getHeaderActions(),
             DeleteAction::make()
-                ->visible(function (): bool {
-                    $record = $this->getRecord();
-                    assert($record instanceof City);
-
-                    return $record->locations()->doesntExist();
+                ->modalDescription(fn (City $record): ?string => CityResource::deletionWarning($record))
+                ->before(function (City $record, DeleteAction $action): void {
+                    CityResource::refuseWhilePlacesRemain($record, $action);
                 }),
         ];
     }

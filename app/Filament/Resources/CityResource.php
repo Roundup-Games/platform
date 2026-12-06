@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Exceptions\CityInUse;
 use App\Filament\Components\CanonicalIdentityPlaceholders;
 use App\Filament\Resources\CityResource\Pages;
 use App\Filament\Resources\CityResource\RelationManagers;
@@ -18,6 +19,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
@@ -29,6 +31,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use LaraZeus\SpatieTranslatable\Resources\Concerns\Translatable;
 
 /**
@@ -226,13 +229,95 @@ class CityResource extends Resource
                     }),
                 EditAction::make(),
                 DeleteAction::make()
-                    ->visible(fn (City $record): bool => $record->locations()->doesntExist()),
+                    ->modalDescription(fn (City $record): ?string => static::deletionWarning($record))
+                    ->before(function (City $record, DeleteAction $action): void {
+                        static::refuseWhilePlacesRemain($record, $action);
+                    }),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    // Filament's stock bulk delete is one mass query. It bypasses
+                    // model events, so it would neither remove a hub's aliases nor
+                    // stop at a hub that is in use; fetching the selected records
+                    // makes it delete one hub at a time through the model.
+                    DeleteBulkAction::make()
+                        ->fetchSelectedRecords()
+                        ->before(function (DeleteBulkAction $action): void {
+                            $refused = [];
+
+                            foreach ($action->getSelectedRecords() as $record) {
+                                if (! $record instanceof City) {
+                                    continue;
+                                }
+
+                                $places = $record->locationsIncludingMerged()->count();
+
+                                if ($places > 0) {
+                                    $refused[] = $record->city.' — '.CityInUse::reason($places);
+                                }
+                            }
+
+                            if ($refused === []) {
+                                return;
+                            }
+
+                            // All or nothing: a partial bulk delete would leave the
+                            // admin to work out which of the selected rows survived.
+                            Notification::make()
+                                ->danger()
+                                ->title('No hub was deleted')
+                                ->body(implode('. ', $refused).'. '.self::BULK_ADVICE)
+                                ->send();
+
+                            $action->halt();
+                        }),
                 ]),
             ]);
+    }
+
+    /**
+     * The way out of a refused bulk delete, once per listing.
+     */
+    private const BULK_ADVICE = 'A hub that still has places linked to it is retired by merging it into the hub they belong to.';
+
+    /**
+     * Keep Delete visible for every hub and refuse one that still has places
+     * with the reason and the way out. Hiding the button, as before, left an
+     * admin to guess — and let a hub holding only merged tombstones through
+     * to a foreign-key violation, because the check read the scoped relation.
+     */
+    public static function refuseWhilePlacesRemain(City $city, DeleteAction $action): void
+    {
+        $places = $city->locationsIncludingMerged()->count();
+
+        if ($places === 0) {
+            return;
+        }
+
+        Notification::make()
+            ->danger()
+            ->title('Hub not deleted')
+            ->body(CityInUse::cannotDelete($places)->getMessage())
+            ->send();
+
+        $action->halt();
+    }
+
+    /**
+     * The confirmation's extra sentence for a hub that is members' home
+     * area: deleting it is allowed and clears their home area (K023), which
+     * the admin should know before confirming, not discover afterwards.
+     */
+    public static function deletionWarning(City $city): ?string
+    {
+        $members = $city->members()->count();
+
+        if ($members === 0) {
+            return null;
+        }
+
+        return 'This hub is the home area of '.$members.' '.Str::plural('member', $members)
+            .'. Deleting it clears their home area; they can set a new one.';
     }
 
     public static function getPages(): array

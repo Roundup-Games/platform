@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\CityInUse;
 use App\Models\Concerns\HasPlatformUuid;
 use App\Support\LocalizedName;
 use Database\Factories\CityFactory;
@@ -119,6 +120,27 @@ class City extends Model
                 $city->curation_state = 'curated';
             }
         });
+
+        // A hub is deleted only while no place points at it, merged
+        // tombstones included. Until 2026-12-06 a plain delete failed with a
+        // raw foreign-key violation on the first place or learned alias, and
+        // a hub holding only tombstones looked empty to the scoped relation
+        // every check used. A hub that still has places is retired by
+        // CityMergeService, which moves them first. Members do not stand in
+        // the way: users.home_city_id is ON DELETE SET NULL, so they lose
+        // the hub and keep their row (K023).
+        static::deleting(function (self $city): void {
+            $places = $city->locationsIncludingMerged()->count();
+
+            if ($places > 0) {
+                throw CityInUse::cannotDelete($places);
+            }
+
+            // Aliases are derived from the hub — spellings learned because
+            // they resolve to it. They go with it, as its cells do; unlike
+            // the cells' key, theirs refuses the delete until they are gone.
+            $city->aliases()->delete();
+        });
     }
 
     /**
@@ -131,6 +153,46 @@ class City extends Model
     public function locations(): HasMany
     {
         return $this->hasMany(Location::class);
+    }
+
+    /**
+     * Every place linked to this city, merged tombstones included. A
+     * tombstone keeps its city_id and the foreign key refuses the hub's
+     * deletion while any row points at it — locations() hides tombstones and
+     * would report such a hub empty. The merge service and the deletion
+     * guard both read this shape, so it lives here once.
+     *
+     * @return HasMany<Location, $this>
+     */
+    public function locationsIncludingMerged(): HasMany
+    {
+        return $this->locations()->withoutGlobalScope('unmerged');
+    }
+
+    /**
+     * The members whose home area is this hub (users.home_city_id, written
+     * only by HomeAreaService).
+     *
+     * @return HasMany<User, $this>
+     */
+    public function members(): HasMany
+    {
+        return $this->hasMany(User::class, 'home_city_id');
+    }
+
+    /**
+     * What a deletion touches. Places stand in the way (deletionSummary is
+     * what the deleting hook and the admin's Delete actions consult);
+     * members lose the hub as their home area and are told so beforehand.
+     *
+     * @return array{places: int, members: int}
+     */
+    public function deletionSummary(): array
+    {
+        return [
+            'places' => $this->locationsIncludingMerged()->count(),
+            'members' => $this->members()->count(),
+        ];
     }
 
     /**

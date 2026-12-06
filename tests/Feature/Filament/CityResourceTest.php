@@ -1,14 +1,16 @@
 <?php
 
+use App\Exceptions\CityInUse;
 use App\Filament\Resources\CityResource;
 use App\Filament\Resources\CityResource\Pages\EditCity;
 use App\Filament\Resources\CityResource\Pages\ListCities;
 use App\Models\City;
+use App\Models\CityAlias;
 use App\Models\Location;
 use App\Models\User;
 use App\Services\CityDirectoryService;
 use Filament\Facades\Filament;
-use Illuminate\Database\QueryException;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -217,15 +219,155 @@ describe('CityResource — curation', function () {
         assertDatabaseHas('cities', ['id' => $city->id, 'curation_state' => 'curated', 'featured' => false]);
     });
 
-    test('cannot delete a hub that still has linked locations (FK RESTRICT)', function () {
+    test('refuses to delete a hub that still has linked locations with a reason, not a database error', function () {
         cityResourceLocation(createHubCity('Berlin', 52.5200, 13.4050), 52.5200, 13.4050);
 
         $city = City::query()->where('slug', 'berlin')->firstOrFail();
 
         expect($city->locations()->exists())->toBeTrue()
-            ->and(fn () => $city->delete())->toThrow(QueryException::class);
+            ->and(fn () => $city->delete())->toThrow(CityInUse::class, '1 place is linked to it')
+            ->and(City::query()->whereKey($city->getKey())->exists())->toBeTrue();
     });
 });
+
+// ── Deletion ─────────────────────────────────────────
+//
+// The Delete actions stay visible for every hub and refuse one that still
+// has places with the reason and the way out; hiding the button left an
+// admin to guess and missed merged tombstones. A hub that is members' home
+// area is deleted as designed (K023) — the confirmation says what that
+// means. Bulk delete is all-or-nothing for the same reasons.
+
+describe('CityResource — deletion', function () {
+    test('deletes an empty hub with its learned aliases from the list', function () {
+        $city = cityResourceResolvedBerlin();
+        CityAlias::query()->create(['normalized_key' => 'berlyn', 'alias' => 'Berlyn', 'city_id' => $city->getKey()]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableAction('delete', $city)
+            ->assertHasNoTableActionErrors();
+
+        expect(City::query()->whereKey($city->getKey())->exists())->toBeFalse()
+            ->and(CityAlias::query()->where('city_id', $city->getKey())->exists())->toBeFalse();
+    });
+
+    test('refuses from the list to delete a hub that has places, and says why', function () {
+        $city = createHubCity('Hamburg', 53.5511, 9.9937);
+        $survivor = Location::factory()->create(['city' => 'Hamburg', 'country' => 'DEU', 'latitude' => 53.5511, 'longitude' => 9.9937]);
+        Location::factory()->inCity($city)->mergedInto($survivor)->create();
+        actingAs($this->platformAdmin);
+
+        // A merged tombstone: the hub looked empty to the relation the old
+        // visibility check used, and the delete then failed on its key.
+        expect($city->locations()->doesntExist())->toBeTrue();
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableAction('delete', $city)
+            ->assertNotified(cityDeletionRefusedNotification(1));
+
+        expect(City::query()->whereKey($city->getKey())->exists())->toBeTrue();
+    });
+
+    test('deletes a hub that is members\' home area, after warning in the confirmation what that means', function () {
+        // A member is never deleted with a hub: they lose it as their home
+        // area (K023). The confirmation says so beforehand. A mounted
+        // Filament modal is rendered in the browser, not in the test's HTML,
+        // so the warning is asserted on the hub it is built for.
+        $city = createHubCity('Hamburg', 53.5511, 9.9937);
+        expect(CityResource::deletionWarning($city))->toBeNull();
+
+        $members = User::factory()->withHomeArea($city)->count(2)->create();
+        actingAs($this->platformAdmin);
+
+        expect(CityResource::deletionWarning($city))
+            ->toBe('This hub is the home area of 2 members. Deleting it clears their home area; they can set a new one.')
+            ->and(CityResource::deletionWarning(cityResourceResolvedBerlin()))->toBeNull();
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableAction('delete', $city)
+            ->assertHasNoTableActionErrors();
+
+        expect(City::query()->whereKey($city->getKey())->exists())->toBeFalse()
+            ->and(User::query()->whereIn('id', $members->pluck('id'))->whereNull('home_city_id')->count())->toBe(2);
+    });
+
+    test('warns in the singular for a single member', function () {
+        $city = createHubCity('Hamburg', 53.5511, 9.9937);
+        User::factory()->withHomeArea($city)->create();
+
+        expect(CityResource::deletionWarning($city))->toBe('This hub is the home area of 1 member. Deleting it clears their home area; they can set a new one.');
+    });
+
+    test('refuses from the edit page to delete a hub that has places, and says why', function () {
+        $city = createHubCity('Hamburg', 53.5511, 9.9937);
+        Location::factory()->inCity($city)->count(2)->create();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(EditCity::class, ['record' => $city->getKey()])
+            ->callAction('delete')
+            ->assertActionHalted('delete')
+            ->assertNotified(cityDeletionRefusedNotification(2));
+
+        expect(City::query()->whereKey($city->getKey())->exists())->toBeTrue();
+    });
+
+    test('bulk delete removes empty hubs, aliases included', function () {
+        $berlin = cityResourceResolvedBerlin();
+        $hamburg = createHubCity('Hamburg', 53.5511, 9.9937);
+        CityAlias::query()->create(['normalized_key' => 'berlyn', 'alias' => 'Berlyn', 'city_id' => $berlin->getKey()]);
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableBulkAction('delete', [$berlin->getKey(), $hamburg->getKey()])
+            ->assertHasNoTableBulkActionErrors();
+
+        expect(City::query()->whereIn('id', [$berlin->getKey(), $hamburg->getKey()])->count())->toBe(0)
+            ->and(CityAlias::query()->where('city_id', $berlin->getKey())->exists())->toBeFalse();
+    });
+
+    test('bulk delete deletes nothing while one selected hub still has places, and names it', function () {
+        $berlin = cityResourceResolvedBerlin();
+        $hamburg = createHubCity('Hamburg', 53.5511, 9.9937);
+        Location::factory()->inCity($hamburg)->create();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableBulkAction('delete', [$berlin->getKey(), $hamburg->getKey()])
+            ->assertTableBulkActionHalted('delete')
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title('No hub was deleted')
+                    ->body('Hamburg — 1 place is linked to it. A hub that still has places linked to it is retired by merging it into the hub they belong to.'),
+            );
+
+        expect(City::query()->whereIn('id', [$berlin->getKey(), $hamburg->getKey()])->count())->toBe(2);
+    });
+
+    test('bulk delete includes a hub that is members\' home area', function () {
+        $berlin = cityResourceResolvedBerlin();
+        $hamburg = createHubCity('Hamburg', 53.5511, 9.9937);
+        $member = User::factory()->withHomeArea($hamburg)->create();
+        actingAs($this->platformAdmin);
+
+        Livewire\Livewire::test(ListCities::class)
+            ->callTableBulkAction('delete', [$berlin->getKey(), $hamburg->getKey()])
+            ->assertHasNoTableBulkActionErrors();
+
+        expect(City::query()->whereIn('id', [$berlin->getKey(), $hamburg->getKey()])->count())->toBe(0)
+            ->and($member->fresh()->home_city_id)->toBeNull();
+    });
+});
+
+/** The notice an admin gets when a hub that still has places is not deleted. */
+function cityDeletionRefusedNotification(int $places): Notification
+{
+    return Notification::make()
+        ->danger()
+        ->title('Hub not deleted')
+        ->body(CityInUse::cannotDelete($places)->getMessage());
+}
 
 // ── Cache invalidation ────────────────────────────────
 
