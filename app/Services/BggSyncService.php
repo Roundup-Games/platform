@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Dto\SyncResult;
+use App\Dto\SyncWork;
 use App\Exceptions\BggSyncSliceDeadlineReached;
 use App\Models\BggSyncLog;
 use App\Models\GameSystem;
@@ -12,8 +13,11 @@ use App\Models\GameSystemFamily;
 use App\Models\GameSystemMechanic;
 use App\Models\GameSystemPublisher;
 use Carbon\CarbonInterface;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class BggSyncService
@@ -46,6 +50,47 @@ class BggSyncService
      */
     private const MAX_PERSISTED_ITEM_ERRORS = 5;
 
+    /**
+     * BGG's own statistics. They move on their own — a rating, a rank, a vote
+     * count — on nearly every game every week, so they are written without
+     * counting as a content change.
+     *
+     * @var list<string>
+     */
+    private const DRIFTING_STATISTICS = [
+        'bgg_average_rating',
+        'bgg_bayes_average',
+        'bgg_rank',
+        'bgg_users_rated',
+        'bgg_average_weight',
+    ];
+
+    /**
+     * Media custom property recording the BGG URL a cover came from.
+     */
+    private const COVER_SOURCE_URL = 'bgg_image_url';
+
+    /**
+     * BGG link types carried as taxonomy relations, by relation name.
+     *
+     * @var array<string, class-string<GameSystemCategory|GameSystemMechanic|GameSystemFamily|GameSystemDesigner|GameSystemPublisher>>
+     */
+    /**
+     * Taxonomy terms found so far in the current run, by class and lookup
+     * key. See taxonomyTerm().
+     *
+     * @var array<string, Model>
+     */
+    private array $taxonomyTerms = [];
+
+    private const TAXONOMY = [
+        'categories' => GameSystemCategory::class,
+        'mechanics' => GameSystemMechanic::class,
+        'families' => GameSystemFamily::class,
+        'designers' => GameSystemDesigner::class,
+        'publishers' => GameSystemPublisher::class,
+    ];
+
     private BggClient $client;
 
     private BggXmlParser $parser;
@@ -69,6 +114,7 @@ class BggSyncService
      */
     public function syncGameSystems(array $bggIds): SyncResult
     {
+        $this->taxonomyTerms = [];
         $remaining = array_values($bggIds);
         $merged = SyncResult::empty();
 
@@ -148,6 +194,7 @@ class BggSyncService
         $errors = [];
         $discoveredExpansionIds = [];
         $batchesDone = 0;
+        $work = SyncWork::empty();
         // Requested ids already seen in parsed responses. BGG omits unknown/
         // deleted ids from responses, so slice boundaries are reconciled by
         // id set, not response position — an id BGG never returns must not be
@@ -192,7 +239,9 @@ class BggSyncService
                     };
 
                     try {
-                        $this->upsertGameSystem($parsed, $guard);
+                        $itemTally = new BggSyncTally;
+                        $this->withinSavepointIfNeeded(fn (): GameSystem => $this->upsertGameSystem($parsed, $guard, $itemTally));
+                        $work = $work->merge($itemTally->snapshot());
                         $synced++;
 
                         if (is_int($parsed['bgg_id'] ?? null)) {
@@ -250,7 +299,10 @@ class BggSyncService
             ]);
 
             Log::info("BGG sync completed: {$synced} synced, {$failed} failed"
-                .($remaining === [] ? '' : ' (partial — '.count($remaining).' id(s) continue under a fresh lock hold)'));
+                ." — {$work->created} new, {$work->contentChanged} changed, {$work->statisticsChanged} statistics only,"
+                ." {$work->unchanged} unchanged; covers {$work->coversDownloaded} downloaded, {$work->coversKept} kept"
+                .($remaining === [] ? '' : ' (partial — '.count($remaining).' id(s) continue under a fresh lock hold)'),
+                $work->toArray());
 
             // Aggregate alertable signal (M075): the per-item Log::error
             // lines above each land as separate alertable_errors rows
@@ -273,6 +325,7 @@ class BggSyncService
                     failed: $failed,
                     errors: $errors,
                     discoveredExpansionIds: array_values(array_unique(array_filter($discoveredExpansionIds, fn (mixed $v) => is_int($v)))),
+                    work: $work,
                 ),
                 'processed' => $processed,
                 'remaining' => $remaining,
@@ -319,15 +372,24 @@ class BggSyncService
     /**
      * Upsert a single GameSystem from parsed BGG data.
      *
-     * Creates or updates the GameSystem, syncs all taxonomy relationships,
-     * and resolves base_game_id for expansions.
+     * Writes only what changed. A new system, a changed attribute, a changed
+     * taxonomy link or a replaced cover is a content change: one save with
+     * model events, so caches, sitemaps and IndexNow see it. BGG's drifting
+     * statistics (ratings, rank, votes, weight) are written without events
+     * and without moving updated_at: they move every week on nearly every
+     * game and are not a page update. A system BGG still describes the same
+     * way gets nothing but its check stamp. Until 2026-12 every weekly run
+     * saved all ~2,200 rows with events and recreated every cover.
      *
      * @param  array<string, mixed>  $data
      * @param  (callable(): void)|null  $guard  Deadline guard invoked before every remote operation
      */
-    private function upsertGameSystem(array $data, ?callable $guard = null): GameSystem
+    private function upsertGameSystem(array $data, ?callable $guard = null, ?BggSyncTally $tally = null): GameSystem
     {
+        $tally ??= new BggSyncTally;
+
         // Generate a slug that won't collide with existing entries.
+
         // BGG has different entries with identical names (e.g., multiple
         // "Italy (fan expansion for Ticket to Ride)" with different bgg_ids).
         $name = is_string($data['name'] ?? null) ? $data['name'] : '';
@@ -369,23 +431,12 @@ class BggSyncService
             $values['canonical_game_system_id'] = $collision->canonical_game_system_id ?? $collision->id;
         }
 
-        $gameSystem = GameSystem::updateOrCreate(
-            ['bgg_id' => $bggId],
-            $values,
-        );
-
-        // Sync taxonomy relationships
-        $this->syncTaxonomy($gameSystem, 'categories', GameSystemCategory::class, is_array($data['categories'] ?? null) ? $data['categories'] : []);
-        $this->syncTaxonomy($gameSystem, 'mechanics', GameSystemMechanic::class, is_array($data['mechanics'] ?? null) ? $data['mechanics'] : []);
-        $this->syncTaxonomy($gameSystem, 'families', GameSystemFamily::class, is_array($data['families'] ?? null) ? $data['families'] : []);
-        $this->syncTaxonomy($gameSystem, 'designers', GameSystemDesigner::class, is_array($data['designers'] ?? null) ? $data['designers'] : []);
-        $this->syncTaxonomy($gameSystem, 'publishers', GameSystemPublisher::class, is_array($data['publishers'] ?? null) ? $data['publishers'] : []);
-
-        // Resolve base game for expansions
+        // Resolve base game for expansions — before the write, so that a new
+        // or changed link is part of this item's single content decision.
         if ($data['base_game_bgg_id'] !== null) {
             $baseGame = GameSystem::where('bgg_id', $data['base_game_bgg_id'])->first();
             if ($baseGame !== null) {
-                $gameSystem->baseGame()->associate($baseGame)->save();
+                $values['base_game_id'] = $baseGame->getKey();
             } else {
                 Log::info('BGG sync: base game not in catalog, auto-fetching', [
                     'base_game_bgg_id' => $data['base_game_bgg_id'],
@@ -396,9 +447,9 @@ class BggSyncService
                 if ($guard !== null) {
                     $guard();
                 }
-                $baseGame = $this->fetchAndUpsertBaseGame(is_int($data['base_game_bgg_id']) ? $data['base_game_bgg_id'] : 0, $guard);
+                $baseGame = $this->fetchAndUpsertBaseGame(is_int($data['base_game_bgg_id']) ? $data['base_game_bgg_id'] : 0, $guard, $tally);
                 if ($baseGame !== null) {
-                    $gameSystem->baseGame()->associate($baseGame)->save();
+                    $values['base_game_id'] = $baseGame->getKey();
                     Log::info('BGG sync: auto-fetched missing base game for expansion', [
                         'base_game_bgg_id' => $data['base_game_bgg_id'],
                         'base_game_name' => $baseGame->getTranslation('name', 'en'),
@@ -408,27 +459,227 @@ class BggSyncService
             }
         }
 
-        // Download cover image via MediaLibrary
-        if (($data['image_url'] ?? null) !== null && $data['image_url'] !== '') {
-            // Remote op: the image download must not start past the hold
-            // deadline. Guard BEFORE clearing the collection so a deferred
-            // retry keeps the previous cover instead of leaving it empty.
-            if ($guard !== null) {
-                $guard();
-            }
-            try {
-                $gameSystem->clearMediaCollection('cover');
-                $imageUrl = is_string($data['image_url']) ? $data['image_url'] : '';
-                if ($imageUrl !== '') {
-                    $gameSystem->addMediaFromUrl($imageUrl)
-                        ->toMediaCollection('cover');
+        $isNew = false;
+        $gameSystem = GameSystem::query()->where('bgg_id', $bggId)->first();
+
+        if ($gameSystem === null) {
+            $gameSystem = GameSystem::create(['bgg_id' => $bggId, ...$values]);
+            $isNew = true;
+            $tally->created++;
+        } else {
+            $gameSystem->fill($values);
+        }
+
+        // Sync taxonomy relationships
+        $taxonomyChanged = false;
+
+        foreach (self::TAXONOMY as $relation => $modelClass) {
+            $names = is_array($data[$relation] ?? null) ? $data[$relation] : [];
+            $changes = $this->syncTaxonomy($gameSystem, $relation, $modelClass, $names);
+            $taxonomyChanged = $taxonomyChanged || array_filter($changes) !== [];
+        }
+
+        // Cover image via MediaLibrary. BGG's image name (…/pic9156909.png)
+        // identifies the image for as long as BGG serves it: an unchanged,
+        // present cover is kept — re-downloading it recreated the media row
+        // every week, giving every variant a new URL.
+        $coverReplaced = false;
+        $imageUrl = is_string($data['image_url'] ?? null) ? $data['image_url'] : '';
+
+        if ($imageUrl !== '') {
+            if ($this->coverIsCurrent($gameSystem, $imageUrl)) {
+                $tally->coversKept++;
+            } else {
+                // Remote op: the image download must not start past the hold
+                // deadline. Guard BEFORE clearing the collection so a deferred
+                // retry keeps the previous cover instead of leaving it empty.
+                if ($guard !== null) {
+                    $guard();
                 }
-            } catch (\Throwable $e) {
-                Log::warning("BGG sync: failed to download cover image for bgg_id={$bggId}: {$e->getMessage()}");
+                try {
+                    $gameSystem->clearMediaCollection('cover');
+                    $gameSystem->addMediaFromUrl($imageUrl)
+                        ->withCustomProperties([self::COVER_SOURCE_URL => $imageUrl])
+                        ->toMediaCollection('cover');
+                    $coverReplaced = true;
+                    $tally->coversDownloaded++;
+                } catch (\Throwable $e) {
+                    Log::warning("BGG sync: failed to download cover image for bgg_id={$bggId}: {$e->getMessage()}");
+                }
             }
         }
 
+        if ($isNew) {
+            return $gameSystem;
+        }
+
+        ['content' => $content, 'statistics' => $statistics] = $this->changedAttributes($gameSystem);
+
+        if ($coverReplaced || $taxonomyChanged || $content !== []) {
+            // One save with model events, whether attributes, links or only
+            // the cover moved.
+            if ($content !== []) {
+                $gameSystem->save();
+            } else {
+                $gameSystem->touch();
+            }
+
+            $tally->contentChanged++;
+
+            return $gameSystem;
+        }
+
+        $this->writeWithoutContentChange($gameSystem, $statistics);
+
+        if ($statistics !== []) {
+            $tally->statisticsChanged++;
+        } else {
+            $tally->unchanged++;
+        }
+
         return $gameSystem;
+    }
+
+    /**
+     * Find or create a taxonomy term, remembering it for the rest of the
+     * run. The same handful of terms sits on thousands of games; looking each
+     * one up again per game was most of the sync's remaining database round
+     * trips.
+     *
+     * @param  class-string<GameSystemCategory|GameSystemMechanic|GameSystemFamily|GameSystemDesigner|GameSystemPublisher>  $modelClass
+     * @param  array<string, mixed>  $attributes
+     * @param  array<string, mixed>  $values
+     */
+    private function taxonomyTerm(string $modelClass, array $attributes, array $values): Model
+    {
+        $key = $modelClass.'|'.json_encode($attributes);
+
+        if (! isset($this->taxonomyTerms[$key])) {
+            $this->taxonomyTerms[$key] = $modelClass::firstOrCreate($attributes, $values);
+        }
+
+        return $this->taxonomyTerms[$key];
+    }
+
+    /**
+     * Run one item's writes so a failure cannot poison an enclosing
+     * transaction. updateOrCreate used to buy that with a savepoint; the
+     * upsert no longer goes through it, and without this a single bad item
+     * would fail every later item in the same transaction. Outside a
+     * transaction nothing is opened: the weekly run pays no extra
+     * BEGIN/COMMIT per game.
+     *
+     * @param  \Closure(ConnectionInterface=): mixed  $scope
+     */
+    private function withinSavepointIfNeeded(\Closure $scope): mixed
+    {
+        $connection = GameSystem::query()->getConnection();
+
+        if ($connection->transactionLevel() === 0) {
+            return $scope();
+        }
+
+        return $connection->transaction($scope);
+    }
+
+    /**
+     * Attributes whose incoming value differs from the stored one, split into
+     * content and BGG's own statistics. Translatable attributes are compared
+     * by their decoded value: the translatable trait always rewrites them as
+     * compact JSON, which never equals the text a jsonb column returns.
+     *
+     * @return array{content: list<string>, statistics: list<string>}
+     */
+    private function changedAttributes(GameSystem $gameSystem): array
+    {
+        $content = [];
+        $statistics = [];
+
+        foreach ($gameSystem->getDirty() as $attribute => $value) {
+            if ($attribute === 'bgg_last_synced_at') {
+                continue;
+            }
+
+            $stored = $gameSystem->getOriginal($attribute);
+
+            if ($gameSystem->isTranslatableAttribute($attribute)
+                && is_string($value)
+                && is_string($stored)
+                && json_decode($value, true) === json_decode($stored, true)) {
+                continue;
+            }
+
+            if (in_array($attribute, self::DRIFTING_STATISTICS, true)) {
+                $statistics[] = $attribute;
+            } else {
+                $content[] = $attribute;
+            }
+        }
+
+        return ['content' => $content, 'statistics' => $statistics];
+    }
+
+    /**
+     * Persist the check stamp and BGG's drifting statistics without model
+     * events and without moving updated_at: nothing a visitor, a sitemap or
+     * a search engine can tell apart changed.
+     *
+     * @param  list<string>  $statistics
+     */
+    private function writeWithoutContentChange(GameSystem $gameSystem, array $statistics): void
+    {
+        $values = ['bgg_last_synced_at' => $gameSystem->getAttributes()['bgg_last_synced_at']];
+
+        foreach ($statistics as $attribute) {
+            $values[$attribute] = $gameSystem->getAttributes()[$attribute];
+        }
+
+        // toBase(): Eloquent's own update() would add updated_at.
+        GameSystem::query()->whereKey($gameSystem->getKey())->toBase()->update($values);
+
+        $gameSystem->syncOriginal();
+    }
+
+    /**
+     * Whether the stored cover already is the image BGG serves: the same BGG
+     * image name, and the file still present. A missing file is fetched
+     * again; absent image variants are not — regenerating them is the media
+     * library's job, not a reason to download.
+     */
+    private function coverIsCurrent(GameSystem $gameSystem, string $imageUrl): bool
+    {
+        $cover = $gameSystem->getFirstMedia('cover');
+        $served = $this->imageIdentity($imageUrl);
+
+        if ($cover === null || $served === null) {
+            return false;
+        }
+
+        // Covers downloaded before the URL was recorded carry it as their
+        // file name — the media library names a downloaded file after the
+        // URL's last path segment.
+        $recorded = $cover->getCustomProperty(self::COVER_SOURCE_URL);
+        $known = is_string($recorded) ? $this->imageIdentity($recorded) : mb_strtolower($cover->file_name);
+
+        return $known === $served
+            && Storage::disk($cover->disk)->exists($cover->getPathRelativeToRoot());
+    }
+
+    /**
+     * The lower-cased name BGG gives an image in its URL, or null for a URL
+     * without one.
+     */
+    private function imageIdentity(string $imageUrl): ?string
+    {
+        $path = parse_url($imageUrl, PHP_URL_PATH);
+
+        if (! is_string($path)) {
+            return null;
+        }
+
+        $name = mb_strtolower(basename(urldecode($path)));
+
+        return $name === '' ? null : $name;
     }
 
     /**
@@ -517,7 +768,7 @@ class BggSyncService
      * Used when an expansion references a base game that hasn't been synced yet.
      * Returns the created/updated GameSystem, or null if the fetch fails.
      */
-    private function fetchAndUpsertBaseGame(int $bggId, ?callable $guard = null): ?GameSystem
+    private function fetchAndUpsertBaseGame(int $bggId, ?callable $guard = null, ?BggSyncTally $tally = null): ?GameSystem
     {
         try {
             Log::info('BGG sync: fetching missing base game from BGG', [
@@ -535,7 +786,7 @@ class BggSyncService
                 return null;
             }
 
-            return $this->upsertGameSystem($items[0], $guard);
+            return $this->upsertGameSystem($items[0], $guard, $tally);
         } catch (BggSyncSliceDeadlineReached $e) {
             // Control-flow: the deadline guard tripped inside the nested
             // upsert — propagate to the slice loop, do not swallow as a
@@ -554,11 +805,17 @@ class BggSyncService
     /**
      * Sync a taxonomy relationship: firstOrCreate each name, then sync the IDs.
      *
+     * Returns the pivot changes the sync made (empty when the links already
+     * matched), so the caller can tell a new or removed link from an
+     * unchanged one.
+     *
+     * @param  class-string<GameSystemCategory|GameSystemMechanic|GameSystemFamily|GameSystemDesigner|GameSystemPublisher>  $modelClass
      * @param  array<string, mixed>  $names
+     * @return array<string, array<int, mixed>>
      */
-    private function syncTaxonomy(GameSystem $gameSystem, string $relation, string $modelClass, array $names): void
+    private function syncTaxonomy(GameSystem $gameSystem, string $relation, string $modelClass, array $names): array
     {
-        $models = collect();
+        $models = [];
 
         foreach ($names as $name) {
             if (! is_string($name)) {
@@ -572,9 +829,9 @@ class BggSyncService
             // Slug-resolution maps variants onto the existing row, keeping
             // taxonomy rows stable across BGG name edits.
             $slug = Str::slug($name);
-            $models->push($slug !== ''
-                ? $modelClass::firstOrCreate(['slug' => $slug], ['name' => $name])
-                : $modelClass::firstOrCreate(['name' => $name]));
+            $models[] = $slug !== ''
+                ? $this->taxonomyTerm($modelClass, ['slug' => $slug], ['name' => $name])
+                : $this->taxonomyTerm($modelClass, ['name' => $name], ['name' => $name]);
         }
 
         $relationQuery = match ($relation) {
@@ -586,6 +843,6 @@ class BggSyncService
             default => throw new \InvalidArgumentException("Unknown BGG taxonomy relation [{$relation}]."),
         };
 
-        $relationQuery->sync($models);
+        return $relationQuery->sync($models);
     }
 }

@@ -15,12 +15,14 @@ class SyncResult
      * @param  int  $failed  Number of items that failed
      * @param  array<int|string, string>  $errors  Error messages keyed by identifier
      * @param  array<int, int>  $discoveredExpansionIds  BGG IDs of expansions discovered during sync
+     * @param  SyncWork  $work  What the sync did per item (created, changed, statistics only, unchanged; covers)
      */
     public function __construct(
         public readonly int $synced = 0,
         public readonly int $failed = 0,
         public readonly array $errors = [],
         public readonly array $discoveredExpansionIds = [],
+        public readonly SyncWork $work = new SyncWork,
     ) {}
 
     public static function empty(): self
@@ -30,7 +32,7 @@ class SyncResult
 
     public function withSynced(int $synced): self
     {
-        return new self($synced, $this->failed, $this->errors, $this->discoveredExpansionIds);
+        return new self($synced, $this->failed, $this->errors, $this->discoveredExpansionIds, $this->work);
     }
 
     public function withFailure(string $key, string $error): self
@@ -40,6 +42,7 @@ class SyncResult
             $this->failed + 1,
             [...$this->errors, $key => $error],
             $this->discoveredExpansionIds,
+            $this->work,
         );
     }
 
@@ -48,7 +51,7 @@ class SyncResult
      */
     public function withDiscoveredExpansionIds(array $ids): self
     {
-        return new self($this->synced, $this->failed, $this->errors, $ids);
+        return new self($this->synced, $this->failed, $this->errors, $ids, $this->work);
     }
 
     public function merge(self $other): self
@@ -58,6 +61,7 @@ class SyncResult
             $this->failed + $other->failed,
             [...$this->errors, ...$other->errors],
             [...$this->discoveredExpansionIds, ...$other->discoveredExpansionIds],
+            $this->work->merge($other->work),
         );
     }
 
@@ -67,7 +71,7 @@ class SyncResult
     }
 
     /**
-     * @return array{synced: int, failed: int, errors: array<int|string, string>, discovered_expansion_ids: array<int, int>}
+     * @return array{synced: int, failed: int, errors: array<int|string, string>, discovered_expansion_ids: array<int, int>, work: array<string, int>}
      */
     public function toArray(): array
     {
@@ -76,6 +80,7 @@ class SyncResult
             'failed' => $this->failed,
             'errors' => $this->errors,
             'discovered_expansion_ids' => $this->discoveredExpansionIds,
+            'work' => $this->work->toArray(),
         ];
     }
 
@@ -92,6 +97,26 @@ class SyncResult
             failed: is_int($data['failed'] ?? null) ? $data['failed'] : 0,
             errors: array_filter($errors, 'is_string'),
             discoveredExpansionIds: array_filter($expansionIds, 'is_int'),
+            work: self::workFromArray($data['work'] ?? null),
+        );
+    }
+
+    private static function workFromArray(mixed $work): SyncWork
+    {
+        if (! is_array($work)) {
+            return SyncWork::empty();
+        }
+
+        /** @var array<string, mixed> $work */
+        $count = fn (string $key): int => is_int($work[$key] ?? null) ? $work[$key] : 0;
+
+        return new SyncWork(
+            created: $count('created'),
+            contentChanged: $count('content_changed'),
+            statisticsChanged: $count('statistics_changed'),
+            unchanged: $count('unchanged'),
+            coversDownloaded: $count('covers_downloaded'),
+            coversKept: $count('covers_kept'),
         );
     }
 }
