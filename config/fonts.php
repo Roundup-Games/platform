@@ -12,14 +12,18 @@ return [
     |
     | When adding new icons, append them here and re-run:
     |   bash build-tools/subset-icons.sh
+    | and commit the font with its manifest (material-symbols-subset.icons.json).
     |
-    | The build script also auto-discovers icons from templates/enums/JS, so icons
-    | not yet registered here will still be included (with a warning).
+    | The build takes its names from "php artisan fonts:audit --list", which
+    | reads every icon position the same way the test suite does: an icon
+    | used in code but not listed here fails that audit, and an icon listed
+    | here but not in the built font fails it too.
     |
     | Icon names use snake_case as defined by Google:
     | https://fonts.google.com/icons?icon.style=Outlined
     |
-    | Run `php artisan fonts:audit` to check for gaps or dead entries.
+    | Run `php artisan fonts:audit` to see the audit's findings (it fails when
+    | an icon would not render); `--fix` adds the icons that are missing.
     |
     */
 
@@ -129,6 +133,8 @@ return [
         'published_with_changes', 'report', 'smart_toy', 'space_dashboard',
         'swap_vert', 'sync', 'sync_problem', 'visibility_lock',
         'science', 'dynamic_feed',
+        // 2026-12-07 audit: icons the code uses that were not registered.
+        'play_arrow', 'system_update', 'undo',
     ],
 
     /*

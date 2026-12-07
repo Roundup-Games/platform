@@ -39,10 +39,16 @@ use Livewire\Livewire;
 | test against a fresh full seed at toy scale, torn down afterwards:
 | notifications, events, campaign charters and journals, bulletins, teams
 | and memberships. DemoSeedCommandTest runs the full seed once to prove the
-| insert paths; these pin what the inserted content is worth.
+| insert paths; these pin what the inserted content is worth. The badge
+| sweep has a file of its own (DemoSeedBadgesTest): it holds the badge lock.
 */
 
 beforeEach(function () {
+    // The seed writes three hubs with fixed slugs and OSM ids, and their
+    // cells: fixed registry keys, so this file takes the city lock
+    // (serializeCityRegistryWrites, tests/Pest.php).
+    serializeCityRegistryWrites();
+
     seedDemoGameSystems();
 
     // The membership plans the game masters' memberships are built from.
@@ -126,25 +132,29 @@ it('renders a member\'s notifications on the notifications page', function () {
     $reader = null;
     $entityName = null;
 
+    // The page shows the ten newest groups, so the notification to look for
+    // is a reader's newest one that names an entity: anything older need not
+    // be on the page.
     foreach (demoStoryUsers() as $user) {
-        foreach ($user->notifications()->get() as $stored) {
-            $data = $stored->data;
-            if (is_array($data) && isset($data['entity_name']) && is_string($data['entity_name']) && $data['entity_name'] !== '') {
-                $reader = $user;
-                $entityName = $data['entity_name'];
+        $newest = $user->notifications()->orderByDesc('created_at')->orderByDesc('id')->first();
+        $data = $newest?->data;
 
-                break 2;
-            }
+        if (is_array($data) && is_string($data['entity_name'] ?? null) && $data['entity_name'] !== '') {
+            $reader = $user;
+            $entityName = $data['entity_name'];
+
+            break;
         }
     }
 
     expect($reader)->not->toBeNull()
         ->and($entityName)->not->toBeNull();
 
+    // Compared the way the page renders it: a name with an ampersand is escaped.
     Livewire::actingAs($reader)
         ->test(NotificationsPage::class)
         ->assertOk()
-        ->assertSee($entityName, false);
+        ->assertSee($entityName);
 });
 
 it('ties every notification to a demo game, campaign, review or member it names', function () {
@@ -397,36 +407,6 @@ it('gives campaigns goals, character changes and a journal with more than recaps
     expect($journal->where('kind', 'in_character')->pluck('visibility')->unique()->all())->toBe(['players'])
         ->and($journal->where('kind', 'prep_note')->pluck('visibility')->unique()->all())->toBe(['gms'])
         ->and($journal->where('kind', 'recap')->pluck('visibility')->unique()->all())->toBe(['players']);
-});
-
-it('lets a demo campaign reach the two badges the demo could never produce', function () {
-    // Campaign Compleat reads a completed campaign with six completed games
-    // of which 80% carry a recap; Chartered reads a countersigned charter.
-    $completedGames = DB::table('games')
-        ->whereIn('campaign_id', demoStoryCampaignIds())
-        ->where('status', 'completed')
-        ->selectRaw('campaign_id, count(*) as games');
-
-    $long = DB::table('campaigns')
-        ->joinSub($completedGames->groupBy('campaign_id'), 'completed', 'completed.campaign_id', '=', 'campaigns.id')
-        ->where('campaigns.status', 'completed')
-        ->where('completed.games', '>=', 6)
-        ->count();
-
-    expect($long)->toBeGreaterThan(0);
-
-    $this->artisan('badges:sync')->assertSuccessful();
-    $this->artisan('badges:sweep')->assertSuccessful();
-
-    $users = demoStoryUsers()->pluck('id');
-    $awarded = fn (string $key): bool => DB::table('badge_user')
-        ->join('badge_definitions', 'badge_definitions.id', '=', 'badge_user.badge_definition_id')
-        ->where('badge_definitions.key', $key)
-        ->whereIn('badge_user.user_id', $users)
-        ->exists();
-
-    expect($awarded('campaign_compleat'))->toBeTrue()
-        ->and($awarded('chartered'))->toBeTrue();
 });
 
 it('pins host bulletins on scheduled games and epilogues on finished one-shots', function () {

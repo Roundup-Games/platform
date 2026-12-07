@@ -31,6 +31,11 @@ use Illuminate\Database\Eloquent\Collection;
 */
 
 beforeEach(function () {
+    // The seed writes three hubs with fixed slugs and OSM ids, and their
+    // cells: fixed registry keys, so this file takes the city lock
+    // (serializeCityRegistryWrites, tests/Pest.php).
+    serializeCityRegistryWrites();
+
     seedDemoGameSystems();
 });
 

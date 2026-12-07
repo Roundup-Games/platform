@@ -301,7 +301,7 @@ Alpine.js transitions: `ease-out duration-150` enter, `ease-in duration-100` lea
 
 **Icon font:** Material Symbols Outlined (self-hosted subset)
 
-**Subset strategy:** Only icons used in templates are included (~160KB vs 1.1MB full). Managed via `config/fonts.php` and rebuilt with `build-tools/subset-icons.sh`.
+**Subset strategy:** Only icons the code uses are included (72 KB vs 3.9 MB full). Managed via `config/fonts.php` and rebuilt with `build-tools/subset-icons.sh`. `php artisan fonts:audit` reads every icon position (a span, a component attribute, an argument), fails when an icon would not render, and runs with the test suite.
 
 **Icon usage:** `<span class="material-symbols-outlined" aria-hidden="true">icon_name</span>`
 

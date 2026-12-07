@@ -41,7 +41,9 @@ uses(CapturesLogRecords::class);
  * Holds (badge_user rows) for one registry key.
  */
 // Badge-fixture serialization: see serializeBadgeDefinitionWrites() in tests/Pest.php.
+// then the city lock: the seed writes three hubs with fixed slugs and OSM ids.
 beforeEach(fn () => serializeBadgeDefinitionWrites());
+beforeEach(fn () => serializeCityRegistryWrites());
 
 function demoCohortHoldsFor(string $key): int
 {

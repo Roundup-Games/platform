@@ -395,7 +395,7 @@ class DashboardDiscoveryService
             'community_builder',
             'profile.dashboard_story_community_builder',
             'profile.dashboard_story_community_builder_desc',
-            'users',
+            'groups',
             $lastHosted?->date_time,
         );
     }

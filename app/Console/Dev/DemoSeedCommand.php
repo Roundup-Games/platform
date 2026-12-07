@@ -1119,23 +1119,36 @@ class DemoSeedCommand extends Command
     }
 
     /**
-     * Raise this process's memory limit to what the seed needs, so
-     * "php artisan demo:seed" works at its default scale without a custom
-     * php.ini. A higher limit is left as it is, and so is "unlimited".
+     * The memory limit to raise this run to when PHP gave it less than the
+     * seed needs ("128M", PHP's default, is not enough for the default
+     * scale): so that "php artisan demo:seed" works without a custom
+     * php.ini. A higher limit is left as it is, and so is "unlimited" —
+     * both give null.
      */
+    public static function memoryLimitToRaise(string $current): ?string
+    {
+        $currentBytes = self::iniBytes(strtoupper(trim($current)));
+        $needed = self::iniBytes(self::MEMORY_NEEDED);
+
+        if ($needed === null || $currentBytes === null || $currentBytes >= $needed) {
+            return null;
+        }
+
+        return self::MEMORY_NEEDED;
+    }
+
     private function raiseMemoryLimit(): void
     {
         $current = strtoupper(trim(ini_get('memory_limit')));
-        $needed = self::iniBytes(self::MEMORY_NEEDED);
-        $currentBytes = self::iniBytes($current);
+        $raiseTo = self::memoryLimitToRaise($current);
 
-        if ($needed === null || $currentBytes === null || $currentBytes >= $needed) {
+        if ($raiseTo === null) {
             return;
         }
 
-        ini_set('memory_limit', self::MEMORY_NEEDED);
+        ini_set('memory_limit', $raiseTo);
 
-        $this->line('Memory limit raised from '.$current.' to '.self::MEMORY_NEEDED.' for this run; the default scale needs about 165 MB.');
+        $this->line('Memory limit raised from '.$current.' to '.$raiseTo.' for this run; the default scale needs about 165 MB.');
     }
 
     /**

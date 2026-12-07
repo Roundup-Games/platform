@@ -118,7 +118,7 @@ Tag critical-path tests with `->group('smoke')` (see [CONTRIBUTING.md](CONTRIBUT
 
 ## Deployment
 
-**Frontend assets:** `composer deploy:assets` — subsets the Material Symbols icon font (only glyphs actually used; rebuild after adding icons, or run `php artisan fonts:audit --fix`) and builds via Vite.
+**Frontend assets:** `composer deploy:assets` — subsets the Material Symbols icon font (only glyphs actually used) and builds via Vite. After adding an icon: `php artisan fonts:audit --fix` registers it in `config/fonts.php`, then this rebuilds the font. The test suite fails while an icon is unregistered or the font is behind the list.
 
 **CDN:** public pages are edge-cached at Cloudflare; cache rules are derived from Laravel routes and synced with `composer deploy:cdn` (needs `CF_ZONE_ID` + `CF_API_TOKEN`). Authenticated traffic always bypasses cache.
 

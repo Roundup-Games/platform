@@ -93,7 +93,9 @@ use Illuminate\Support\Facades\DB;
  * lookup), so each file carries its own.
  */
 // Badge-fixture serialization: see serializeBadgeDefinitionWrites() in tests/Pest.php.
+// then the city lock: the seed writes three hubs with fixed slugs and OSM ids.
 beforeEach(fn () => serializeBadgeDefinitionWrites());
+beforeEach(fn () => serializeCityRegistryWrites());
 
 function sweepBudgetHoldsFor(string $key): int
 {

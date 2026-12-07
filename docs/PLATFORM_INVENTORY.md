@@ -691,7 +691,7 @@ Three-tier scoped RBAC via `ScopedRoleService`:
 | `anonymize:stale-invite-emails` | Privacy: anonymize old invite emails |
 | `exports:prune` | Delete expired GDPR export ZIPs |
 | `i18n:check` / `i18n:dead-strings` / `i18n:missing` | Translation integrity, dead keys, missing keys |
-| `fonts:audit` | Audit icon usage vs config |
+| `fonts:audit` | Audit icons: fails when one would not render (`--fix` registers the missing ones, `--list` feeds the font build) |
 | `posthog:test-event` | Test PostHog connectivity (non-production only) |
 
 One-off migration/backfill commands (`locations:backfill-slugs`, `users:backfill-slugs`,

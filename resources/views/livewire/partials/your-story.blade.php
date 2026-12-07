@@ -6,7 +6,7 @@
     $hasCards = count($milestoneCards) > 0;
     $iconStyles = [
         'trophy' => 'bg-primary/10 text-primary',
-        'users' => 'bg-secondary/10 text-secondary',
+        'groups' => 'bg-secondary/10 text-secondary',
         'menu_book' => 'bg-tertiary/10 text-tertiary',
         'star' => 'bg-primary/10 text-primary',
         'explore' => 'bg-secondary/10 text-secondary',

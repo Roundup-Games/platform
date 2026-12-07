@@ -289,21 +289,42 @@ function seedRoles()
  * constants are the provisioning contract. Shared by DemoCohortProofTest and
  * DemoSeedCommandTest (defined here so --parallel workers in either file see
  * it; the two files previously carried identical copies).
+ *
+ * On a connection of its own the rows are committed rather than part of the
+ * test's transaction, which a process the test starts can see. Returns the
+ * slugs it created, for the caller to remove. Never call it on both the
+ * default connection and such a connection in one test: the committed insert
+ * then waits on the transaction's uncommitted row with the same unique slug
+ * for as long as the transaction lives (the life of the test).
+ *
+ * @return list<string>
  */
-function seedDemoGameSystems()
+function seedDemoGameSystems(?string $connection = null)
 {
+    $created = [];
+
+    $write = function (array $attributes, array $values) use ($connection, &$created): void {
+        $system = GameSystem::on($connection ?? config('database.default'))->firstOrCreate($attributes, $values);
+
+        if ($system->wasRecentlyCreated) {
+            $created[] = $system->slug;
+        }
+    };
+
     foreach (DemoSeedCommand::BOARD_GAME_SLUGS as $slug => $meta) {
-        GameSystem::firstOrCreate(
+        $write(
             ['slug' => $slug],
             ['type' => 'boardgame', 'name' => ['en' => ucfirst((string) $slug)], 'min_players' => $meta['min'], 'max_players' => $meta['max'], 'average_play_time' => $meta['dur']],
         );
     }
     foreach (DemoSeedCommand::TTRPG_SLUGS as $slug => $meta) {
-        GameSystem::firstOrCreate(
+        $write(
             ['slug' => $slug],
             ['type' => 'ttrpg', 'name' => ['en' => ucfirst((string) $slug)], 'min_players' => $meta['min'], 'max_players' => $meta['max']],
         );
     }
+
+    return $created;
 }
 
 /**

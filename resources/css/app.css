@@ -232,8 +232,8 @@ dialog#livewire-error::backdrop {
 @layer utilities {
   /* ── Self-hosted fonts ────────────────────────────────────────────────────────
  * Inter (body) and Noto Serif (headings) are self-hosted to eliminate cross-
- * origin requests from the critical path. Material Symbols remain on Google
- * Fonts CDN with icon subsetting (see config/fonts.php).
+ * origin requests from the critical path. Material Symbols are self-hosted
+ * too, as a subset built from config/fonts.php (the @font-face below).
  *
  * Fallback font-faces with matched metrics prevent CLS during font swap.
  * Metrics tuned via font-style-matcher to minimize visual shift.

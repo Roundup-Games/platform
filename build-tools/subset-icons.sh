@@ -9,7 +9,11 @@
 #
 # Reads icon names from:
 #   1. config/fonts.php (canonical list)
-#   2. Static scan of templates (catches additions not yet in config)
+#   2. php artisan fonts:audit --list (every icon the code uses)
+#
+# Writes, beside the font, a manifest of the icons it verified
+#   resources/fonts/material-symbols-subset.icons.json
+# so the test suite can tell an icon that is in the list but not in the font.
 #
 # Produces:
 #   public/fonts/material-symbols-subset.woff2
@@ -81,23 +85,14 @@ CONFIG_ICONS=$(php -r "
     echo implode(chr(10), \$icons['material_symbols'] ?? []);
 " 2>/dev/null || echo "")
 
-# 2. From static scan of Blade templates, PHP enums, and JS files
-#    Covers: simple spans, spans with Blade {{ }} expressions, enum match arms,
-#    PHP arrays.
-SCAN_ICONS=$(
-    # Simple Blade spans (icon text directly after >)
-    rg -o 'material-symbols-outlined[^>]*>([a-z_0-9]+)<' resources/views/ --no-filename -r '$1' 2>/dev/null || true
-    # Blade spans with {{ }} expressions before the closing >
-    rg -o 'material-symbols-outlined.*?\}\}>([a-z_0-9]+)<' resources/views/ --no-filename -r '$1' 2>/dev/null || true
-    # Enum return statements: return 'icon_name'
-    rg -o "return '([a-z_0-9]+)'" app/Enums/ --no-filename -r '$1' 2>/dev/null || true
-    # Enum match arms: self::Variant => 'icon_name'
-    rg -o "self::\w+\s*=>\s*'([a-z_0-9]+)'" app/Enums/ --no-filename -r '$1' 2>/dev/null || true
-    # PHP arrays: 'icon' => 'icon_name' (in app/ and config/)
-    rg -o "'icon'\s*=>\s*'([a-z_0-9]+)'" app/ config/ -r '$1' --no-filename 2>/dev/null || true
-    # JS inline icon spans
-    rg -o 'material-symbols-outlined[^>]*>([a-z_0-9]+)<' resources/js/ --no-filename -r '$1' 2>/dev/null || true
-)
+# 2. From the audit, which reads every icon position the same way the test
+#    suite does (an argument, a component attribute, a script property, a
+#    span). Until 2026-12-07 this was a narrower text scan of its own, so an
+#    icon the audit could see and this scan could not was left out of the
+#    font unless someone registered it by hand. Without a bootable
+#    application (an image build, where the toolchain is absent anyway) this
+#    is empty and the list alone counts.
+SCAN_ICONS=$(php artisan fonts:audit --list 2>/dev/null || echo "")
 
 # Combine and deduplicate
 RAW_ICONS=$(echo -e "${CONFIG_ICONS}\n${SCAN_ICONS}" | sort -u | sed '/^$/d')
@@ -138,6 +133,7 @@ cat > "$SUBSET_SCRIPT" << 'PYTHON_SCRIPT'
 
 import sys
 import os
+import json
 
 # Add venv to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.venv', 'lib'))
@@ -409,6 +405,13 @@ def main():
     if missing:
         print(f"  WARNING: {len(missing)} icons missing ligatures: {missing}")
         return 1
+
+    # What this font can render, committed with it: the test suite checks that
+    # every registered icon is in it, so an icon added to the list without a
+    # rebuild cannot reach production as plain text.
+    with open(os.path.splitext(output_font)[0] + '.icons.json', 'w') as manifest:
+        json.dump({'icons': sorted(icon_names)}, manifest, indent=2)
+        manifest.write('\n')
     
     # Report axes
     if 'fvar' in font3:
@@ -448,6 +451,7 @@ echo "  Original: ${ORIG_SIZE} bytes ($(( ORIG_SIZE / 1024 )) KB)"
 echo "  Subset:   ${NEW_SIZE} bytes ($(( NEW_SIZE / 1024 )) KB)"
 echo "  Saved:    ${SAVED} bytes (${PCT}% reduction)"
 echo "  Output:   $OUTPUT_FONT"
+echo "  Manifest: ${OUTPUT_FONT%.*}.icons.json"
 
 # ── Audit: check for icons used in code but not in config ───────────────────
 if [[ -n "$CONFIG_ICONS" ]]; then

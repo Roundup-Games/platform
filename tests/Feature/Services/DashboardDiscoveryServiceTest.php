@@ -538,7 +538,8 @@ class DashboardDiscoveryServiceTest extends TestCase
 
         $communityBuilder = collect($cards)->firstWhere('key', 'community_builder');
         $this->assertNotNull($communityBuilder);
-        $this->assertEquals('users', $communityBuilder['icon']);
+        // The font family has no "users" icon; the card's people are "groups".
+        $this->assertEquals('groups', $communityBuilder['icon']);
     }
 
     public function test_milestone_cards_no_community_builder_with_fewer_than_5(): void
