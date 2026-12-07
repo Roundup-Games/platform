@@ -1,7 +1,8 @@
-<?php>
+<?php
 
 use App\Models\User;
 use Database\Seeders\MembershipTypeSeeder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -13,7 +14,10 @@ use Illuminate\Support\Facades\DB;
 | which 80% carry a recap; Chartered reads a countersigned charter. Neither
 | could appear in a demo before 2026-12-07. The test has a file of its own
 | because it is the only story that runs the badge sweep, and so the only
-| one that holds the badge-definition lock while a long sweep runs.
+| one that holds the badge-definition lock while a long sweep runs: about
+| two minutes at this scale, with every test that writes a badge definition
+| waiting. It therefore runs with the nightly group, as the other sweep
+| proofs do, and not in the parallel phase.
 |
 | Locks in the order tests/Pest.php defines them: badges (the sweep writes
 | the badge definitions), then cities (the seed writes three hubs with
@@ -41,13 +45,13 @@ afterEach(function () {
     $this->artisan('demo:teardown', ['--force' => true])->assertSuccessful();
 });
 
-/** @return \Illuminate\Database\Eloquent\Collection<string, User> */
+/** @return Illuminate\Database\Eloquent\Collection<string, User> */
 function demoBadgeUsers()
 {
     return User::where('email', 'like', '%@example.org')->get();
 }
 
-/** @return \Illuminate\Support\Collection<int, string> */
+/** @return Collection<int, string> */
 function demoBadgeCampaignIds()
 {
     return DB::table('campaigns')->whereIn('owner_id', demoBadgeUsers()->pluck('id'))->pluck('id');

@@ -164,6 +164,7 @@ uses()->group('ddl-serial')->in('Feature/Migrations');
 */
 uses()->group('nightly')->in(
     'Feature/Console/DemoSeedCommandTest.php',
+    'Feature/Console/DemoSeedBadgesTest.php',
     'Feature/Console/DemoEnvironmentGuardTest.php',
     'Feature/Badges/DemoCohortProofTest.php',
     'Feature/Services/BggSyncTest.php',

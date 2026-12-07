@@ -127,6 +127,7 @@ deferred_paths=(
     app/Support/Scheduling
     resources/views/filament
     tests/Feature/Console/DemoSeedCommandTest.php
+    tests/Feature/Console/DemoSeedBadgesTest.php
     tests/Feature/Console/DemoEnvironmentGuardTest.php
     tests/Feature/Badges/DemoCohortProofTest.php
     tests/Feature/Services/BggSyncTest.php

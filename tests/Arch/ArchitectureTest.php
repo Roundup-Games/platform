@@ -318,6 +318,29 @@ it('every nightly-bound file is reachable through the nightly group', function (
         .($unreachable === [] ? '' : "\n".implode("\n", $unreachable)));
 });
 
+it('every test file begins with a PHP open tag, so the runner registers its tests', function () {
+    $printedAsText = [];
+
+    foreach (Finder::create()->in(dirname(__DIR__))->name('*.php')->files() as $file) {
+        // Only the head is tokenized: the first token is all that is judged.
+        $tokens = token_get_all(substr((string) file_get_contents($file->getPathname()), 0, 512));
+        $index = 0;
+
+        // A byte-order mark or whitespace before the tag is printed, but costs no tests.
+        while (isset($tokens[$index]) && is_array($tokens[$index]) && $tokens[$index][0] === T_INLINE_HTML && trim($tokens[$index][1], "\xEF\xBB\xBF \t\n\r") === '') {
+            $index++;
+        }
+
+        if (! isset($tokens[$index]) || ! is_array($tokens[$index]) || $tokens[$index][0] !== T_OPEN_TAG) {
+            $printedAsText[] = $file->getRelativePathname();
+        }
+    }
+
+    expect($printedAsText)->toBe([], 'Test files that do not begin with a PHP open tag are printed as text and register no tests. The runner '
+        .'still exits 0, so the file counts as green while none of its tests ran. A usual cause is "<?php>" in place of "<?php". '
+        .($printedAsText === [] ? '' : "\n".implode("\n", $printedAsText)));
+});
+
 /**
  * The repo-relative paths whose change triggers the deferred test groups —
  * parsed from either lockstep source. ci.yml carries them on one `git diff
