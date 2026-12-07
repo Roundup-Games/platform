@@ -64,38 +64,79 @@ describe('format_date — Edge cases', function () {
     });
 });
 
-describe('format_currency — locale-aware', function () {
-    it('format_currency formats amount correctly per locale', function (string $locale, int $amount, bool $inCents, string $expected) {
+describe('format_currency — the platform\'s currency, written the locale\'s way', function () {
+    it('format_currency writes the amount in the platform\'s currency, the way the locale writes figures', function (string $locale, int $amount, bool $inCents, string $expected) {
         if ($locale !== 'en') {
             App::setLocale($locale);
         }
+
+        // A dataset is built before the application of any test exists, so a
+        // translated label is resolved here, not written into the dataset.
+        $expected = str_starts_with($expected, 'common.')
+            ? __($expected, [], $locale)
+            : $expected;
+
         expect(format_currency($amount, $inCents))->toBe($expected);
     })->with([
-        // English locale
-        ['en', 500,    true,  '$5.00'],
-        ['en', 5,      false, '$5.00'],
-        ['en', 0,      true,  'Free'],
-        ['en', 0,      false, 'Free'],
-        ['en', 99,     true,  '$0.99'],
-        ['en', 123456, true,  '$1,234.56'],
-        // German locale
-        ['de', 500,    true,  '5,00 €'],
-        ['de', 5,      false, '5,00 €'],
-        ['de', 0,      true,  'Kostenlos'],
-        ['de', 0,      false, 'Kostenlos'],
-        ['de', 99,     true,  '0,99 €'],
-        ['de', 123456, true,  '1.234,56 €'],
+        // English: the sign before the amount, a point as the decimal mark.
+        'en, cents' => ['en', 500, true, '€5.00'],
+        'en, whole units' => ['en', 5, false, '€5.00'],
+        'en, free' => ['en', 0, true, 'common.price_free'],
+        'en, free, whole units' => ['en', 0, false, 'common.price_free'],
+        'en, a small amount' => ['en', 99, true, '€0.99'],
+        'en, thousands' => ['en', 123456, true, '€1,234.56'],
+        // German: the sign after the amount, a comma as the decimal mark.
+        'de, cents' => ['de', 500, true, '5,00 €'],
+        'de, whole units' => ['de', 5, false, '5,00 €'],
+        'de, free' => ['de', 0, true, 'common.price_free'],
+        'de, free, whole units' => ['de', 0, false, 'common.price_free'],
+        'de, a small amount' => ['de', 99, true, '0,99 €'],
+        'de, thousands' => ['de', 123456, true, '1.234,56 €'],
     ]);
+
+    it('format_currency shows the same amount in the same currency to an English and a German reader', function () {
+        // The platform charges in euros. An English page used to show the same
+        // amount in dollars, because the sign followed the reader's language.
+        expect(format_currency(950))->toBe('€9.50');
+
+        App::setLocale('de');
+
+        expect(format_currency(950))->toBe('9,50 €');
+    });
+
+    it('format_currency takes its currency from the one setting the platform charges in', function () {
+        config(['cashier.currency' => 'CHF']);
+
+        expect(currency_symbol())->toBe('CHF')
+            ->and(format_currency(500))->toBe('CHF 5.00');
+
+        App::setLocale('de');
+
+        expect(format_currency(500))->toBe('5,00 CHF');
+    });
+
+    it('format_currency keeps a cent and a round amount', function () {
+        expect(format_currency(1, true))->toBe('€0.01')
+            ->and(format_currency(1000, true))->toBe('€10.00');
+    });
 });
 
-describe('format_currency — Edge cases', function () {
-    test('format_currency handles amount of 1 cent', function () {
-        expect(format_currency(1, true))->toBe('$0.01');
+describe('currency — the platform\'s default', function () {
+    it('is the euro: every amount on the platform is in euros unless the setting says otherwise', function () {
+        expect(config('cashier.currency'))->toBe('EUR')
+            ->and(currency_symbol())->toBe('€');
     });
 
-    test('format_currency handles whole dollar amount', function () {
-        expect(format_currency(1000, true))->toBe('$10.00');
-    });
+    it('stays the euro when the setting is empty, missing or written in lower case', function (mixed $setting) {
+        config(['cashier.currency' => $setting]);
+
+        expect(currency_code())->toBe('EUR')
+            ->and(currency_symbol())->toBe('€');
+    })->with([
+        'empty' => [''],
+        'missing' => [null],
+        'lower case' => ['eur'],
+    ]);
 });
 
 describe('to_string_id — identifier coercion', function () {

@@ -48,6 +48,6 @@ class MembershipType extends Model
 
     public function formattedPrice(): string
     {
-        return '$'.number_format($this->price_cents / 100, 2);
+        return format_currency($this->price_cents);
     }
 }

@@ -134,7 +134,7 @@ German articles agree with gender; `:entity`/`:name` placeholders don't carry on
 - **Quotes:** German low-high „…“ in DE copy (EN uses its own — §1.4). For placeholders inside quotes, use the German pair around the placeholder: „:entity“.
 - **Ellipsis:** the … character, never "...".
 - **Dashes [style ruling]:** parenthetical/interrupting dashes are **— (em dash, with spaces)** in both locales, corpus-wide — the corpus already runs 207 (en) / 196 (de) em dashes vs a handful of en dashes, so this ratifies dominance and ends the mixed-within-one-file drift. **– (en dash, no spaces) is only for numeric/letter ranges:** 1–5, 24–48 Stunden, A–Z, 14:00–18:00 Uhr.
-- **Numbers & units:** thin (non-breaking) space between number and unit — **20 km**, 5 MB. Decimal comma. Currency after the amount with space: **5,00 €**.
+- **Numbers & units:** thin (non-breaking) space between number and unit — **20 km**, 5 MB. Decimal comma. Currency after the amount with space: **5,00 €**. In English the sign comes first, with a decimal point: **€9.50**. The currency is the platform's, never the reader's language — there are no dollar amounts; an amount in code or a template goes through `format_currency()`.
 - **Times:** 24-hour clock, always with **Uhr** after a bare time: "Morgen um 19:00 Uhr"; ranges keep the en dash ("14:00–18:00 Uhr").
 - **Plural of loanwords:** follow corpus canon — "Communitys" (not "Communities") where the glossary/corpus has ruled; don't re-latinize ad hoc.
 - **Legal citations stay current:** §5 DDG (not §5 TMG), §18 Abs. 2 MStV (not §55 RStV) — both locales (S04/S05 sweep).

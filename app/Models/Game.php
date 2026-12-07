@@ -869,7 +869,7 @@ class Game extends Model implements HasMedia, TicketSubject
                 $event->offers(
                     (new Offer)
                         ->price($this->price)
-                        ->priceCurrency('EUR')
+                        ->priceCurrency(currency_code())
                         ->availability('InStock')
                 );
             }

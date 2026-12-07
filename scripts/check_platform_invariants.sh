@@ -84,6 +84,12 @@
 #                                 columns are $fillable for the factory
 #                                 state, so a stray write is a grep, not
 #                                 a type (D351, M086)
+#   INV-20 currency sign          -> an amount is written by
+#                                 format_currency() and a label's sign is
+#                                 currency_symbol(), both reading the one
+#                                 currency in config/cashier.php; '$', '€'
+#                                 or 'USD' is never a string of its own in
+#                                 code, a view, a script or a translation
 #
 # Scope: app/, resources/, routes/, tests/ as noted per check. Patterns use
 # fixed strings where possible (grep -F) to stay bash-safe.
@@ -503,6 +509,32 @@ if [ -z "$home_writes" ]; then
     pass "INV-19 home-area columns written only in HomeAreaService / UserAnonymizationService"
 else
     fail "INV-19 home-area column written outside HomeAreaService / UserAnonymizationService: $(echo "$home_writes" | tr '\n' ' '). A member's position is HomeAreaService's to write (setHub / setNeighborhood / clear / moveHub); anonymisation clears it; the factory state lives in database/factories."
+fi
+
+# --- INV-20: a currency sign is written in one place only --------------------
+# The platform has one currency (config/cashier.php). An amount is written by
+# format_currency(), and a sign by currency_symbol(). A sign written into code
+# or a template decides the currency of an amount where it is shown, and the
+# page then disagrees with what is charged: until 2026-12-07 an English page
+# showed a euro fee in dollars, because the sign followed the reader's
+# language. Policed: '$', '€' or 'USD' as a string of its own anywhere in
+# app/, the views, the scripts and the translations, except its one home; and
+# a dollar before a figure in the views, the scripts and the translations
+# (app/ is left out of that one: there "$1" is a regular-expression
+# replacement). Comment lines are not policed, as INV-15 does not police them.
+# Waivers: none. The one home is the sign table in app/helpers.php.
+currency_home_re='^app/helpers\.php:'
+currency_sign_re="['\"](\\$|€|USD)['\"]"
+currency_comment_re=':[0-9]+:[[:space:]]*(//|\*|/\*|#|\{--)'
+currency_hits=$(grep -rnE "$currency_sign_re" app/ resources/views/ resources/js/ lang/ --include='*.php' --include='*.js' 2>/dev/null \
+    | grep -vE "$currency_home_re" \
+    | grep -vE "$currency_comment_re")
+currency_copy_hits=$(grep -rnE '\$[[:space:]]?[0-9]' resources/views/ resources/js/ lang/ --include='*.php' --include='*.js' 2>/dev/null \
+    | grep -vE "$currency_comment_re")
+if [ -z "$currency_hits" ] && [ -z "$currency_copy_hits" ]; then
+    pass "INV-20 currency sign written only by currency_symbol(); amounts by format_currency()"
+else
+    fail "INV-20 currency sign hard-coded: $(echo "$currency_hits $currency_copy_hits" | tr '\n' ' '). An amount goes through format_currency() and a label's sign through currency_symbol(): the currency is the platform's (config/cashier.php), never a reader's language."
 fi
 
 # --- Summary ----------------------------------------------------------------

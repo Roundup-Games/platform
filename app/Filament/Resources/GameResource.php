@@ -159,7 +159,7 @@ class GameResource extends Resource
                             ->schema([
                                 TextInput::make('price')
                                     ->numeric()
-                                    ->prefix('$')
+                                    ->prefix(currency_symbol())
                                     ->step(0.01)
                                     ->default(0),
                                 Select::make('language')

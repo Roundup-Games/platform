@@ -294,12 +294,48 @@ if (! function_exists('format_date')) {
 }
 
 /**
- * Format a monetary value according to the current app locale.
+ * The currency of the platform, as its ISO code: the one every amount is in
+ * and is charged in (config/cashier.php).
+ */
+if (! function_exists('currency_code')) {
+    function currency_code(): string
+    {
+        $currency = config('cashier.currency');
+
+        // An unset or malformed setting falls back to the platform's default.
+        return is_string($currency) && $currency !== '' ? strtoupper($currency) : 'EUR';
+    }
+}
+
+/**
+ * The sign of the platform's currency (€ for EUR), for where an amount is
+ * labelled rather than formatted. A currency without a sign here is shown
+ * by its code, which is never wrong; a sign is added only when the platform
+ * takes that currency.
+ */
+if (! function_exists('currency_symbol')) {
+    function currency_symbol(): string
+    {
+        $signs = [
+            'EUR' => '€',
+        ];
+
+        return $signs[currency_code()] ?? currency_code();
+    }
+}
+
+/**
+ * Format a monetary value in the platform's currency.
+ *
+ * The currency belongs to the amount, not to the reader: an event fee, a
+ * game price and a membership plan are all in the one currency the platform
+ * charges in. The reader's language decides only how the figure is written:
+ * where the sign goes, and which mark is the decimal one.
  *
  * Zero values show "Free" / translated equivalent via __().
  *
- * @param  int|float  $amount  The amount to format (cents when $inCents=true, whole currency when false).
- * @param  bool  $inCents  True for event fees (stored as cents), false for game/campaign prices (stored as float dollars).
+ * @param  int|float  $amount  The amount to format (cents when $inCents=true, whole units when false).
+ * @param  bool  $inCents  True for event fees and membership prices (stored as cents), false for game and campaign prices (stored as whole units).
  */
 if (! function_exists('format_currency')) {
     function format_currency(int|float $amount, bool $inCents = true): string
@@ -310,17 +346,20 @@ if (! function_exists('format_currency')) {
             return __('common.price_free');
         }
 
-        $locale = app()->getLocale();
+        $sign = currency_symbol();
+        // A currency shown by its code is a word, and takes a space.
+        $gap = $sign === currency_code() ? ' ' : '';
 
-        // European locales use comma decimal, period thousands, € suffix
-        $europeanLocales = ['de', 'fr', 'es', 'it', 'nl', 'pt', 'pl', 'cs', 'ru'];
+        // Languages that write the currency after the amount, with a comma
+        // as the decimal mark.
+        $trailingSign = ['de', 'fr', 'es', 'it', 'nl', 'pt', 'pl', 'cs', 'ru'];
 
-        if (in_array($locale, $europeanLocales, true)) {
-            return number_format($value, 2, ',', '.').' €';
+        if (in_array(app()->getLocale(), $trailingSign, true)) {
+            return number_format($value, 2, ',', '.').' '.$sign;
         }
 
-        // English and other locales: $ prefix, period decimal
-        return '$'.number_format($value, 2);
+        // English and the rest: the sign first, a point as the decimal mark.
+        return $sign.$gap.number_format($value, 2);
     }
 }
 

@@ -94,7 +94,7 @@ class CampaignResource extends Resource
                                 TextInput::make('price_per_session')
                                     ->label('Price per Session')
                                     ->numeric()
-                                    ->prefix('$')
+                                    ->prefix(currency_symbol())
                                     ->step(0.01)
                                     ->default(0),
                             ]),

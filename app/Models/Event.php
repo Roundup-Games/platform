@@ -605,7 +605,7 @@ class Event extends Model implements HasMedia
                 $event->offers(
                     (new Offer)
                         ->price($fee)
-                        ->priceCurrency('EUR')
+                        ->priceCurrency(currency_code())
                         ->availability('InStock')
                 );
             }
