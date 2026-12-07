@@ -424,7 +424,13 @@ function fanOutWorkerDatabase(string $host, int $port, int $token): string
 // predates its own process (a stale file from a hard-killed prior run points
 // at a container this run's primary is about to prune — the mass-failure
 // signature of 2026-10-31: ~7 of 8 workers failed every DB test instantly).
-$workerStart = time();
+// The process's own start, not the moment this file is included: paratest
+// includes it when a worker is given its first test file, so a worker first
+// used more than two seconds after the primary had published never saw the
+// cache file as fresh, waited out its 150 s and took the whole run down with
+// it (two pre-push runs on 2026-12-07; the primary publishes about ten
+// seconds in).
+$workerStart = (int) floor((float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? time()));
 
 if ($isParallel) {
     if ($isPrimary) {
