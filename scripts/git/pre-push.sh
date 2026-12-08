@@ -185,20 +185,63 @@ suite_log="$(mktemp "${TMPDIR:-/tmp}/prepush-suite.XXXXXX")"
 # (fail-safe: unresolvable refs run it); the deferred nightly group runs
 # only when its app-side paths changed (same fail-safe). Both extra phases
 # append to the same suite log; any red phase blocks the push.
+# The wall clock (2026-12-07): a phase still running after
+# PRE_PUSH_SUITE_TIMEOUT seconds (5400 — an hour and a half — unless set; 0
+# turns it off) is stopped with everything it started, and counts as red. A
+# test waiting on something that never comes otherwise holds this hook, and
+# the push with it, until somebody notices: one ran for nine hours. The
+# tests bound their own lock waits (tests/bootstrap.php); the clock is for
+# every other way of waiting.
+suite_timeout="${PRE_PUSH_SUITE_TIMEOUT:-5400}"
+if [[ ! "$suite_timeout" =~ ^[0-9]+$ ]]; then
+    printf "${RED}⛔ PRE_PUSH_SUITE_TIMEOUT must be a number of seconds, not %s${RST}\n\n" "$suite_timeout"
+    exit 1
+fi
+deadline_script="$(cd "$(dirname "$0")" && pwd)/../run-with-deadline.sh"
+
+# One phase of the suite under the clock: the phase's own status, or 124
+# when the clock stopped it. stdin is detached and the output goes where the
+# caller sends it.
+suite_phase() {
+    bash "$deadline_script" "$suite_timeout" "$@" < /dev/null
+}
+
 suite_green=1
-if APP_DEBUG=true vendor/bin/pest --ci --parallel --compact --exclude-group=ddl-serial --exclude-group=nightly \
-    > "$suite_log" 2>&1 < /dev/null; then
+suite_stopped=''
+
+if APP_DEBUG=true suite_phase vendor/bin/pest --ci --parallel --compact --exclude-group=ddl-serial --exclude-group=nightly \
+    > "$suite_log" 2>&1; then
     :
 else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+        suite_stopped='the parallel phase'
+    fi
     suite_green=0
 fi
 
 if [[ "$suite_green" == 1 && "$run_ddl_tail" == 1 ]]; then
-    vendor/bin/pest --ci --compact --group=ddl-serial >> "$suite_log" 2>&1 < /dev/null || suite_green=0
+    if suite_phase vendor/bin/pest --ci --compact --group=ddl-serial >> "$suite_log" 2>&1; then
+        :
+    else
+        status=$?
+        if [[ "$status" -eq 124 ]]; then
+            suite_stopped='the DDL tail'
+        fi
+        suite_green=0
+    fi
 fi
 
 if [[ "$suite_green" == 1 && "$run_deferred" == 1 ]]; then
-    vendor/bin/pest --ci --compact --group=nightly >> "$suite_log" 2>&1 < /dev/null || suite_green=0
+    if suite_phase vendor/bin/pest --ci --compact --group=nightly >> "$suite_log" 2>&1; then
+        :
+    else
+        status=$?
+        if [[ "$status" -eq 124 ]]; then
+            suite_stopped='the deferred (nightly-group) phase'
+        fi
+        suite_green=0
+    fi
 fi
 
 if [[ "$suite_green" == 1 ]]; then
@@ -209,8 +252,13 @@ if [[ "$suite_green" == 1 ]]; then
     exit 0
 fi
 
-printf "\n${RED}⛔ Test suite failed — push blocked (CI's Tests job fails on this too).${RST}\n"
-printf "${RED}   Fix locally and push again, or bypass once with: git push --no-verify${RST}\n\n"
+if [[ -n "$suite_stopped" ]]; then
+    printf "\n${RED}⛔ Suite stopped — %s was still running after %d min, and was stopped with everything it started.${RST}\n" "$suite_stopped" "$(( suite_timeout / 60 ))"
+    printf "${RED}   A test is waiting on something that never comes. Its last output is below; PRE_PUSH_SUITE_TIMEOUT sets the limit in seconds.${RST}\n\n"
+else
+    printf "\n${RED}⛔ Test suite failed — push blocked (CI's Tests job fails on this too).${RST}\n"
+    printf "${RED}   Fix locally and push again, or bypass once with: git push --no-verify${RST}\n\n"
+fi
 printf "    Last 60 lines of the suite log (%s):\n\n" "$suite_log"
 tail -n 60 "$suite_log"
 rm -f "$suite_log"

@@ -30,6 +30,11 @@ jobs:
   lint:
     name: Code Style (Pint)
     runs-on: ubuntu-latest
+    # Every job has a limit: a hung run otherwise holds the runner for
+    # GitHub's default six hours. This one takes 7 to 9 minutes (composer
+    # install), the four that follow less than one; the test and smoke jobs
+    # are bounded where they are defined.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -52,6 +57,7 @@ jobs:
   practices:
     name: Eloquent Best Practices
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -95,6 +101,7 @@ jobs:
     # plain grep — no ripgrep, no vendor install needed.
     name: Platform Invariants
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -104,6 +111,7 @@ jobs:
   stan:
     name: Static Analysis (Larastan)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -152,6 +160,7 @@ jobs:
   i18n:
     name: Translation Integrity (i18n:check)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -188,6 +197,11 @@ jobs:
   test:
     name: Tests (Pest)
     runs-on: ubuntu-latest
+    # The job takes 14 to 28 minutes; without a limit a hung run holds the
+    # runner for GitHub's default six hours (the nightly workflow has bounded
+    # its full suite at 45 since it was written). The tests bound their own
+    # lock waits (tests/bootstrap.php); this is for every other way of hanging.
+    timeout-minutes: 60
 
     # No database service container: tests/bootstrap.php starts an ephemeral
     # testcontainers Postgres (the primary parallel worker owns it, siblings
@@ -330,6 +344,8 @@ jobs:
   smoke:
     name: Smoke (canon + raw strings)
     runs-on: ubuntu-latest
+    # The job takes about two minutes.
+    timeout-minutes: 15
 
     # No database service container: tests/bootstrap.php starts an ephemeral
     # testcontainers Postgres and migrates it — same rationale as the test

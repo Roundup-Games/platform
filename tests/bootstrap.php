@@ -386,6 +386,29 @@ function fanOutMaintenancePdo(string $host, int $port): PDO
     );
 }
 
+/**
+ * Bound the lock wait of every session the test role opens (2026-12-08).
+ *
+ * Postgres waits forever for a lock. A wait that never ends stops its runner
+ * — and under --parallel the workers queued behind it — with nothing left to
+ * say why: on 2026-12-07 a test held a unique key in its own transaction and
+ * inserted the same key from a second connection; the insert waited nine
+ * hours, until the process was killed by hand. With a limit the same wait
+ * fails in minutes, as "canceling statement due to lock timeout" (SQLSTATE
+ * 55P03), and the suite goes red naming the test.
+ *
+ * Five minutes, set on the role rather than on a connection: every session
+ * of the test role takes it at start — a worker's application connection, a
+ * side connection a test opens, a fan-out clone. Far above any wait a test
+ * makes on purpose: the registry locks in tests/Pest.php are held for
+ * seconds, the longest for about two minutes.
+ * TestSessionLockTimeoutTest holds this to both of its halves.
+ */
+function boundLockWaits(string $host, int $port): void
+{
+    fanOutMaintenancePdo($host, $port)->exec("ALTER ROLE test SET lock_timeout = '5min'");
+}
+
 function fanOutTemplateDatabase(string $host, int $port): void
 {
     $pdo = fanOutMaintenancePdo($host, $port);
@@ -476,6 +499,7 @@ if ($isParallel) {
         $host = $started->getHost();
         $port = $started->getFirstMappedPort();
 
+        boundLockWaits($host, $port);
         applyConnection($host, $port);
         runMigrations();
 
@@ -654,6 +678,7 @@ if ($isParallel) {
         fwrite(STDERR, "  Testcontainers: WARNING — pg_isready did not confirm after 15s\n");
     }
 
+    boundLockWaits($started->getHost(), $started->getFirstMappedPort());
     applyConnection($started->getHost(), $started->getFirstMappedPort());
     runMigrations();
 

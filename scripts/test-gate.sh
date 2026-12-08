@@ -25,6 +25,15 @@
 #     the same command, once, and its status is final. A notice on stderr
 #     marks the rerun, and the first run's output stays visible as evidence.
 #   - A run that died by a signal (status 128 or above) is never rerun.
+#   - A command still running at TEST_GATE_TIMEOUT seconds (5400 — an hour
+#     and a half — unless set; 0 turns the clock off) is stopped with
+#     everything it started, through scripts/run-with-deadline.sh, and the
+#     status is 124: the code `timeout` uses for a run that ran out of
+#     time. It is never rerun. Why (2026-12-07): a test waiting on
+#     something that never comes otherwise runs until somebody notices —
+#     one ran for nine hours. The database sessions of the tests bound
+#     their own lock waits (tests/bootstrap.php); the clock is for every
+#     other way of waiting.
 #   - Every other failure — assertions, order dependence, DDL deadlocks
 #     (SQLSTATE[40P01]), compile warnings, a command that was not found —
 #     exits with the first run's status and is never retried.
@@ -60,6 +69,14 @@ if [[ $# -eq 0 ]]; then
     exit 2
 fi
 
+# The wall clock, in seconds.
+deadline="${TEST_GATE_TIMEOUT:-5400}"
+if [[ ! "$deadline" =~ ^[0-9]+$ ]]; then
+    printf 'test-gate: TEST_GATE_TIMEOUT must be a number of seconds, not %s\n' "$deadline" >&2
+    exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+
 # mktemp with an explicit template: BSD (macOS, bash 3.2) and GNU both take
 # a path ending in X's, unlike their divergent `-t` forms.
 scratch="${TMPDIR:-/tmp}"
@@ -70,10 +87,11 @@ if ! capture=$(mktemp "${scratch}/test-gate.XXXXXXXX" 2>/dev/null); then
 fi
 trap 'unlink "$capture"' EXIT
 
-# One run of the command. stdin from /dev/null: a command that reads the
-# terminal must not hang on, or consume, the gate's input.
+# One run of the command, under the wall clock. stdin from /dev/null: a
+# command that reads the terminal must not hang on, or consume, the gate's
+# input.
 run_once() {
-    "$@" </dev/null >"$capture" 2>&1
+    bash "$here/run-with-deadline.sh" "$deadline" "$@" </dev/null >"$capture" 2>&1
     status=$?
     cat "$capture"
 }
@@ -84,6 +102,13 @@ run_once "$@"
 # signature: nothing failed, so there is nothing to rerun.
 if [[ "$status" -eq 0 ]]; then
     exit 0
+fi
+
+# A run the wall clock stopped is not a test result, and has nothing to
+# rerun: report it as it is.
+if [[ "$status" -eq 124 ]]; then
+    printf '\ntest-gate: stopped after %s s — the command was still running, and so was everything it started. A test is waiting on something that never comes; its last output is above. TEST_GATE_TIMEOUT sets the limit.\n\n' "$deadline" >&2
+    exit 124
 fi
 
 # A signal death (128 + signal number) is an interrupted run, not a test

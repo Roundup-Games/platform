@@ -720,6 +720,11 @@ function serializeBadgeDefinitionWrites(): void
  * wait on each other. A file that needs both calls them in the order they
  * are defined here (badges, then cities): two locks taken in opposite
  * orders deadlock.
+ *
+ * How long a waiter waits: five minutes, no longer. tests/bootstrap.php
+ * bounds the lock wait of every session of the test role
+ * (TestSessionLockTimeoutTest), so a lock held by a test that never ends
+ * fails the waiters — naming them — instead of stopping the suite.
  */
 function serializeCityRegistryWrites(): void
 {

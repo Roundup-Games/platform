@@ -16,6 +16,11 @@ use Symfony\Component\Process\Process;
 | nobody attending to do that rerun. The wrapper reruns its command once,
 | and only, on that signature; CI's clean-runner job stays the real gate.
 |
+| The wrapper also keeps the time (2026-12-07): a command still running at
+| TEST_GATE_TIMEOUT is stopped with everything it started, and the status is
+| 124 — the code `timeout` uses. A test waiting on something that never
+| comes otherwise runs until somebody notices; one ran for nine hours.
+|
 | The script is driven through Symfony Process with `bash -c` snippets that
 | count their own runs into a state file — no network, no database. Each
 | case names the environment variable that carries its state-file path,
@@ -104,6 +109,34 @@ it('runs a passing command once, echoes its output and exits 0', function () {
     expect(testGateRuns($stateFile))->toBe(1);
     expect($process->getOutput())->toBe("first line\nsecond line\n");
     expect($process->getErrorOutput())->toBe('');
+});
+
+it('stops a command that outlives the wall clock, once, and says so', function () {
+    $stateFile = $this->gateScratch.'.runs';
+
+    $process = runTestGate(
+        ['bash', '-c', countedRun('TEST_GATE_RUNS_HANGS', 'echo "started"; sleep 20')],
+        ['TEST_GATE_RUNS_HANGS' => $stateFile, 'TEST_GATE_TIMEOUT' => '1'],
+    );
+
+    expect($process->getExitCode())->toBe(124);
+    expect(testGateRuns($stateFile))->toBe(1);
+    expect($process->getOutput())->toBe("started\n");
+    expect($process->getErrorOutput())->toContain('stopped after 1 s');
+    expect($process->getErrorOutput())->not->toContain('rerunning once');
+});
+
+it('never reruns a run the wall clock stopped, even when its output carries the flake', function () {
+    $stateFile = $this->gateScratch.'.runs';
+
+    $process = runTestGate(
+        ['bash', '-c', countedRun('TEST_GATE_RUNS_HANGS_FLAKE', 'echo "'.testGateFlakeText().'"; sleep 20')],
+        ['TEST_GATE_RUNS_HANGS_FLAKE' => $stateFile, 'TEST_GATE_TIMEOUT' => '1'],
+    );
+
+    expect($process->getExitCode())->toBe(124);
+    expect(testGateRuns($stateFile))->toBe(1);
+    expect($process->getErrorOutput())->not->toContain('rerunning once');
 });
 
 it('never reruns a failure that is not the connection flake and exits with its own status', function (string $stateVar, string $body, int $exit) {
