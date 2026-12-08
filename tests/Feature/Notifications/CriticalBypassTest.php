@@ -96,6 +96,20 @@ function criticalBypassOpenBatch(User $recipient, string $kind, Game $game, Camp
 }
 
 /**
+ * The batches one recipient holds — counted as NotificationService looks
+ * them up, never over the whole table. Every parallel worker shares this
+ * database, so a batch another worker has committed is in an unscoped count
+ * too: for the moment before its sweep, a race test's winner row (2026-12-08,
+ * a full-gate run read 2 where this file expected 1).
+ */
+function criticalBypassBatchCount(User $recipient): int
+{
+    return NotificationBatch::where('recipient_type', $recipient->getMorphClass())
+        ->where('recipient_id', $recipient->getKey())
+        ->count();
+}
+
+/**
  * The buffered burst's category for one collision-batch kind (the ledger's
  * event_buffered row after the fixture runs).
  *
@@ -136,7 +150,7 @@ it('dispatches deadline-critical categories immediately while an open batch hold
 
     // 2. The open batch is untouched: still the single batch row, still
     //    one burst item, same window, still unprocessed.
-    expect(NotificationBatch::count())->toBe(1)
+    expect(criticalBypassBatchCount($host))->toBe(1)
         ->and($batch->refresh()->items()->count())->toBe(1)
         ->and($batch->closes_at->format('Y-m-d H:i:s'))->toBe($closesAt)
         ->and($batch->processed_at)->toBeNull();
@@ -261,7 +275,7 @@ it('never buffers a BatchedNotification, even while an open batch holds the same
     // (the flush path's own counter is 'flushed').
     expect($host->notifications()->where('type', BatchedNotification::class)->count())->toBe(1)
         ->and($host->notifications()->first()->data['type'])->toBe('participant_joined')
-        ->and(NotificationBatch::count())->toBe(1)
+        ->and(criticalBypassBatchCount($host))->toBe(1)
         ->and($batch->refresh()->items()->count())->toBe(1)
         ->and($batch->closes_at->format('Y-m-d H:i:s'))->toBe($closesAt)
         ->and($batch->processed_at)->toBeNull()

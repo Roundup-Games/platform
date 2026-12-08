@@ -508,7 +508,10 @@ afterAll(function (): void {
         }
     } catch (Throwable) {
         // Belt: the Testcontainers database dies with the pest process,
-        // and the key is per-run uuid-scoped — worst case is an orphan
-        // row in an ephemeral database, never a sibling-test collision.
+        // and the key is per-run uuid-scoped, so an orphan row here never
+        // collides by key. Until then it is in every sibling's unscoped
+        // count — the row is committed for the moment between the race
+        // and this sweep — so a sibling counts the batches of its own
+        // recipient (CriticalBypassTest's criticalBypassBatchCount).
     }
 });
