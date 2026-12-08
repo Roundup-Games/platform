@@ -7,9 +7,9 @@ use App\Models\BadgeUser;
 use App\Models\Campaign;
 use App\Models\Game;
 use App\Models\GameParticipant;
-use App\Models\GameSystem;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Tests\Helpers\ChildProcessDatabase;
 
 /*
 |--------------------------------------------------------------------------
@@ -180,22 +180,21 @@ it('raises the memory limit only when PHP gave it less than the seed needs', fun
 
 it('seeds at its default scale under PHP\'s default memory limit', function () {
     // The decision above, in a process of its own: a test worker is never
-    // given a lower limit than it already uses. The child inherits this
-    // test's database; it cannot see this test's transaction, so the game
-    // systems it needs are committed on a connection of their own. A dry
-    // run writes nothing.
-    //
-    // That is safe only because nothing in this test's own transaction holds
-    // those slugs (the game systems of the tests above live in theirs): a
-    // committed insert waits on an uncommitted row with the same unique key
-    // for as long as that transaction lives — here, the life of the test.
-    config(['database.connections.seeder-child' => config('database.connections.pgsql')]);
-    $created = seedDemoGameSystems('seeder-child');
+    // given a lower limit than it already uses. The child cannot see this
+    // test's transaction, so it gets a database of its own holding the game
+    // systems it needs. Nothing is committed into the database the parallel
+    // workers share, where a row is every worker's for as long as it exists:
+    // held there for the length of this child's run, the catalogue's systems
+    // failed three tests on other workers (2026-12-08, nightly 48080342257).
+    // A dry run writes nothing.
+    $database = ChildProcessDatabase::create('seeder-child');
 
     try {
-        $command = sprintf(
+        seedDemoGameSystems('seeder-child');
+
+        $command = $database->environment().' '.sprintf(
             '%s -d memory_limit=128M %s demo:seed --dry-run --no-interaction 2>&1',
-            escapeshellarg(PHP_BINARY),
+            escapeshellarg((string) PHP_BINARY),
             escapeshellarg((string) realpath(base_path('artisan'))),
         );
 
@@ -205,9 +204,9 @@ it('seeds at its default scale under PHP\'s default memory limit', function () {
         expect($exit)->toBe(0, $output)
             ->and($output)->toContain('Memory limit raised from 128M to 512M for this run')
             ->and($output)->toContain('DRY RUN')
-            ->and($output)->toContain('10,000');
+            ->and($output)->toContain('10,000')
+            ->and((int) sharedDatabaseSession()->query("SELECT COUNT(*) FROM game_systems WHERE slug IN ('gloomhaven', 'catan')")->fetchColumn())->toBe(0);
     } finally {
-        GameSystem::on('seeder-child')->whereIn('slug', $created)->delete();
-        DB::purge('seeder-child');
+        $database->drop();
     }
 });

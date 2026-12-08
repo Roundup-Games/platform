@@ -19,6 +19,7 @@ use Illuminate\Testing\TestResponse;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Features\SupportTesting\Testable;
+use PHPUnit\Framework\Assert;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Helpers\SeedSharedReferenceData;
@@ -286,6 +287,25 @@ function seedRoles()
 }
 
 /**
+ * A connection to the database every parallel worker shares, inside no test
+ * transaction: what a worker in another process sees. It is the only view
+ * that shows whether a test has committed something: the test's own
+ * connection sits inside its transaction, where a committed row and an
+ * uncommitted one look the same.
+ */
+function sharedDatabaseSession(): PDO
+{
+    $pgsql = config('database.connections.pgsql');
+
+    return new PDO(
+        sprintf('pgsql:host=%s;port=%s;dbname=%s', $pgsql['host'], $pgsql['port'], $pgsql['database']),
+        $pgsql['username'],
+        $pgsql['password'],
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+    );
+}
+
+/**
  * Provision the game systems demo:seed resolves by slug — its own public
  * constants are the provisioning contract. Shared by DemoCohortProofTest and
  * DemoSeedCommandTest (defined here so --parallel workers in either file see
@@ -298,10 +318,26 @@ function seedRoles()
  * then waits on the transaction's uncommitted row with the same unique slug
  * for as long as the transaction lives (the life of the test).
  *
+ * That connection must lead to a database no other worker uses, which
+ * Tests\Helpers\ChildProcessDatabase gives a process a test starts. One that
+ * leads back to the shared database is refused: there the catalogue is every
+ * worker's for as long as it exists, and other tests create its systems by
+ * name — "catan", "gloomhaven", "ticket-to-ride" (2026-12-08, nightly run
+ * 48080342257).
+ *
  * @return list<string>
  */
 function seedDemoGameSystems(?string $connection = null)
 {
+    $shared = config('database.connections.'.config('database.default').'.database');
+
+    if ($connection !== null && config("database.connections.{$connection}.database") === $shared) {
+        Assert::fail(
+            "seedDemoGameSystems('{$connection}') would commit the game systems into the database every parallel worker shares. "
+            .'Give the process a database of its own (Tests\\Helpers\\ChildProcessDatabase), or leave the connection out.',
+        );
+    }
+
     $created = [];
 
     $write = function (array $attributes, array $values) use ($connection, &$created): void {
