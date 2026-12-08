@@ -423,19 +423,19 @@ class DemoSeedCommand extends Command
             'city' => 'München', 'venue' => 'Glockenbach Brettspielbar', 'type' => 'social', 'language' => 'de', 'status' => 'registration_open',
             'name' => 'Glockenbach Spieleabend',
             'short' => 'Ein lockerer Spieleabend in der Glockenbach-Brettspielbar: Lange Tische, eine Spielewand und Leute, die gerne erklären.',
-            'about' => 'Ab 19:00 sind die Tische für uns reserviert. Bring Dein Lieblingsspiel mit oder such Dir eins von der Wand — jedes Spiel wird erklärt. Der Abend ist kostenlos, um eine Spende für den Raum wird gebeten. Wer angemeldet ist, bekommt vorab einen Platz; ohne Anmeldung geht es, solange Plätze frei sind.',
+            'about' => 'Ab 19:00 Uhr sind die Tische für uns reserviert. Bring Dein Lieblingsspiel mit oder such Dir eins von der Wand — jedes Spiel wird erklärt. Der Abend ist kostenlos, um eine Spende für den Raum wird gebeten. Wer angemeldet ist, bekommt vorab einen Platz; ohne Anmeldung geht es, solange Plätze frei sind.',
             'days' => [12, 12], 'max' => 40, 'fee' => 0, 'registration' => [-10, 0], 'phone' => '+498912345678',
             'rules' => [
-                'Reservierte Tische gelten bis 19:30 — danach werden freie Plätze weitergegeben.',
+                'Reservierte Tische gelten bis 19:30 Uhr — danach werden freie Plätze weitergegeben.',
                 'Bitte bestell an der Bar: der Raum wird über die Getränke finanziert.',
-                'Die X-Karte liegt auf jedem Tisch — ein Fingertipp genügt.',
+                'Die X-Card liegt auf jedem Tisch — ein Fingertipp genügt.',
             ],
             'schedule' => [
                 ['day' => 0, 'time' => '19:00', 'title' => 'Türen auf, erste Runden'],
                 ['day' => 0, 'time' => '21:00', 'title' => 'Zweite Runde und lange Spiele'],
             ],
             'announcements' => [
-                ['pinned' => true, 'visibility' => 'all', 'title' => 'Anmeldung und Platzreservierung', 'content' => 'Angemeldet heißt: Bis 19:30 ist Dein Platz sicher. Danach geht es auch ohne Anmeldung, solange etwas frei ist.'],
+                ['pinned' => true, 'visibility' => 'all', 'title' => 'Anmeldung und Platzreservierung', 'content' => 'Angemeldet heißt: Bis 19:30 Uhr ist Dein Platz sicher. Danach geht es auch ohne Anmeldung, solange etwas frei ist.'],
                 ['pinned' => false, 'visibility' => 'registered', 'title' => 'Was Du mitbringen kannst', 'content' => 'Ein Spiel, das Du loswerden willst, für den Tauschtisch. Und Durst.'],
             ],
             'registrations' => 38,
@@ -444,7 +444,7 @@ class DemoSeedCommand extends Command
             'city' => 'Berlin', 'venue' => 'Lichtenberg Boardgame Meet', 'type' => 'game_day', 'language' => 'de', 'status' => 'published',
             'name' => 'Lichtenberg Spieltag',
             'short' => 'Ein Spieltag im Lichtenberg Boardgame Meet: offene Tische für Familien am Nachmittag, abends ein langer Strategie-Slot.',
-            'about' => 'Der Spieltag läuft von 14:00 bis 22:00. Nachmittags stehen Familienspiele und kurze Runden im Vordergrund, ab 18:00 gibt es einen langen Slot für Strategen. Der Eintritt ist frei, um Anmeldung wird gebeten, damit die Tische geplant werden können. Die Anmeldung öffnet in etwa einer Woche.',
+            'about' => 'Der Spieltag läuft von 14:00 bis 22:00 Uhr. Nachmittags stehen Familienspiele und kurze Runden im Vordergrund, ab 18:00 Uhr gibt es einen langen Slot für Strategen. Der Eintritt ist frei, um Anmeldung wird gebeten, damit die Tische geplant werden können. Die Anmeldung öffnet in etwa einer Woche.',
             'days' => [60, 60], 'max' => 30, 'fee' => 0, 'registration' => [10, 1], 'phone' => null,
             'rules' => [
                 'Jeder Tisch hat einen Game Master, der erklärt.',
@@ -2631,7 +2631,7 @@ class DemoSeedCommand extends Command
                     'Spannende Kampagne mit interessanten Charakteren. '.self::MARKER,
                     'Kampagne war gut strukturiert und hat Spaß gemacht. '.self::MARKER,
                     'Leider etwas zu lang, aber sonst gut. '.self::MARKER,
-                    'Mittelmässig, hatte mir mehr erhofft. '.self::MARKER,
+                    'Mittelmäßig, hatte mir mehr erhofft. '.self::MARKER,
                     'Nicht meins, aber fair geleitet. '.self::MARKER,
                 ]
                 : [
@@ -5048,7 +5048,7 @@ class DemoSeedCommand extends Command
             ...$sections['safety'],
             'tools' => ['session-zero', 'lines-and-veils', 'x-card', 'open-door', 'breaks', 'stars-and-wishes'],
             'signal_how' => $german
-                ? 'Tippe die X-Karte an — die Szene stoppt, ohne dass Du Dich erklären musst.'
+                ? 'Tippe auf die X-Card — die Szene stoppt, ohne dass Du Dich erklären musst.'
                 : 'Tap the X-Card — the scene stops, no explanation needed.',
             'revisit' => 'end_of_arc',
         ];
