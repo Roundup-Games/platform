@@ -725,7 +725,48 @@ function findSchemaByType(array $schemas, string $type): ?array
  */
 function serializeBadgeDefinitionWrites(): void
 {
-    DB::statement('SELECT pg_advisory_xact_lock(?)', [1651365401]);
+    takeRegistryLock(1651365401);
+}
+
+/**
+ * Take one of the registry locks, standing in line on the queue's own clock.
+ *
+ * These locks are the suite's queue: a waiter stands behind whichever tests
+ * hold the lock, and on CI's runners the longest of them — the demo seeder's
+ * badge sweep, which takes both — runs for several minutes. The role's bound
+ * (tests/bootstrap.php, five minutes) is for waits nobody intends, and must
+ * not cut this queue short: under it, nightly run 48147653374 (2026-12-08)
+ * cancelled two waiters, DemoSeedCommandTest and DemoSeedContentTest, behind
+ * that holder. So the wait for the lock gets thirty minutes — three times
+ * that holder — and only the wait: the setting is transaction-local and is
+ * reset as soon as the lock is the test's. A wait that outlasts the thirty
+ * minutes still fails, naming the waiter.
+ *
+ * set_config() rather than SET, because only the function form takes its
+ * value as a parameter; its third argument is SET LOCAL's "until the
+ * transaction ends". Nothing is reset after a failed wait: the cancelled
+ * statement has aborted the transaction, which the test's own rollback then
+ * ends — and takes the setting with it.
+ */
+function takeRegistryLock(int $key): void
+{
+    DB::statement("SELECT set_config('lock_timeout', ?, true)", [registryLockWait()]);
+    DB::statement('SELECT pg_advisory_xact_lock(?)', [$key]);
+    DB::statement('SET LOCAL lock_timeout = DEFAULT');
+}
+
+/**
+ * How long a test stands in line for a registry lock.
+ *
+ * TEST_REGISTRY_LOCK_WAIT replaces it for a run; nothing in the suite sets
+ * it, and TestSessionLockTimeoutTest shortens it to prove which clock the
+ * wait runs on.
+ */
+function registryLockWait(): string
+{
+    $wait = getenv('TEST_REGISTRY_LOCK_WAIT');
+
+    return is_string($wait) && $wait !== '' ? $wait : '30min';
 }
 
 /**
@@ -757,12 +798,12 @@ function serializeBadgeDefinitionWrites(): void
  * are defined here (badges, then cities): two locks taken in opposite
  * orders deadlock.
  *
- * How long a waiter waits: five minutes, no longer. tests/bootstrap.php
- * bounds the lock wait of every session of the test role
- * (TestSessionLockTimeoutTest), so a lock held by a test that never ends
- * fails the waiters — naming them — instead of stopping the suite.
+ * How long a waiter waits: the queue's own clock (takeRegistryLock), not the
+ * five minutes tests/bootstrap.php gives every session for the waits nobody
+ * intends. A lock held by a test that never ends still fails the waiters —
+ * naming them — instead of stopping the suite.
  */
 function serializeCityRegistryWrites(): void
 {
-    DB::statement('SELECT pg_advisory_xact_lock(?)', [1651365402]);
+    takeRegistryLock(1651365402);
 }

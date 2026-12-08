@@ -399,9 +399,11 @@ function fanOutMaintenancePdo(string $host, int $port): PDO
  *
  * Five minutes, set on the role rather than on a connection: every session
  * of the test role takes it at start — a worker's application connection, a
- * side connection a test opens, a fan-out clone. Far above any wait a test
- * makes on purpose: the registry locks in tests/Pest.php are held for
- * seconds, the longest for about two minutes.
+ * side connection a test opens, a fan-out clone. For the waits nobody
+ * intends. The registry locks in tests/Pest.php are the exception, the one
+ * queue tests stand in on purpose: on CI's runners their longest holder runs
+ * for several minutes, more than these five, so the wait for one of them
+ * takes a clock of its own there (takeRegistryLock).
  * TestSessionLockTimeoutTest holds this to both of its halves.
  */
 function boundLockWaits(string $host, int $port): void
