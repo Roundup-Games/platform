@@ -341,6 +341,30 @@ it('every test file begins with a PHP open tag, so the runner registers its test
         .($printedAsText === [] ? '' : "\n".implode("\n", $printedAsText)));
 });
 
+it('every view that loads the app bundle gives Livewire its script config first', function () {
+    $withoutConfig = [];
+
+    foreach (Finder::create()->in(dirname(__DIR__, 2).'/resources/views')->name('*.blade.php')->files() as $file) {
+        $source = (string) file_get_contents($file->getPathname());
+
+        // Only the bundle matters: a stylesheet on its own loads no Livewire.
+        if (preg_match('/@vite\([^)]*resources\/js\/app\.js/', $source, $bundle) !== 1) {
+            continue;
+        }
+
+        $config = strpos($source, '@livewireScriptConfig');
+
+        if ($config === false || $config > strpos($source, $bundle[0])) {
+            $withoutConfig[] = $file->getRelativePathname();
+        }
+    }
+
+    expect($withoutConfig)->toBe([], 'Views that load resources/js/app.js with no @livewireScriptConfig before it: the Livewire bundled in app.js '
+        .'starts itself on DOMContentLoaded when a page gives it no config, and app.js starts it as well; the second start registers its Alpine '
+        .'plugins again, and the second registration of $persist throws on every load of the page (the sign-in page until 2026-12-08).'
+        .($withoutConfig === [] ? '' : "\n".implode("\n", $withoutConfig)));
+});
+
 /**
  * The repo-relative paths whose change triggers the deferred test groups —
  * parsed from either lockstep source. ci.yml carries them on one `git diff

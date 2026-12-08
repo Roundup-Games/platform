@@ -37,7 +37,12 @@
         <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
         <link rel="preload" href="/fonts/noto-serif-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 
-        {{-- Scripts --}}
+        {{-- Scripts. Livewire's config comes first, as in every other layout: the
+             Livewire bundled in app.js starts itself when a page gives it no
+             config, and app.js starts it as well. A second start registers its
+             Alpine plugins again, and the second registration of $persist throws
+             on every load of the page (the sign-in page, until 2026-12-08). --}}
+        @livewireScriptConfig
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @include('partials.posthog-script')
     </head>
