@@ -242,6 +242,31 @@ it('the nightly test group, its CI trigger paths and its pre-push trigger paths 
         ->and(array_values(array_filter($bound, fn (string $path): bool => ! is_file(dirname(__DIR__, 2).'/'.$path))))->toBe([], 'Nightly-bound files that do not exist.');
 });
 
+/*
+ * A parallel run leaves its PostgreSQL container behind by design — no
+ * worker can stop a shared container — and the next run's primary removes it
+ * once no process of that run is alive. The postgres image keeps its data in
+ * an anonymous volume, and `docker rm -f` leaves that volume where it is: a
+ * migrated, seeded database of about 100 MB per run that nothing ever removes.
+ * On 2026-12-13 one machine's Docker disk was full with 733 of them (79 GB),
+ * and a push's gate failed on "Disk full" inside an unrelated test.
+ */
+it('the test bootstrap removes a stale container together with its volume', function () {
+    $bootstrap = (string) file_get_contents(dirname(__DIR__).'/bootstrap.php');
+
+    preg_match_all('/docker %s rm (?<flags>(?:-[a-z]+\s+)+)%s/', $bootstrap, $removals);
+
+    // Negative-result control: a bootstrap that no longer removed containers
+    // by hand would otherwise pass on an empty set.
+    expect($removals['flags'])->not->toBeEmpty();
+
+    foreach ($removals['flags'] as $flags) {
+        expect(str_contains(str_replace(' ', '', $flags), 'v'))->toBeTrue(
+            "`docker rm {$flags}` leaves the container's anonymous volume behind.",
+        );
+    }
+});
+
 /**
  * The lockstep above pins WHICH files the two deferred groups cover. These
  * two pin whether the default path — the --parallel run CI and pre-push make

@@ -152,7 +152,11 @@ if ($isParallel) {
  * workers re-lock the same claim when they adopt the shared cache file, so
  * the claim lives until the LAST worker of that run exits). A claim whose
  * lock can be taken exclusively is verifiably stale — no process of that
- * run is alive — and only then is its container removed, by exact id.
+ * run is alive — and only then is its container removed, by exact id and
+ * with its anonymous volume (-v). The image keeps the database on such a
+ * volume, and a removal that left it behind leaked about 100 MB per parallel
+ * run until a machine's Docker disk filled (2026-12-13: 733 orphaned volumes,
+ * 79 GB, and a push's gate failing on "Disk full").
  * Containers with no claim file at all are never removed: we cannot prove
  * they are ours (one-time transition note: leftovers from pre-fix runs
  * carry no claim and linger until removed manually — harmless).
@@ -181,7 +185,7 @@ function pruneOrphanedParallelContainers(string $dockerHost): void
         rewind($handle);
         $containerId = trim((string) stream_get_contents($handle));
         if ($containerId !== '') {
-            @shell_exec(sprintf('docker %s rm -f %s >/dev/null 2>&1', $hostArg, escapeshellarg($containerId)));
+            @shell_exec(sprintf('docker %s rm -f -v %s >/dev/null 2>&1', $hostArg, escapeshellarg($containerId)));
         }
 
         flock($handle, LOCK_UN);
