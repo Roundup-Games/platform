@@ -24,16 +24,24 @@
 #     short is never reported as a result, not even as a clean exit.
 #   - A limit of 0 or less disables it: the command then runs as it would
 #     have without this script.
+#   - Stopped itself, by a harness's timeout or a Ctrl-C, it passes the stop
+#     on: the command and everything it started are stopped, and the status
+#     is 128 plus the signal's number, as for a command ended by a signal.
+#     Neither the run nor the alarm ever outlives this script: a run left
+#     alone has no clock over it, and an alarm left alone holds everything
+#     its parent held for the rest of the limit.
 #
 # How: job control gives the command a process group of its own, so a
 # parallel test run (a runner and its workers) is stopped as one unit with
-# a single signal to the group. An alarm process sleeps for the limit and,
-# if the run is still alive, sends TERM to the group — and KILL three
-# seconds later to what ignored it — then leaves a mark. The run itself is
-# awaited without polling, so a short run gains no latency. A run still
-# alive at the limit is reported as cut short, whatever it goes on to
-# return. A command that moves itself or its children into another process
-# group or session escapes the stop: nothing in the test tooling does that.
+# a single signal to the group. An alarm process counts the limit in
+# one-second ticks and, if the run is still alive, sends TERM to the group —
+# and KILL three seconds later to what ignored it — then leaves a mark. The
+# ticks are what let an alarm whose script was killed outright notice that
+# it is alone. The run itself is awaited without polling, so a short run
+# gains no latency. A run still alive at the limit is reported as cut
+# short, whatever it goes on to return. A command that moves itself or its
+# children into another process group or session escapes the stop: nothing
+# in the test tooling does that.
 #
 # No dependencies beyond bash (3.2 or later, so macOS's default shell) and
 # coreutils. tests/Feature/Console/RunWithDeadlineTest.php holds this
@@ -66,10 +74,20 @@ run=$!
 set +m
 
 # So does the alarm: stopping the alarm takes its sleep with it, and leaves
-# no stray process behind when the run ends first.
+# no stray process behind when the run ends first. It ticks rather than
+# sleeping the whole limit, because being killed outright is the one stop no
+# trap below can answer: an alarm whose wrapper is gone has nothing left to
+# guard for, and notices within a tick ($$ is the wrapper's pid here too).
 set -m
 (
-    sleep "$limit"
+    waited=0
+
+    while (( waited < limit )); do
+        kill -0 "$$" 2>/dev/null || exit 1
+        sleep 1
+        waited=$((waited + 1))
+    done
+
     kill -0 "$run" 2>/dev/null || exit 1
     echo fired > "$marker"
     kill -TERM -- "-$run" 2>/dev/null
@@ -78,6 +96,28 @@ set -m
 ) &
 alarm=$!
 set +m
+
+# Stopped from outside — a harness's timeout, a Ctrl-C — the run stops with the
+# wrapper, and the alarm with it. Left alone, each outlived it: the run with
+# no clock over it, the alarm for the whole limit holding everything its
+# parent held (2026-12-13: two ninety-minute alarms held the database claims
+# of finished runs, so those runs' containers were never pruned). A trapped
+# signal also wakes the wait below, which reports the run as ended by it.
+stop_the_run() {
+    kill -- "-$alarm" 2>/dev/null
+    kill -"$1" -- "-$run" 2>/dev/null
+
+    for ((i = 0; i < 30; i++)); do
+        kill -0 "$run" 2>/dev/null || break
+        sleep 0.1
+    done
+
+    kill -KILL -- "-$run" 2>/dev/null
+}
+
+trap 'stop_the_run TERM' TERM
+trap 'stop_the_run INT' INT
+trap 'stop_the_run HUP' HUP
 
 # stderr is dropped around the wait: bash reports a job that died from a
 # signal there, and the status below already says it.

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 
 /*
@@ -128,4 +129,100 @@ it('refuses to run without a command', function () {
 
     expect($process->getExitCode())->toBe(2)
         ->and($process->getErrorOutput())->toContain('usage:');
+});
+
+/*
+ * Stopped from outside — a harness's timeout, a Ctrl-C — the wrapper used to
+ * die alone: its run went on with no clock over it, and its alarm with it, for
+ * the whole limit. An alarm that outlives its run keeps a hand on everything
+ * its parent held (2026-12-13: two ninety-minute alarms held the database
+ * claims of finished runs, so those runs' containers were never pruned).
+ */
+
+/**
+ * Start the wrapper on a run that outlives the case, and wait until the run
+ * is going. The run is marked with a token, and writes its own pid to a file.
+ *
+ * @return array{0: Process, 1: int} the running wrapper, and the pid of the run it started
+ */
+function startDeadlineRun(object $case, string $token): array
+{
+    $runFile = $case->deadlineScratch.'.run';
+    $process = new Process(
+        ['bash', 'scripts/run-with-deadline.sh', '60', 'bash', '-c', 'echo $$ > "$DEADLINE_RUN"; echo started; sleep 60', 'deadline-probe', $token],
+        base_path(),
+        ['DEADLINE_RUN' => $runFile],
+        null,
+        40,
+    );
+    $process->start();
+    $process->waitUntil(fn (string $type, string $buffer): bool => str_contains($buffer, 'started'));
+
+    return [$process, (int) @file_get_contents($runFile)];
+}
+
+/**
+ * Processes whose command line is the wrapper's on this case's run: the
+ * wrapper itself, and the alarm, which keeps the same command line.
+ *
+ * The pattern travels in the environment, never on a command line: a process
+ * started to look for it would otherwise find itself.
+ *
+ * @return list<string>
+ */
+function deadlineProcessesCarrying(string $token): array
+{
+    putenv('DEADLINE_PATTERN=run-with-deadline.sh 60 bash .*deadline-probe '.$token);
+
+    try {
+        exec('pgrep -fl "$DEADLINE_PATTERN"', $found);
+    } finally {
+        putenv('DEADLINE_PATTERN');
+    }
+
+    return $found;
+}
+
+it('takes the run and the alarm with it when it is stopped from outside', function (int $signal, string $name) {
+    $token = getmypid().'-'.Str::random(8);
+    [$process, $runPid] = startDeadlineRun($this, $token);
+
+    try {
+        // To the wrapper alone, the way a harness's stop() delivers a signal.
+        $process->signal($signal);
+        $process->wait();
+
+        expect($process->getExitCode())->toBe(128 + $signal, $name)
+            ->and(processStillRunning($runPid))->toBeFalse('the run went on after the wrapper was '.$name)
+            ->and(deadlineProcessesCarrying($token))->toBe([], 'the alarm outlived the wrapper');
+    } finally {
+        exec(sprintf('kill -KILL -- -%d 2>/dev/null', $runPid));
+    }
+})->with(['SIGTERM' => [15, 'terminated'], 'SIGINT' => [2, 'interrupted']]);
+
+it('leaves no alarm behind when it is killed outright', function () {
+    $token = getmypid().'-'.Str::random(8);
+    [$process, $runPid] = startDeadlineRun($this, $token);
+
+    try {
+        // SIGKILL: the one signal no trap can answer. Nothing can stop the run
+        // for the wrapper now, so the case does that itself below.
+        $process->signal(9);
+        $process->wait();
+
+        // The alarm has nothing left to guard for. It notices within a tick.
+        // The waiting is done by a process of its own: a case never sleeps.
+        $watch = new Process(
+            ['bash', '-c', 'for ((i = 0; i < 40; i++)); do pgrep -f -- "$DEADLINE_PATTERN" >/dev/null || exit 0; sleep 0.1; done; exit 1'],
+            base_path(),
+            ['DEADLINE_PATTERN' => 'run-with-deadline.sh 60 bash .*deadline-probe '.$token],
+            null,
+            20,
+        );
+        $watch->run();
+
+        expect($watch->getExitCode())->toBe(0, 'the alarm outlived a wrapper that was killed outright');
+    } finally {
+        exec(sprintf('kill -KILL -- -%d 2>/dev/null', $runPid));
+    }
 });
