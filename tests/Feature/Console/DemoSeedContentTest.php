@@ -132,7 +132,9 @@ it('curates the three demo hubs, with their names per language, an alias and the
 });
 
 it('gives a share of the members a neighborhood as their home area, one district per cell', function () {
-    $this->artisan('demo:seed', demoSeedContentOptions())->assertSuccessful();
+    // More members than the other tests seed: the share is a sample proportion,
+    // and the band it is held to below needs this many to mean anything.
+    $this->artisan('demo:seed', [...demoSeedContentOptions(), '--users' => '500'])->assertSuccessful();
 
     $members = User::where('email', 'like', '%@example.org')->get();
     $neighbors = $members->filter(fn (User $member): bool => $member->home_precision === HomeAreaPrecision::Neighborhood);
@@ -143,6 +145,17 @@ it('gives a share of the members a neighborhood as their home area, one district
     ];
 
     $share = $neighbors->count() / $members->count();
+
+    // The seeder decides per member with a throw of the dice — about four in
+    // ten get a neighborhood — so the share varies from run to run, with a
+    // standard deviation of √(p(1−p)/n). The band below lies fifteen points
+    // either side of that share. It has to stand well clear of the dice, or the
+    // test fails on them rather than on the seeder: at 40 members it was 1.9
+    // standard deviations away, and one nightly in fourteen failed that way
+    // (2026-12-13, run 49141243858: 10 neighborhoods in 40, exactly a quarter).
+    $standardDeviation = sqrt(0.40 * 0.60 / $members->count());
+    expect(0.15 / $standardDeviation)->toBeGreaterThanOrEqual(6.0);
+
     expect($share)->toBeGreaterThan(0.25)->toBeLessThan(0.55);
 
     foreach ($members as $member) {
