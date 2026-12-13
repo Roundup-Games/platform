@@ -67,6 +67,29 @@ if (! getenv('DOCKER_HOST')) {
 // to a freshly-built Docker client in the shutdown context on macOS).
 $dockerHost = (string) (getenv('DOCKER_HOST') ?: '');
 
+/*
+| The database is reached over 127.0.0.1, never "localhost" (2026-12-13).
+| Testcontainers answers "localhost" for a local socket, libpq resolves it
+| to ::1 first, and Docker Desktop publishes on IPv4 only. When the published
+| port lies inside the client's own ephemeral range (49152-65535 here) the
+| kernel can hand a connection that same port as its source port: the client
+| talks to itself and reads back its own SSL request — "SQLSTATE[08006]
+| received invalid response to SSL negotiation", thrown from a test's first
+| connection. Measured (KNOWLEDGE L406): 1 self-connect in 60,000 attempts on
+| "localhost", none on 127.0.0.1. A full parallel run makes thousands, and on
+| 2026-12-13 three of eight local full runs ended on it, two of them stopping
+| a push.
+|
+| Only where it is true: a local socket, outside a container (inside one the
+| ports live at the network gateway), and never over a value set on purpose.
+| TestDatabaseHostTest holds this.
+*/
+if (getenv('TESTCONTAINERS_HOST_OVERRIDE') === false
+    && ($dockerHost === '' || str_starts_with($dockerHost, 'unix://'))
+    && ! file_exists('/.dockerenv')) {
+    putenv('TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1');
+}
+
 $isParallel = (bool) getenv('PARATEST');
 $token = (int) (getenv('TEST_TOKEN') ?: 0);
 
