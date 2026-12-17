@@ -174,8 +174,15 @@ describe('results() filter application', function () {
     });
 
     it('applies mode-scoped filters: the games date window and campaigns recurrence via the DTO', function () {
+        // Mid-week on the community clock, so "this week" has days left
+        // whichever day the suite runs.
+        $this->travelTo(community_now()->startOfWeek()->addDays(3)->setHour(12));
+
+        // An instant for a datetime column is built in UTC: the column stores
+        // a value's wall-clock time as it is, so a Berlin-time Carbon lands an
+        // hour or two late (DiscoveryPageTest says how that failed).
         $thisWeek = Game::factory()->create([
-            'date_time' => min(community_now()->endOfWeek()->subHour(), now()->addDays(3)),
+            'date_time' => community_now()->copy()->startOfWeek()->addDays(5)->setTime(18, 0)->utc(),
         ]);
         Game::factory()->create(['date_time' => now()->addMonths(2)]);
 

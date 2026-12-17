@@ -140,11 +140,22 @@ describe('DiscoveryPage', function () {
     });
 
     it('filters games by date this week', function () {
+        // Mid-week on the community clock, so "this week" has days left
+        // whichever day the suite runs.
+        $this->travelTo(community_now()->startOfWeek()->addDays(3)->setHour(12));
+
+        // An instant for a datetime column is built in UTC. The column stores
+        // a value's wall-clock time as it is, so a Berlin-time Carbon lands an
+        // hour late in winter and two in summer: with the old "end of week
+        // less an hour" fixture, past the end of the week, where the query
+        // rightly would not return it. The test passed only in winter time.
+        $thisWeek = community_now()->copy()->startOfWeek()->addDays(5)->setTime(18, 0)->utc();
+
         Game::factory()->create([
             'name' => ['en' => 'This Week Game'],
             'visibility' => 'public',
             'status' => 'scheduled',
-            'date_time' => min(community_now()->endOfWeek()->subHour(), now()->addDays(5)),
+            'date_time' => $thisWeek,
         ]);
 
         Game::factory()->create([
