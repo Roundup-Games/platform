@@ -191,10 +191,26 @@ it('gives a share of the members a neighborhood as their home area, one district
 });
 
 it('gives players specific, varied bios and some venues a manager', function () {
-    $this->artisan('demo:seed', demoSeedContentOptions())->assertSuccessful();
+    // More members than the other tests seed: variety here is a count of
+    // distinct draws, and the floor below needs this many to stand clear of
+    // the dice.
+    $this->artisan('demo:seed', [...demoSeedContentOptions(), '--users' => '100'])->assertSuccessful();
 
     $members = User::where('email', 'like', '%@example.org')->get();
     $bios = $members->map(fn (User $user): string => trim(str_replace(DemoSeedCommand::MARKER, '', (string) $user->bio)))->unique();
+
+    // Each member's bio is drawn from a fixed pool, so the number of distinct
+    // bios is a count of distinct draws: about N(1 − (1 − 1/N)^n) of them for
+    // a pool of N and n members. The floor has to stand well clear of the
+    // dice, or the test fails on them rather than on the seeder: at 40
+    // members it was 3.1 standard deviations away, about one run in a
+    // thousand. The pool is private; the count is read by reflection so the
+    // margin is computed, never copied.
+    $pool = count((array) (new ReflectionClassConstant(DemoSeedCommand::class, 'PLAYER_BIOS'))->getValue());
+    $unseen = (1 - 1 / $pool) ** $members->count();
+    $mean = $pool * (1 - $unseen);
+    $standardDeviation = sqrt($pool * ($pool - 1) * (1 - 2 / $pool) ** $members->count() + $pool * $unseen - $pool * $pool * $unseen ** 2);
+    expect(($mean - 15) / $standardDeviation)->toBeGreaterThanOrEqual(10.0);
 
     expect($bios->count())->toBeGreaterThan(15)
         ->and($bios->contains(fn (string $bio): bool => $bio === 'Gaming enthusiast based in Berlin.'))->toBeFalse();
