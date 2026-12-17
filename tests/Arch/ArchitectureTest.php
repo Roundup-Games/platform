@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Arr;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Finder\Finder;
 
@@ -208,6 +209,57 @@ it('test code waits only on virtualized time', function () {
     expect($violations)->toBeEmpty(
         'Native sleep calls in test code — virtualize elapsed time via Sleep::fake()/travel() instead. '
         .'(tests/bootstrap.php Testcontainers readiness polls are the only carve-out.)'
+        .($violations === [] ? '' : "\n".implode("\n", $violations))
+    );
+});
+
+/**
+ * Rendered mail is read by its text, never through e().
+ *
+ * Mail rendered by MailMessage::render() or Mailable::render() has been
+ * through the CSS inliner, which writes quotes raw, while e() encodes them:
+ * strpos($html, e($text)) misses any copy that carries an apostrophe. Faker
+ * puts one in about 1.5% of the names it draws, so such an assertion fails
+ * one run in seventy with no change to the code — the nightly of
+ * 2026-12-17. Tests\Helpers\RenderedMail reads the mail's words; this keeps
+ * the escaped needle out of every test file that renders mail. The same
+ * wrong assumption sat in nine of them and stayed green only because their
+ * fixtures happened to avoid quotes.
+ */
+it('a test that renders mail never searches it with e()', function () {
+    $violations = escapedNeedlesInMailTests();
+
+    expect($violations)->toBeEmpty(
+        'e() against rendered mail: the CSS inliner writes quotes raw, so copy with an apostrophe (1.5% of Faker names) makes the assertion fail at random. '
+        .'Read the mail with Tests\\Helpers\\RenderedMail::plainText() or ::decoded() instead.'
+        .($violations === [] ? '' : "\n".implode("\n", $violations))
+    );
+});
+
+/**
+ * A negative assertion on a rendered page or component never looks for
+ * three characters or fewer.
+ *
+ * What it searches carries random identifiers: every Livewire component is
+ * stamped with an id from str()->random(20), and every page carries a CSRF
+ * token. A needle of three letters and digits turns up in one of those ids
+ * about once in 13,000 renders, with no change to the code. The nightly of
+ * 2026-12-01 stopped on assertDontSee('All') meeting the component id
+ * "kg4PlvXOhWdAllJMNdro". Four letters are a million-to-one and are left
+ * alone.
+ *
+ * A needle is judged where it is fixed in the source: a string literal, or
+ * a translation key without replacements (read from lang/ as the plain
+ * arrays it holds — this suite has no container). Any other needle is a
+ * value the scan cannot know, and is not judged.
+ */
+it('a negative assertion on a rendered page or component never looks for three characters or fewer', function () {
+    $violations = shortNegativeNeedlesOnRenderedHtml();
+
+    expect($violations)->toBeEmpty(
+        'A needle of three characters or fewer in an assertDontSee*() call: rendered output carries random identifiers '
+        .'(a Livewire component id is str()->random(20)), which contain it about once in 13,000 renders. '
+        .'Name the element by a longer label or by its markup.'
         .($violations === [] ? '' : "\n".implode("\n", $violations))
     );
 });
@@ -668,7 +720,7 @@ function nativeSleepViolations(): array
 
         $violations = [...$violations, ...array_map(
             fn (int $line): string => $file->getRelativePathname().':'.$line,
-            nativeSleepCallLines($source, $banned)
+            globalFunctionCallLines($source, $banned)
         )];
     }
 
@@ -676,8 +728,330 @@ function nativeSleepViolations(): array
 }
 
 /**
- * Line numbers of direct calls to the given (lowercase) native sleep
- * functions in the source: a T_STRING name followed by "(", excluding
+ * "file:line" for every direct call to e() in a test file that renders
+ * mail. What makes a file one that renders mail is the one thing the scan
+ * cannot infer, so it is stated narrowly: a toMail() call, a mail class,
+ * a captured HTML body. The single exemption is the test that states the
+ * defect itself (RenderedMailTest proves that e() misses a quote).
+ *
+ * Tokenizer-only through globalFunctionCallLines(): comments and strings
+ * never count, so a docblock may say e() as often as it needs to.
+ *
+ * @return array<int, string>
+ */
+function escapedNeedlesInMailTests(): array
+{
+    // Literal markers, not a regular expression: a pattern that fails to
+    // compile reads as "no match", and the rule would pass while checking
+    // nothing.
+    $rendersMail = ['->toMail(', 'MailMessage', 'Mailable', 'use App\\Mail\\', '->getHtmlBody('];
+    $statesTheDefect = 'Email/RenderedMailTest.php';
+
+    $violations = [];
+
+    $files = Finder::create()
+        ->files()
+        ->in(dirname(__DIR__).'/Feature')
+        ->name('*Test.php')
+        ->sortByName();
+
+    foreach ($files as $file) {
+        if ($file->getRelativePathname() === $statesTheDefect) {
+            continue;
+        }
+
+        $source = (string) file_get_contents((string) $file->getRealPath());
+
+        foreach ($rendersMail as $marker) {
+            if (str_contains($source, $marker)) {
+                $violations = [...$violations, ...array_map(
+                    fn (int $line): string => $file->getRelativePathname().':'.$line,
+                    globalFunctionCallLines($source, ['e'])
+                )];
+
+                break;
+            }
+        }
+    }
+
+    return $violations;
+}
+
+/**
+ * "file:line  needle" for every assertDontSee*() call in the tests whose
+ * needle is fixed in the source, three characters or fewer, and made of
+ * letters and digits — the shape a random identifier can contain.
+ *
+ * Tokenizer-only: comments and strings never yield the call's name, so a
+ * comment that quotes an offending line is not an offence.
+ *
+ * @return array<int, string>
+ */
+function shortNegativeNeedlesOnRenderedHtml(): array
+{
+    $violations = [];
+
+    $files = Finder::create()
+        ->files()
+        ->in(dirname(__DIR__))
+        ->name('*.php')
+        ->sortByName();
+
+    foreach ($files as $file) {
+        if ($file->getRelativePathname() === 'Arch/ArchitectureTest.php') {
+            continue;
+        }
+
+        $source = (string) file_get_contents((string) $file->getRealPath());
+        /** @var array<int, array{0: int, 1: string, 2: int}|string> $tokens */
+        $tokens = token_get_all($source);
+        $count = count($tokens);
+
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+
+            if (! is_array($token) || $token[0] !== T_STRING || ! str_starts_with($token[1], 'assertDontSee')) {
+                continue;
+            }
+
+            $argument = firstArgumentText($tokens, $i);
+
+            foreach (fixedNeedleValues($argument) as $needle) {
+                if (mb_strlen($needle) <= 3 && preg_match('/^[A-Za-z0-9+\/=]+$/', $needle) === 1) {
+                    $violations[] = $file->getRelativePathname().':'.$token[2].'  '.json_encode($needle);
+                }
+            }
+        }
+    }
+
+    return $violations;
+}
+
+/**
+ * The text of the first argument of the call whose name token is at $index,
+ * or an empty string when there is none. Whitespace and comments inside the
+ * argument are dropped, so the result parses with plain patterns.
+ *
+ * @param  array<int, array{0: int, 1: string, 2: int}|string>  $tokens
+ */
+function firstArgumentText(array $tokens, int $index): string
+{
+    $count = count($tokens);
+    $depth = 0;
+    $text = '';
+    $opened = false;
+
+    for ($i = $index + 1; $i < $count; $i++) {
+        $token = $tokens[$i];
+
+        if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+            continue;
+        }
+
+        $piece = is_array($token) ? $token[1] : $token;
+
+        if (! $opened) {
+            if ($piece !== '(') {
+                return '';
+            }
+
+            $opened = true;
+
+            continue;
+        }
+
+        if ($depth === 0 && ($piece === ',' || $piece === ')')) {
+            break;
+        }
+
+        if (in_array($piece, ['(', '[', '{'], true)) {
+            $depth++;
+        }
+
+        if (in_array($piece, [')', ']', '}'], true)) {
+            $depth--;
+        }
+
+        $text .= $piece;
+    }
+
+    return $opened ? $text : '';
+}
+
+/**
+ * The values a needle expression is fixed to: a string literal's value, a
+ * translation key's values in lang/en and lang/de (when the call passes no
+ * replacements), and the same for each element of an array literal. An
+ * expression whose value lives in a variable or a function answers nothing.
+ *
+ * @return array<int, string>
+ */
+function fixedNeedleValues(string $expression): array
+{
+    $expression = trim($expression);
+
+    if ($expression === '') {
+        return [];
+    }
+
+    if ($expression[0] === '[') {
+        return array_merge(...array_map('fixedNeedleValues', splitTopLevel(substr($expression, 1, -1))));
+    }
+
+    if (str_starts_with($expression, '__(') || str_starts_with($expression, 'trans(')) {
+        // __('key'), __('key', 'de') and __('key', [], 'en') all name fixed
+        // copy. Replacements that carry values decide the length at run time.
+        $head = str_starts_with($expression, '__(') ? 3 : 6;
+        $parts = splitTopLevel(substr($expression, $head, -1));
+        $key = stringValue(trim($parts[0] ?? ''));
+
+        if ($key === null || count($parts) > 3) {
+            return [];
+        }
+
+        $second = trim($parts[1] ?? '[]');
+
+        if (! in_array($second, ['[]', "'en'", "'de'", '"en"', '"de"'], true)) {
+            return [];
+        }
+
+        $values = array_filter(
+            translationValuesFromLangFiles($key),
+            fn ($value): bool => is_string($value) && $value !== ''
+        );
+
+        return array_values($values);
+    }
+
+    if ($expression[0] === "'" || $expression[0] === '"') {
+        $value = stringValue($expression);
+
+        return $value === null ? [] : [$value];
+    }
+
+    return [];
+}
+
+/**
+ * The value of a string literal, or null when it is interpolated.
+ */
+function stringValue(string $literal): ?string
+{
+    if (strlen($literal) < 2 || ! str_ends_with($literal, $literal[0])) {
+        return null;
+    }
+
+    $body = substr($literal, 1, -1);
+
+    if ($literal[0] === "'") {
+        return str_replace(['\\\\', "\\'"], ['\\', "'"], $body);
+    }
+
+    // A double-quoted literal with a variable in it is not a fixed value.
+    if (str_contains($body, '$')) {
+        return null;
+    }
+
+    return str_replace(['\\"', '\\\\', '\n', '\t'], ['"', '\\', "\n", "\t"], $body);
+}
+
+/**
+ * Split a comma-separated list at its top level.
+ *
+ * @return array<int, string>
+ */
+function splitTopLevel(string $list): array
+{
+    $parts = [];
+    $depth = 0;
+    $current = '';
+
+    for ($i = 0; $i < strlen($list); $i++) {
+        $ch = $list[$i];
+
+        if ($ch === "'" || $ch === '"') {
+            $quote = $ch;
+            $current .= $ch;
+
+            while (++$i < strlen($list)) {
+                $current .= $list[$i];
+
+                if ($list[$i] === '\\') {
+                    $current .= $list[++$i] ?? '';
+                } elseif ($list[$i] === $quote) {
+                    break;
+                }
+            }
+
+            continue;
+        }
+
+        if (in_array($ch, ['(', '[', '{'], true)) {
+            $depth++;
+        }
+
+        if (in_array($ch, [')', ']', '}'], true)) {
+            $depth--;
+        }
+
+        if ($ch === ',' && $depth === 0) {
+            $parts[] = $current;
+            $current = '';
+
+            continue;
+        }
+
+        $current .= $ch;
+    }
+
+    if (trim($current) !== '') {
+        $parts[] = $current;
+    }
+
+    return $parts;
+}
+
+/**
+ * A translation key's values in lang/en and lang/de, read from the files
+ * as the plain arrays they are.
+ *
+ * @return array<int, mixed>
+ */
+function translationValuesFromLangFiles(string $key): array
+{
+    $domain = strstr($key, '.', true);
+
+    if ($domain === false) {
+        return [];
+    }
+
+    $values = [];
+
+    foreach (['en', 'de'] as $locale) {
+        $file = dirname(__DIR__, 2).'/lang/'.$locale.'/'.$domain.'.php';
+
+        if (! is_file($file)) {
+            continue;
+        }
+
+        try {
+            /** @var mixed $lines */
+            $lines = include $file;
+        } catch (Throwable) {
+            continue;
+        }
+
+        if (is_array($lines)) {
+            $values[] = Arr::get($lines, substr($key, strlen($domain) + 1));
+        }
+    }
+
+    return $values;
+}
+
+/**
+ * Line numbers of direct calls to the given (lowercase) global functions in
+ * the source: a T_STRING name followed by "(", excluding
  * method ($x->sleep()), nullsafe ($x?->sleep()), static (X::sleep()) and
  * declaration (function sleep()) forms — those never reach the global
  * functions. Tokenizer-only: no parse, no reflection.
@@ -685,7 +1059,7 @@ function nativeSleepViolations(): array
  * @param  array<int, string>  $banned
  * @return array<int, int>
  */
-function nativeSleepCallLines(string $source, array $banned): array
+function globalFunctionCallLines(string $source, array $banned): array
 {
     /** @var array<int, array{0: int, 1: string, 2: int}|string> $tokens */
     $tokens = token_get_all($source);

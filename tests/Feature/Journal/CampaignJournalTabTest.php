@@ -130,7 +130,12 @@ test('overview renders by default and the journal mounts after switching tabs', 
     $component->set('activeTab', 'journal')
         ->assertSee($entries['recap']->body)
         ->assertSee($entries['prep']->body)
-        ->assertSee(__('journal.filter_all', [], 'en'));
+        // The kind filter by its group label and one pill. The first pill's
+        // label is "All", three letters that a rendered page's random
+        // identifiers can contain (see the nothing-state test below), so it
+        // is not what the filter is recognised by.
+        ->assertSee(__('journal.label_filter_group', [], 'en'))
+        ->assertSee(__('journal.filter_recap', [], 'en'));
 });
 
 // ── (b) Approved player: players rows only, no GM Notes pill ──
@@ -212,11 +217,15 @@ test('pending, waitlisted and stranger never see the journal on a public campaig
             ->assertDontSee($entries['prep']->body);
 
         // Direct nested mount fails closed: a nothing state, never content
-        // (not even the empty state — that already leaks surface).
+        // (not even the empty state — that already leaks surface). The
+        // filter is named by its group label. Its first pill's label is
+        // "All", and a rendered component carries a random 20-character id:
+        // the nightly of 2026-12-01 failed on assertDontSee('All') meeting
+        // the component id "kg4PlvXOhWdAllJMNdro".
         Livewire::actingAs($viewer)
             ->test(CampaignJournal::class, ['campaign' => $campaign])
             ->assertDontSee(__('journal.empty_journal', [], 'en'))
-            ->assertDontSee(__('journal.filter_all', [], 'en'))
+            ->assertDontSee(__('journal.label_filter_group', [], 'en'))
             ->assertDontSee($entries['recap']->body)
             ->assertDontSee($entries['inCharacter']->body)
             ->assertDontSee($entries['prep']->body);
