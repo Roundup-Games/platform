@@ -8,6 +8,7 @@ use App\Notifications\RosterReinviteInvitation;
 use App\Services\Discord\DiscordPalette;
 use App\Services\NotificationQueryService;
 use App\Services\NotificationService;
+use Tests\Helpers\RenderedMail;
 
 beforeEach(function () {
     app()->setLocale('en');
@@ -53,11 +54,12 @@ it('states the replaced game and lists every changed field in the mail', functio
     $html = (string) $mail->render();
 
     expect($mail->subject)->toBe(__('notifications.subject_roster_reinvite', ['game' => 'Replacement game']));
-    expect(strip_tags($html))->toContain(rosterReinviteBody('notifications.body_roster_reinvite', $replace));
-    expect($html)->toContain(e(__('notifications.content_roster_reinvite_changed_heading')));
-    expect($html)->toContain(e(__('common.field_date_time')));
-    expect($html)->toContain(e(__('common.field_location')));
-    expect($html)->toContain(e(__('notifications.action_roster_reinvite_view')));
+    // Read as the words of the mail: tags removed, entities decoded.
+    expect(RenderedMail::plainText($html))->toContain(rosterReinviteBody('notifications.body_roster_reinvite', $replace));
+    expect(RenderedMail::plainText($html))->toContain(__('notifications.content_roster_reinvite_changed_heading'));
+    expect(RenderedMail::plainText($html))->toContain(__('common.field_date_time'));
+    expect(RenderedMail::plainText($html))->toContain(__('common.field_location'));
+    expect(RenderedMail::plainText($html))->toContain(__('notifications.action_roster_reinvite_view'));
     expect($mail->viewData['preheader'])->toBe(__('notifications.preheader_roster_reinvite'));
     // Machine column names never reach the reader — only their labels do.
     expect($html)->not->toContain('date_time');
@@ -69,7 +71,7 @@ it('never shows a schema column name for a field without a label', function () {
     $html = (string) (new RosterReinviteInvitation($ctx['game'], $ctx['host'], $ctx['replaced'], ['internal_flag']))
         ->toMail($ctx['participant'])->render();
 
-    expect($html)->toContain(e(__('common.field_details')));
+    expect(RenderedMail::plainText($html))->toContain(__('common.field_details'));
     expect($html)->not->toContain('internal_flag');
 });
 
@@ -222,9 +224,9 @@ it('renders in German with every copy key translated', function () {
     expect(strip_tags($html))->toContain(rosterReinviteBody('notifications.body_roster_reinvite', [
         'inviter' => 'Host', 'game' => 'Replacement game', 'replaced' => 'Cancelled game',
     ], 'de'));
-    expect($html)->toContain(e(__('notifications.content_roster_reinvite_changed_heading', [], 'de')));
-    expect($html)->toContain(e(__('common.field_date_time', [], 'de')));
-    expect($html)->toContain(e(__('billing.content_price_eur', [], 'de')));
+    expect(RenderedMail::plainText($html))->toContain(__('notifications.content_roster_reinvite_changed_heading', [], 'de'));
+    expect(RenderedMail::plainText($html))->toContain(__('common.field_date_time', [], 'de'));
+    expect(RenderedMail::plainText($html))->toContain(__('billing.content_price_eur', [], 'de'));
     expect($mail->viewData['preheader'])->toBe(__('notifications.preheader_roster_reinvite', [], 'de'));
     expect($notification->toPush($ctx['participant'])->body)
         ->toBe(__('notifications.subject_roster_reinvite', ['game' => 'Replacement game'], 'de'));

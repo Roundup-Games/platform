@@ -8,6 +8,7 @@ use App\Notifications\BatchedNotification;
 use App\Notifications\WeeklyDigest;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use Tests\Helpers\RenderedMail;
 
 /*
  * WeeklyDigest interplay with batched rows (M082/S02/T03): a flushed burst
@@ -107,10 +108,10 @@ function renderBatchedDigest(User $user): string
         ->render();
 }
 
-/** Regex for an anchor to $url whose text is exactly $text (style attrs tolerated). */
+/** Regex for an anchor to $url whose text is exactly $text (style attrs tolerated). Match it against RenderedMail::decoded(). */
 function batchedAnchorPattern(string $url, string $text): string
 {
-    return '/<a href="'.preg_quote($url, '/').'"[^>]*>'.preg_quote(e($text), '/').'<\/a>/';
+    return '/<a href="'.preg_quote($url, '/').'"[^>]*>'.preg_quote($text, '/').'<\/a>/';
 }
 
 beforeEach(function () {
@@ -139,8 +140,8 @@ it('links a batched in-app row\'s entity name through the shared digest extracti
     // Both rows deep-link their entity name — resolved through the same
     // extractEntityName the bell uses (the "{entity_type}_name" dynamic key
     // for batched payloads) — to the action_url the payload carries.
-    expect($rendered)->toMatch(batchedAnchorPattern((string) $gamePayload['action_url'], 'Tuesday Runde'))
-        ->and($rendered)->toMatch(batchedAnchorPattern((string) $campaignPayload['action_url'], 'Rise of the Runelords'));
+    expect(RenderedMail::decoded($rendered))->toMatch(batchedAnchorPattern((string) $gamePayload['action_url'], 'Tuesday Runde'))
+        ->and(RenderedMail::decoded($rendered))->toMatch(batchedAnchorPattern((string) $campaignPayload['action_url'], 'Rise of the Runelords'));
 
     // Neither row degraded: the underlying category's digest label never
     // renders as a plain line while a resolvable name + url exist.

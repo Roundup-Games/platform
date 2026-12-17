@@ -29,6 +29,7 @@ use Escalated\Laravel\Enums\TicketStatus;
 use Escalated\Laravel\Models\Department;
 use Escalated\Laravel\Models\Ticket;
 use Illuminate\Support\Str;
+use Tests\Helpers\RenderedMail;
 use Tests\TestCase;
 use Tests\Traits\CreatesGameInstances;
 use Tests\Traits\CreatesTeams;
@@ -189,6 +190,18 @@ function corpusTypeOnlyCategories(): array
 
 beforeEach(function () {
     app()->setLocale('en');
+
+    // Every person in the corpus is named with an apostrophe. It is the one
+    // special character the product's own name rule keeps (ValidUserName:
+    // "O'Brien, D'Amore"), and the one that tells the text a reader sees
+    // apart from an e()-escaped spelling of it: mail HTML has been through
+    // the CSS inliner, which writes quotes raw. Faker supplies such a name
+    // about 1.5% of the time, which is how this file failed the nightly of
+    // 2026-12-17 — only on the draws that happened to carry one. Fixed names
+    // render the hard case in every run, for every class and locale.
+    User::creating(function (User $user): void {
+        $user->name = explode(' ', $user->name, 2)[0]." O'Keefe";
+    });
 
     $gameContext = $this->createGameWithOwner();
     $campaignContext = $this->createCampaignWithOwner();
@@ -378,24 +391,28 @@ it('renders every defined channel with non-empty payloads in both en and de', fu
             test()->assertNotSame('', $html, "[{$class}/{$locale}] rendered mail HTML is empty.");
 
             // The published notifications wrapper renders the preheader in
-            // the hidden preview slot at the very top of the body: it must
-            // appear escaped in the rendered HTML and BEFORE the greeting
-            // heading, or mail clients would show body text as the preview.
-            $preheaderPos = strpos($html, e($preheader));
-            test()->assertNotFalse($preheaderPos, "[{$class}/{$locale}] rendered mail does not contain the preheader text — wrapper preview-slot wiring broken.");
-            // …and BEFORE the brand header row (M081 sixth-pass review): the
-            // wrapper rides the preheader in the header slot precisely so the
-            // brand name cannot precede the crafted preview copy. A body-slot
-            // preheader let clients concatenate "Roundup" ahead of it (or
-            // preview only the brand), silently defeating per-class previews.
+            // the hidden preview slot at the very top of the body. That slot
+            // must carry exactly the preheader text, decoded — the mail has
+            // been through the CSS inliner, which writes quotes raw, so an
+            // escaped spelling of the text is not in it (RenderedMail) — and
+            // it must sit ahead of the brand header row (M081 sixth-pass
+            // review: in the body slot every client concatenated the visible
+            // brand name ahead of the crafted preview copy) and ahead of the
+            // greeting heading, or mail clients would show body text as the
+            // preview.
+            test()->assertSame(
+                $preheader,
+                RenderedMail::preheaderText($html),
+                "[{$class}/{$locale}] the hidden preview slot does not carry the preheader text — wrapper preview-slot wiring broken."
+            );
+            $preheaderPos = RenderedMail::preheaderPosition($html);
             $brandHeaderPos = strpos($html, 'class="header"');
-            if ($preheaderPos !== false && $brandHeaderPos !== false) {
-                test()->assertLessThan($brandHeaderPos, $preheaderPos, "[{$class}/{$locale}] preheader must render before the brand header row (hidden inbox-preview slot).\n");
-            }
+            test()->assertNotFalse($brandHeaderPos, "[{$class}/{$locale}] rendered mail has no brand header row.");
             $greetingPos = strpos($html, '<h1');
-            if ($preheaderPos !== false && $greetingPos !== false) {
-                test()->assertLessThan($greetingPos, $preheaderPos, "[{$class}/{$locale}] preheader must render before the greeting heading (hidden inbox-preview slot).");
-            }
+            test()->assertNotFalse($greetingPos, "[{$class}/{$locale}] rendered mail has no greeting heading.");
+            test()->assertNotNull($preheaderPos);
+            test()->assertLessThan($brandHeaderPos, $preheaderPos, "[{$class}/{$locale}] preheader must render before the brand header row (hidden inbox-preview slot).");
+            test()->assertLessThan($greetingPos, $preheaderPos, "[{$class}/{$locale}] preheader must render before the greeting heading (hidden inbox-preview slot).");
 
             // Excluded classes are listed in corpusUnsubscribeExclusions()
             // with a one-line justification — the exclusion-hygiene test

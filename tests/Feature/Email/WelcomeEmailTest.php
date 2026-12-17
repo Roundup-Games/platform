@@ -7,6 +7,7 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Socialite\Facades\Socialite;
+use Tests\Helpers\RenderedMail;
 
 //
 // Welcome mail wiring + copy (M081/S03/T01): the purpose-written
@@ -69,7 +70,12 @@ function captureWelcomeMail(User $user): array
 
 it('renders the English welcome mail with localized copy, one CTA, and the hidden preheader', function () {
     app()->setLocale('en');
-    $user = User::factory()->create(['name' => 'Alice']);
+    // A name with an apostrophe — the one special character the product's
+    // own name rule keeps (ValidUserName: "O'Brien, D'Amore"). Rendered mail
+    // writes it raw, so an escaped spelling of it is nowhere in the markup
+    // (RenderedMail); this is the mail every real signup receives.
+    $name = "Sinead O'Keefe";
+    $user = User::factory()->create(['name' => $name]);
     $bodies = captureWelcomeMail($user);
 
     $html = $bodies['html'];
@@ -78,13 +84,14 @@ it('renders the English welcome mail with localized copy, one CTA, and the hidde
     expect((new WelcomeEmail($user))->envelope()->subject)
         ->toBe(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en'));
 
-    // Heading, greeting, intro, and CTA label — all via key resolution.
-    expect($html)
-        ->toContain(e(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en')))
-        ->toContain(e(__('common.field_hey_name', ['name' => 'Alice'], 'en')))
-        ->toContain(e(__('notifications.content_welcome_intro', ['brand' => config('company.display_name')], 'en')))
-        ->toContain(e(__('notifications.action_complete_your_profile', [], 'en')))
-        ->toContain(e(__('notifications.content_welcome_outro', [], 'en')));
+    // Heading, greeting, intro, and CTA label — all via key resolution,
+    // read as the words of the mail.
+    expect(RenderedMail::plainText($html))
+        ->toContain(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en'))
+        ->toContain(__('common.field_hey_name', ['name' => $name], 'en'))
+        ->toContain(__('notifications.content_welcome_intro', ['brand' => config('company.display_name')], 'en'))
+        ->toContain(__('notifications.action_complete_your_profile', [], 'en'))
+        ->toContain(__('notifications.content_welcome_outro', [], 'en'));
 
     // The single CTA targets onboarding (the complete-profile gate every
     // fresh signup is redirected to), locale-prefixed.
@@ -100,11 +107,14 @@ it('renders the English welcome mail with localized copy, one CTA, and the hidde
     // preheader let clients concatenate the brand name ahead of the
     // crafted preview copy — the header slot places it first instead.
     $preheader = __('notifications.preheader_welcome_email', [], 'en');
-    expect($html)->toContain('display: none; max-height: 0; overflow: hidden; mso-hide: all;');
-    $preheaderPos = strpos($html, e($preheader));
+    // The slot carries the preheader text exactly, read decoded. The three
+    // positions are all counted in the rendered markup: the slot, the brand
+    // header row and the first heading.
+    expect(RenderedMail::preheaderText($html))->toBe($preheader, 'rendered welcome mail does not carry the preheader text in its hidden preview slot');
+    $preheaderPos = RenderedMail::preheaderPosition($html);
     $brandHeaderPos = strpos($html, 'class="header"');
-    $headingPos = strpos($html, e(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en')));
-    expect($preheaderPos)->not->toBeFalse('rendered welcome mail does not contain the preheader text');
+    $headingPos = strpos($html, '<h1');
+    expect($preheaderPos)->not->toBeNull();
     expect($headingPos)->not->toBeFalse('rendered welcome mail does not contain the heading');
     expect($brandHeaderPos)->not->toBeFalse('rendered welcome mail does not contain the brand header row');
     expect($preheaderPos)->toBeLessThan($brandHeaderPos, 'preheader must render before the brand header row (hidden inbox-preview slot)');
@@ -122,18 +132,19 @@ it('renders the English welcome mail with localized copy, one CTA, and the hidde
 
 it('renders the German welcome mail with localized copy and the DE onboarding URL', function () {
     app()->setLocale('de');
-    $user = User::factory()->create(['name' => 'Lena']);
+    $name = "Sinead O'Keefe";
+    $user = User::factory()->create(['name' => $name]);
     $bodies = captureWelcomeMail($user);
 
     expect((new WelcomeEmail($user))->envelope()->subject)
         ->toBe(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'de'));
 
-    expect($bodies['html'])
-        ->toContain(e(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'de')))
-        ->toContain(e(__('common.field_hey_name', ['name' => 'Lena'], 'de')))
-        ->toContain(e(__('notifications.content_welcome_intro', ['brand' => config('company.display_name')], 'de')))
-        ->toContain(e(__('notifications.action_complete_your_profile', [], 'de')))
-        ->toContain('/de/onboarding');
+    expect(RenderedMail::plainText($bodies['html']))
+        ->toContain(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'de'))
+        ->toContain(__('common.field_hey_name', ['name' => $name], 'de'))
+        ->toContain(__('notifications.content_welcome_intro', ['brand' => config('company.display_name')], 'de'))
+        ->toContain(__('notifications.action_complete_your_profile', [], 'de'));
+    expect($bodies['html'])->toContain('/de/onboarding');
 
     // The structural contract is locale-independent.
     expect(substr_count($bodies['html'], 'class="action"'))->toBe(1);

@@ -5,18 +5,22 @@ use App\Models\Event;
 use App\Models\EventRegistration;
 use App\Models\User;
 use App\Notifications\EventRegistrationConfirmed;
+use Tests\Helpers\RenderedMail;
 
 describe('WelcomeEmail', function () {
     test('welcome email renders with correct content and locale-prefixed URLs', function () {
         app()->setLocale('en');
-        $user = User::factory()->create(['name' => 'Alice']);
+        // A name with an apostrophe: rendered mail writes it raw, so the
+        // assertion reads the mail's words rather than an escaped spelling
+        // of them (Tests\Helpers\RenderedMail).
+        $user = User::factory()->create(['name' => "Sinead O'Keefe"]);
         $rendered = (new WelcomeEmail($user))->render();
 
-        expect($rendered)
-            ->toContain(e(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en')))
-            ->toContain(e(__('common.field_hey_name', ['name' => 'Alice'], 'en')))
-            ->toContain(e(__('notifications.action_complete_your_profile', [], 'en')))
-            ->toContain('/en/onboarding');
+        expect(RenderedMail::plainText($rendered))
+            ->toContain(__('events.content_welcome_to_roundup_games', ['brand' => config('company.display_name')], 'en'))
+            ->toContain(__('common.field_hey_name', ['name' => $user->name], 'en'))
+            ->toContain(__('notifications.action_complete_your_profile', [], 'en'));
+        expect($rendered)->toContain('/en/onboarding');
     });
 });
 

@@ -9,6 +9,7 @@ use App\Notifications\EntityInvitation;
 use App\Notifications\TeamInvitation;
 use App\Notifications\WeeklyDigest;
 use Illuminate\Support\Str;
+use Tests\Helpers\RenderedMail;
 use Tests\Traits\CreatesGameInstances;
 use Tests\Traits\CreatesTeams;
 
@@ -85,10 +86,15 @@ function renderDigest(User $user): string
     return (string) (WeeklyDigest::fromNotifications($user->unreadNotifications))->toMail($user)->render();
 }
 
-/** Regex for an anchor to $url whose text is exactly $text (style attrs tolerated). */
+/**
+ * Regex for an anchor to $url whose text is exactly $text (style attrs
+ * tolerated). Match it against RenderedMail::decoded(): the mail's markup
+ * with entities decoded, so a name or a URL that carries a quote or an
+ * ampersand is spelled the way it was written.
+ */
 function anchorPattern(string $url, string $text): string
 {
-    return '/<a href="'.preg_quote($url, '/').'"[^>]*>'.preg_quote(e($text), '/').'<\/a>/';
+    return '/<a href="'.preg_quote($url, '/').'"[^>]*>'.preg_quote($text, '/').'<\/a>/';
 }
 
 it('links every entity row to its stored action_url', function () {
@@ -97,7 +103,7 @@ it('links every entity row to its stored action_url', function () {
     $rendered = renderDigest($this->user);
 
     foreach (range(0, 2) as $i) {
-        expect($rendered)->toMatch(anchorPattern(url("/digest-target/{$i}"), "Row {$i}"));
+        expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern(url("/digest-target/{$i}"), "Row {$i}"));
     }
 
     // Under the cap there is no tier line — but the digest's primary CTA
@@ -122,7 +128,7 @@ it('shows ten rows and links the tier line to the notifications page beyond that
     // the single group keeps that order, so rows 0 and 1 — the two oldest —
     // are the ones beyond the cap).
     foreach (range(2, 11) as $i) {
-        expect($rendered)->toMatch(anchorPattern(url("/digest-target/{$i}"), "Row {$i}"));
+        expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern(url("/digest-target/{$i}"), "Row {$i}"));
     }
     foreach ([0, 1] as $i) {
         // Quote-terminated needles: the plain fragment 'digest-target/1'
@@ -138,7 +144,7 @@ it('shows ten rows and links the tier line to the notifications page beyond that
     // (the stray-bracket fix made the subcopy's markdown link parse).
     $tierLabel = __('notifications.body_weekly_digest_more', ['count' => 2], 'en');
     $notificationsUrl = route('notifications.index', ['locale' => 'en']);
-    expect($rendered)->toMatch(anchorPattern($notificationsUrl, $tierLabel));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern($notificationsUrl, $tierLabel));
     expect(substr_count($rendered, 'href="'.$notificationsUrl.'"'))->toBe(3);
 });
 
@@ -153,11 +159,11 @@ it('renders the localized tier copy in both en and de', function (string $locale
     $rendered = renderDigest($user);
 
     $tierLabel = __('notifications.body_weekly_digest_more', ['count' => 1], $locale);
-    expect($rendered)->toMatch(anchorPattern(route('notifications.index', ['locale' => $locale]), $tierLabel));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern(route('notifications.index', ['locale' => $locale]), $tierLabel));
     // ...and only the resolved locale's copy — the other locale's literal
     // must not leak into the rendered mail.
-    expect($rendered)
-        ->not->toContain(e(__('notifications.body_weekly_digest_more', ['count' => 1], $locale === 'de' ? 'en' : 'de')));
+    expect(RenderedMail::plainText($rendered))
+        ->not->toContain(__('notifications.body_weekly_digest_more', ['count' => 1], $locale === 'de' ? 'en' : 'de'));
 })->with(['en', 'de']);
 
 it('degrades rows missing a link payload to the plain type-label line', function () {
@@ -185,7 +191,7 @@ it('degrades rows missing a link payload to the plain type-label line', function
         ->not->toContain('>Row 1</a>')
         ->not->toContain('href="'.url('/digest-target/1'));
 
-    expect($rendered)->toMatch(anchorPattern(url('/digest-target/2'), 'Row 2'));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern(url('/digest-target/2'), 'Row 2'));
 });
 
 it('links rows whose payload comes from the real EntityInvitation::toDatabase() — game_name, not entity_name', function () {
@@ -216,7 +222,7 @@ it('links rows whose payload comes from the real EntityInvitation::toDatabase() 
 
     // The real game name deep-links to the payload's own action_url through
     // the shared name extraction (unified-class game_name branch).
-    expect($rendered)->toMatch(anchorPattern($payload['action_url'], 'Digest Payload Probe'));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern($payload['action_url'], 'Digest Payload Probe'));
     // And the row did not degrade: the label-only line is absent.
     expect($rendered)->not->toContain('• '.__('notifications.label_digest_game_invitation', [], 'en'));
 });
@@ -242,7 +248,7 @@ it('links team invitation rows through the TARGET_ENTITY_KEYS name extraction', 
 
     $rendered = renderDigest($this->user);
 
-    expect($rendered)->toMatch(anchorPattern($payload['action_url'], 'Probe Team'));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern($payload['action_url'], 'Probe Team'));
 });
 
 it('links badge award rows through the badge_name extraction arm', function () {
@@ -265,5 +271,5 @@ it('links badge award rows through the badge_name extraction arm', function () {
 
     $rendered = renderDigest($this->user);
 
-    expect($rendered)->toMatch(anchorPattern($payload['action_url'], $payload['badge_name']));
+    expect(RenderedMail::decoded($rendered))->toMatch(anchorPattern($payload['action_url'], $payload['badge_name']));
 });

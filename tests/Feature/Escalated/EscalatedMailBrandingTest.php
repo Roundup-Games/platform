@@ -13,6 +13,7 @@ use Escalated\Laravel\Notifications\TicketReplyNotification;
 use Escalated\Laravel\Notifications\TicketResolvedNotification;
 use Escalated\Laravel\Notifications\TicketStatusChangedNotification;
 use Illuminate\Notifications\Notification;
+use Tests\Helpers\RenderedMail;
 
 /*
 |--------------------------------------------------------------------------
@@ -120,8 +121,6 @@ it('renders each user-facing ticket lifecycle mail with the roundup brand token 
         ->not->toContain('button-#')
         // S01 layout chrome reaches the delivered HTML.
         ->toContain('<table class="wrapper"')
-        // Brand name: the layout header and the override sign-off.
-        ->toContain(e(config('app.name')))
         // Reviewed override copy: requester views read the keyed copy
         // (lang/*/escalation_mails.php); the agent-facing assigned view
         // stays hardcoded EN (K002 exemption).
@@ -129,6 +128,10 @@ it('renders each user-facing ticket lifecycle mail with the roundup brand token 
         ->toContain($case === 'assigned' ? 'Open Ticket' : __('escalation_mails.action_view_ticket'))
         ->toContain(($case === 'assigned' ? 'Thanks,' : __('escalation_mails.content_signoff').','))
         ->toContain(config('app.name').' Support');
+
+    // Brand name: the layout header and the override sign-off — read as the
+    // words of the mail, never as an escaped spelling of them (RenderedMail).
+    expect(RenderedMail::plainText($html))->toContain(config('app.name'));
 })->with([
     'new-ticket',
     'assigned',

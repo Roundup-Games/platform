@@ -16,6 +16,7 @@ use App\Notifications\SessionAddedToCampaign;
 use App\Notifications\WaitlistPlaced;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
+use Tests\Helpers\RenderedMail;
 
 uses(DatabaseTransactions::class);
 
@@ -379,10 +380,10 @@ describe('EntityInvitation content', function () {
             ->toBe(__('notifications.subject_game_invitation', ['inviter' => $inviter->name, 'game' => $game->name]))
             ->and($mail->subject)->toContain($game->name);
 
-        $text = strip_tags((string) $mail->render());
-        expect($text)->toContain(e(__('common.field_date_time')))
+        $text = RenderedMail::plainText((string) $mail->render());
+        expect($text)->toContain(__('common.field_date_time'))
             ->and($text)->toContain(format_date($game->date_time, 'datetime', $user->timezone ?? community_timezone()))
-            ->and($text)->toContain(e(__('common.field_location')))
+            ->and($text)->toContain(__('common.field_location'))
             ->and($text)->toContain('Cafe Mitte');
     });
 
@@ -393,10 +394,10 @@ describe('EntityInvitation content', function () {
 
         $mail = (new EntityInvitation($campaign, $inviter))->toMail($user);
 
-        $text = strip_tags((string) $mail->render());
+        $text = RenderedMail::plainText((string) $mail->render());
         expect($mail->subject)
             ->toBe(__('notifications.subject_campaign_invitation', ['inviter' => $inviter->name, 'campaign' => $campaign->name]))
-            ->and($text)->not->toContain(e(__('common.field_date_time')));
+            ->and($text)->not->toContain(__('common.field_date_time'));
     });
 });
 
@@ -408,9 +409,9 @@ describe('SessionAddedToCampaign content', function () {
         $game = contentGame();
         $campaign = contentCampaign();
 
-        $text = strip_tags((string) (new SessionAddedToCampaign($game, $campaign))->toMail($user)->render());
+        $text = RenderedMail::plainText((string) (new SessionAddedToCampaign($game, $campaign))->toMail($user)->render());
 
-        expect($text)->toContain(e(__('common.field_date_time')))
+        expect($text)->toContain(__('common.field_date_time'))
             ->and($text)->toContain(format_date($game->date_time, 'datetime', $user->timezone ?? community_timezone()));
     });
 });
