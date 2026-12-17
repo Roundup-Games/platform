@@ -4803,17 +4803,21 @@ class DemoSeedCommand extends Command
         [$campaigns, $games] = $this->demoCampaignBook();
 
         $completed = array_values(array_filter($campaigns, fn (array $campaign): bool => self::rowColumn($campaign, 'status') === CampaignStatus::Completed->value && self::rowColumn($campaign, 'game_type') !== GameType::Gathering->value));
+        // Only a campaign that already has a completed game can stand as the
+        // template for earlier ones. Skipped after the pick instead, an empty
+        // campaign used up the single pick and left the demo with no campaign
+        // able to reach Campaign Compleat, about one seed in 400 (found
+        // 2026-12-17; DemoSeedBadgesTest asserts exactly one).
+        $completed = array_values(array_filter(
+            $completed,
+            fn (array $campaign): bool => self::completedAmong($games[self::rowText($campaign, 'id')] ?? []) !== [],
+        ));
         shuffle($completed);
 
         $added = 0;
 
         foreach (array_slice($completed, 0, max(1, (int) (count($this->gmInfo) / 50))) as $campaign) {
             $completedGames = self::completedAmong($games[self::rowText($campaign, 'id')] ?? []);
-
-            if ($completedGames === []) {
-                continue;
-            }
-
             $template = $completedGames[0];
             $participants = DB::table('game_participants')->where('game_id', self::rowText($template, 'id'))->get()->map(fn (object $row): array => self::rowOf($row))->all();
             $pivots = DB::table('game_game_system')->where('game_id', self::rowText($template, 'id'))->get()->map(fn (object $row): array => self::rowOf($row))->all();

@@ -22,13 +22,18 @@ it('refuses to seed in production-ish environments (defense-in-depth under the r
     // app()->environment() resolves the container's 'env' binding, not
     // live config('app.env') — rebind it to the prod-adjacent name.
     app()->instance('env', 'staging');
+    $usersBefore = User::query()->count();
 
     $this->artisan('demo:seed', ['--users' => 5, '--gms' => 1])
         ->expectsOutput('demo:seed is a development tool and is disabled in production.')
         ->assertFailed();
 
-    expect(User::query()->where('email', 'like', '%@demo.roundup.games')->doesntExist())
-        ->toBeTrue();
+    // Nothing was written: the count is the count from before, and no
+    // address of the seeder's own pattern exists. (The pattern this used to
+    // check, %@demo.roundup.games, is not one the seeder writes — its
+    // addresses end in @example.org — so the check could not fail.)
+    expect(User::query()->count())->toBe($usersBefore)
+        ->and(User::query()->where('email', 'like', '%@example.org')->exists())->toBeFalse();
 });
 
 it('refuses to tear down in production-ish environments too', function () {

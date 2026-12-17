@@ -71,7 +71,11 @@ it('lets a demo campaign reach the two badges the demo could never produce', fun
         ->where('completed.games', '>=', 6)
         ->count();
 
-    expect($long)->toBeGreaterThan(0);
+    // Exactly one: a campaign per fifty organizers, and sixty are seeded
+    // here. The seeder used to draw it from every completed campaign and
+    // skip an empty one, so about one seed in 400 extended nothing and this
+    // count was zero.
+    expect($long)->toBe(1);
 
     $this->artisan('badges:sync')->assertSuccessful();
     $this->artisan('badges:sweep')->assertSuccessful();

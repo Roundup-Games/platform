@@ -203,9 +203,12 @@ it('gives players specific, varied bios and some venues a manager', function () 
     // bios is a count of distinct draws: about N(1 − (1 − 1/N)^n) of them for
     // a pool of N and n members. The floor has to stand well clear of the
     // dice, or the test fails on them rather than on the seeder: at 40
-    // members it was 3.1 standard deviations away, about one run in a
-    // thousand. The pool is private; the count is read by reflection so the
-    // margin is computed, never copied.
+    // members it was about 3.2 standard deviations away, and a simulation of
+    // the pool failed 2.5 runs in a thousand. The pool is private; the count
+    // is read by reflection so the margin is computed, never copied. The
+    // formula counts every template as shared by every member, which is the
+    // lowest the number of distinct bios can be, so the margin it reports is
+    // a floor.
     $pool = count((array) (new ReflectionClassConstant(DemoSeedCommand::class, 'PLAYER_BIOS'))->getValue());
     $unseen = (1 - 1 / $pool) ** $members->count();
     $mean = $pool * (1 - $unseen);
