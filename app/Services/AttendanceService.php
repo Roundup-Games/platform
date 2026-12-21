@@ -840,8 +840,11 @@ class AttendanceService
             return ['success' => false, 'reason' => 'Only the affected participant can dispute their attendance'];
         }
 
-        // Validate: must have a resolved attendance status of NoShow
-        if ($participant->attendance_status !== AttendanceStatus::NoShow) {
+        // Validate: must have a resolved attendance status of NoShow. Kept in a
+        // local: the status is nullable on the row, and the disputed status the
+        // ticket records is the one validated here.
+        $disputedStatus = $participant->attendance_status;
+        if ($disputedStatus !== AttendanceStatus::NoShow) {
             return ['success' => false, 'reason' => 'Only NoShow attendance can be disputed'];
         }
 
@@ -878,7 +881,7 @@ class AttendanceService
             ]);
         }
 
-        DB::transaction(function () use ($participant, $reason, $caller, $game, $reportIds, $department) {
+        DB::transaction(function () use ($participant, $reason, $caller, $game, $reportIds, $department, $disputedStatus) {
             // Create Escalated ticket
             $ticket = $caller->escalatedTickets()->create([
                 'subject' => 'Attendance Dispute: '.$game->name,
@@ -892,7 +895,7 @@ class AttendanceService
                     'game_id' => $game->id,
                     'participant_id' => $participant->id,
                     'user_id' => $participant->user_id,
-                    'disputed_status' => $participant->attendance_status->value,
+                    'disputed_status' => $disputedStatus->value,
                     'reason' => $reason,
                     'attendance_report_ids' => $reportIds,
                 ],

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Filament\Facades\Filament;
 use Illuminate\Auth\Middleware\Authenticate as Middleware;
+use Illuminate\Http\Request;
 
 class AuthenticateFilament extends Middleware
 {
@@ -11,7 +12,7 @@ class AuthenticateFilament extends Middleware
      * Redirect unauthenticated guests to the platform login page
      * (with an intended URL back to the admin panel).
      */
-    protected function redirectTo($request): ?string
+    protected function redirectTo(Request $request): ?string
     {
         if (! $request->expectsJson()) {
             return route('login');

@@ -60,10 +60,10 @@ class GamesDetailTool extends Tool
                 // participate in — the narrowed read scope of this surface.
                 $query->where('visibility', Visibility::Public->value)
                     ->orWhere(function ($query) use ($user) {
-                        $query->whereBelongsTo($user, 'owner')
-                            ->orWhereHas('participants', fn ($participants) => $participants
-                                ->whereBelongsTo($user)
-                                ->where('status', '!=', ParticipantStatus::Removed->value));
+                        $query->whereBelongsTo($user, 'owner');
+                        $query->orWhereHas('participants', fn ($participants) => $participants
+                            ->whereBelongsTo($user)
+                            ->where('status', '!=', ParticipantStatus::Removed->value));
                     });
             })
             ->with(['owner', 'gameSystems', 'campaign', 'linkedLocation'])
