@@ -197,7 +197,12 @@ if [[ ! "$suite_timeout" =~ ^[0-9]+$ ]]; then
     printf "${RED}⛔ PRE_PUSH_SUITE_TIMEOUT must be a number of seconds, not %s${RST}\n\n" "$suite_timeout"
     exit 1
 fi
-deadline_script="$(cd "$(dirname "$0")" && pwd)/../run-with-deadline.sh"
+# The wrapper lives in the repository's scripts/ directory. Git runs a copy
+# of this file from .git/hooks, so the path is taken from the repository's
+# root and never from this file's own directory: read from there, a freshly
+# installed copy looked for the wrapper in .git/ and every push was blocked
+# as "Test suite failed" (2026-12-21).
+deadline_script="$(git rev-parse --show-toplevel)/scripts/run-with-deadline.sh"
 
 # One phase of the suite under the clock: the phase's own status, or 124
 # when the clock stopped it. stdin is detached and the output goes where the
