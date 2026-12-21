@@ -246,7 +246,7 @@ has_app=$(echo "$staged_php" | grep -cE '^(app|config|database)/' || true)
 if [[ -x vendor/bin/phpstan ]]; then
     if [[ "$has_app" -gt 0 ]]; then
         step "stan" "larastan (hard fail — CI parity)"
-        if stan_out=$(vendor/bin/phpstan analyse --no-progress --memory-limit=512M 2>&1); then
+        if stan_out=$(vendor/bin/phpstan analyse --no-progress --memory-limit=2G 2>&1); then
             ok "stan" "larastan"
         else
             fail "stan" "static analysis found issues — commit blocked (CI fails on these)"

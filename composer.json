@@ -124,7 +124,7 @@
             "@composer practices",
             "bash scripts/check_platform_invariants.sh",
             "bash scripts/verify-schema-dumps.sh",
-            "vendor/bin/phpstan analyse --no-progress --memory-limit=512M",
+            "vendor/bin/phpstan analyse --no-progress --memory-limit=2G",
             "@php artisan i18n:check"
         ],
         "deploy:assets": [

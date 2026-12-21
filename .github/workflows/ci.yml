@@ -155,7 +155,7 @@ jobs:
           fi
 
       - name: Run Larastan
-        run: vendor/bin/phpstan analyse --no-progress --memory-limit=512M
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=2G
 
   i18n:
     name: Translation Integrity (i18n:check)
