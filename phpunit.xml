@@ -11,6 +11,10 @@
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
+        <!-- BggClient spaces its requests two seconds apart. A test that goes
+             through the container's default client must not stall on real
+             waits; tests of the spacing build their own client. -->
+        <env name="BGG_RATE_LIMIT_SECONDS" value="0"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="pgsql"/>

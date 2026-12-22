@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Dto\SyncResult;
 use App\Dto\SyncWork;
+use App\Exceptions\BggApiException;
 use App\Exceptions\BggSyncSliceDeadlineReached;
 use App\Models\BggSyncLog;
 use App\Models\GameSystem;
@@ -38,11 +39,18 @@ class BggSyncService
 
     /**
      * Worst-case duration of the longest remote-op chain that can begin at a
-     * passing deadline check and still finish inside the lease: one BGG
-     * fetchThing (3 x 30s timeout + 2 x 5s 202 sleeps + 2s throttle ≈ 102s)
-     * plus one cover download (medialibrary HTTP ≈ 30s).
+     * passing deadline check and still finish inside the lease: the batch's
+     * fetchThing, then the first item's first remote operation — the guard
+     * leaves that one unchecked so that a slice always progresses — which is
+     * a nested base-game fetch or a cover download.
+     *
+     * A fetchThing that waits out rate limits is the long one: up to 16s of
+     * widened spacing, 3 attempts x 30s, two 5s cache-miss sleeps and two
+     * rate-limit waits of 60s, about 236s. The nested fetch does not wait
+     * out rate limits (see fetchAndUpsertBaseGame): 2s + 90s + 10s, about
+     * 102s. A cover download is about 30s. 236 + 102, and 18s of slack.
      */
-    private const SYNC_HOLD_MARGIN_SECONDS = 150;
+    private const SYNC_HOLD_MARGIN_SECONDS = 360;
 
     /**
      * How many per-item error lines are persisted into
@@ -192,6 +200,7 @@ class BggSyncService
         $synced = 0;
         $failed = 0;
         $errors = [];
+        $unfetched = 0;
         $discoveredExpansionIds = [];
         $batchesDone = 0;
         $work = SyncWork::empty();
@@ -219,7 +228,26 @@ class BggSyncService
                     'ids' => $batch,
                 ]);
 
-                $xmlString = $this->client->fetchThing($batch);
+                try {
+                    // A sync has the time a rate limit asks for, and would
+                    // lose every batch after a refused one without it.
+                    $xmlString = $this->client->fetchThing($batch, waitForRateLimit: true);
+                } catch (BggApiException $e) {
+                    if (! $e->isRateLimited()) {
+                        throw $e;
+                    }
+
+                    // BGG kept refusing after the client's own waits. Asking
+                    // again with the next batch would be refused the same
+                    // way, so the run ends here. This batch and every batch
+                    // after it count as not synced, so the log row says how
+                    // much of the run was lost.
+                    $unfetched = count(array_merge(...array_slice($chunks, $batchIndex)));
+                    $failed += $unfetched;
+                    $errors[] = "BGG rate limited the request even after waiting: {$unfetched} id(s) not fetched, from batch ".($batchIndex + 1)." of {$chunkCount}.";
+
+                    throw $e;
+                }
                 $items = $this->parser->parseItems($xmlString);
 
                 foreach ($items as $parsed) {
@@ -337,11 +365,11 @@ class BggSyncService
                 'bgg_ids' => array_values(array_filter($bggIds, fn (int $id): bool => isset($accountedIds[$id]))),
                 'items_synced' => $synced,
                 'items_failed' => $failed,
-                'error_message' => $e->getMessage(),
+                'error_message' => $e->getMessage().($unfetched === 0 ? '' : sprintf('\n%d id(s) not fetched after this refusal.', $unfetched)),
                 'completed_at' => now(),
             ]);
 
-            Log::error("BGG sync failed: {$e->getMessage()}");
+            Log::error("BGG sync failed: {$e->getMessage()}", $unfetched === 0 ? [] : ['ids_not_fetched' => $unfetched]);
 
             throw $e;
         }
@@ -775,6 +803,11 @@ class BggSyncService
                 'base_game_bgg_id' => $bggId,
             ]);
 
+            // Not waiting out a rate limit here. This fetch can be the one
+            // remote operation the deadline guard lets start unchecked, and
+            // the hold's margin covers it only while it stays short (see
+            // SYNC_HOLD_MARGIN_SECONDS). A refused fetch is logged, and the
+            // expansion is synced without its base game.
             $xmlString = $this->client->fetchThing([$bggId]);
             $items = $this->parser->parseItems($xmlString);
 
