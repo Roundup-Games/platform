@@ -6,9 +6,14 @@ use App\Models\User;
 use function Pest\Laravel\actingAs;
 
 //
-// UserStatsWidget: six user-table aggregates, rendered via Livewire like the
+// UserStatsWidget: the user-table aggregates, rendered via Livewire like the
 // sibling dashboard widgets. Guards the 5-minute cache so re-renders do not
 // re-scan the users table.
+//
+// Parallel workers share one database, so a count over the users table is
+// pinned as what this test added — never as an absolute.
+//
+// Dashboard tiles are read through dashboardStat() (tests/Pest.php).
 beforeEach(function () {
     seedRoles();
 
@@ -27,7 +32,7 @@ it('renders user stats with real aggregates', function () {
         ->assertSee('Total Users')
         ->assertSee('Profile Complete')
         ->assertSee('Email Verified')
-        ->assertSee('Recently Verified');
+        ->assertSee('Email verifications (30d)');
 });
 
 it('caches the aggregates for five minutes instead of per render', function () {
@@ -82,4 +87,29 @@ it('keeps the 60-second polling interval so re-renders stay cheaper than the 5-m
     $defaults = (new ReflectionClass(UserStatsWidget::class))->getDefaultProperties();
 
     $this->assertSame('60s', $defaults['pollingInterval']);
+});
+
+it('counts no anonymized account', function () {
+    // An anonymized row is a deleted account, kept for what refers to it.
+    $before = dashboardStat(UserStatsWidget::class, 'Total Users')['value'];
+
+    User::factory()->create()->forceFill(['anonymized_at' => now()])->save();
+
+    Cache::flush();
+
+    expect(dashboardStat(UserStatsWidget::class, 'Total Users')['value'] - $before)->toBe(0);
+});
+
+it('says what each figure is out of', function () {
+    expect(dashboardStat(UserStatsWidget::class, 'Total Users')['description'])->toMatch('/^\d+ joined in the last 7 days · \d+ in the last 30 days$/')
+        ->and(dashboardStat(UserStatsWidget::class, 'Profile Complete')['description'])->toMatch('/^\d+% of all users$/')
+        ->and(dashboardStat(UserStatsWidget::class, 'Email Verified')['description'])->toMatch('/^\d+% of all users$/')
+        ->and(dashboardStat(UserStatsWidget::class, 'Email verifications (30d)')['description'])->toMatch('/^\d+ of them in the last 7 days$/');
+});
+
+it('passes no judgement it cannot back', function () {
+    // The colours were green for the total, always; green above half the
+    // profiles complete; green above 70% verified; green for any
+    // verification this week. None of them says anything is right or wrong.
+    expect(array_map(fn (array $stat) => $stat['color'], dashboardStats(UserStatsWidget::class)))->toBe([null, null, null, null]);
 });

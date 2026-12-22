@@ -9,6 +9,8 @@ use App\Models\GameSystem;
 use App\Models\Location;
 use App\Models\User;
 use Carbon\Carbon;
+use Filament\Widgets\StatsOverviewWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Arr;
@@ -284,6 +286,48 @@ function seedRoles()
     SeedSharedReferenceData::roleSyncs();
 
     app()[PermissionRegistrar::class]->forgetCachedPermissions();
+}
+
+/**
+ * The tiles a stats widget renders, as plain arrays — label, value,
+ * description, colour and link — read from the Stat objects rather than
+ * from markup, so a test can pin a number without matching it in the text
+ * around it.
+ *
+ * @param  class-string<StatsOverviewWidget>  $widget
+ * @return list<array{label: mixed, value: mixed, description: mixed, color: mixed, url: mixed}>
+ */
+function dashboardStats(string $widget): array
+{
+    $component = Livewire\Livewire::test($widget)->instance();
+
+    /** @var list<Stat> $stats */
+    $stats = (new ReflectionMethod($component, 'getStats'))->invoke($component);
+
+    return array_map(static fn ($stat): array => [
+        'label' => $stat->getLabel(),
+        'value' => $stat->getValue(),
+        'description' => $stat->getDescription(),
+        'color' => $stat->getColor(),
+        'url' => $stat->getUrl(),
+    ], $stats);
+}
+
+/**
+ * One tile of a stats widget, by its label.
+ *
+ * @param  class-string<StatsOverviewWidget>  $widget
+ * @return array{label: mixed, value: mixed, description: mixed, color: mixed, url: mixed}
+ */
+function dashboardStat(string $widget, string $label): array
+{
+    foreach (dashboardStats($widget) as $stat) {
+        if ($stat['label'] === $label) {
+            return $stat;
+        }
+    }
+
+    throw new RuntimeException("No tile labelled [{$label}] on {$widget}.");
 }
 
 /**

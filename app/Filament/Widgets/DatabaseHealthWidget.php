@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Support\DatabaseBloat;
 use Carbon\Carbon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -10,11 +11,18 @@ use Illuminate\Support\Facades\DB;
 use stdClass;
 
 /**
- * Postgres health: the numbers that actually matter operationally —
- * buffer cache hit ratio (is the working set served from RAM), live
- * connections, dead-tuple bloat (the #1 recurring issue on this
- * deployment: demo-seed churn leaves notifications/reviews tens-of-MB
- * bloated), and database size/uptime.
+ * PostgreSQL health: the numbers that matter operationally — buffer cache
+ * hit ratio (is the working set served from RAM), dead space (the recurring
+ * issue on this deployment: bulk deletes leave tables tens or hundreds of
+ * MB larger than their rows, and nothing vacuums them), and size with
+ * uptime.
+ *
+ * Dead space is measured in bytes, through DatabaseBloat, because the
+ * dead-tuple counter the card used to show called healthy churn bloat and
+ * could not see the tables that were almost entirely dead.
+ *
+ * Admins only — an operator's card, not a support agent's. The same rule
+ * as QueueHealthWidget: panel admission alone must not surface it.
  */
 class DatabaseHealthWidget extends StatsOverviewWidget
 {
@@ -22,8 +30,19 @@ class DatabaseHealthWidget extends StatsOverviewWidget
 
     protected static ?int $sort = -2;
 
+    /** Filament polls a stat widget every 5 seconds unless told otherwise; these figures are cached for 2 minutes. */
+    protected ?string $pollingInterval = '60s';
+
+    /** Bloated tables named in the tile; the rest are counted. */
+    private const int TABLES_NAMED = 3;
+
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
+
     /**
-     * @return array<string, mixed>
+     * @return array{size: string, uptime: string, hit: int, read: int, connections: int, bloat: array{tables: list<array{name: string, waste: int}>, total_bytes: int, database_bytes: int|null}}
      */
     private function collect(): array
     {
@@ -32,13 +51,6 @@ class DatabaseHealthWidget extends StatsOverviewWidget
         $ioRow = DB::selectOne('
             select coalesce(sum(heap_blks_hit), 0) as hit, coalesce(sum(heap_blks_read), 0) as read
             from pg_statio_user_tables');
-
-        $bloatRows = DB::select('
-            select relname as table, n_dead_tup as dead
-            from pg_stat_user_tables
-            where n_dead_tup > 1000
-            order by n_dead_tup desc
-            limit 3');
 
         $size = $sizeRow instanceof stdClass && is_string($sizeRow->size ?? null) ? $sizeRow->size : 'n/a';
         $startedAt = $sizeRow instanceof stdClass && is_string($sizeRow->t ?? null) ? Carbon::parse($sizeRow->t) : null;
@@ -54,15 +66,12 @@ class DatabaseHealthWidget extends StatsOverviewWidget
 
         return [
             'size' => $size,
-            'uptime' => $startedAt?->diffForHumans() ?? 'n/a',
+            // A duration, not a moment: diffForHumans() would say "1 day ago".
+            'uptime' => $startedAt?->diff(now())->forHumans(['parts' => 2, 'join' => ' ']) ?? 'n/a',
             'hit' => $hit,
             'read' => $read,
             'connections' => is_numeric($connections) ? (int) $connections : 0,
-            'migrations' => DB::table('migrations')->count(),
-            'bloat' => array_map(
-                static fn (stdClass $row): string => $row->table.' ('.number_format((float) $row->dead).' dead)',
-                $bloatRows,
-            ),
+            'bloat' => app(DatabaseBloat::class)->report(),
         ];
     }
 
@@ -72,30 +81,65 @@ class DatabaseHealthWidget extends StatsOverviewWidget
     protected function getStats(): array
     {
         try {
-            /** @var array{size: string, uptime: string, hit: int, read: int, connections: int, migrations: int, bloat: array<int, string>} $s */
+            /** @var array{size: string, uptime: string, hit: int, read: int, connections: int, bloat: array{tables: list<array{name: string, waste: int}>, total_bytes: int, database_bytes: int|null}} $s */
             $s = Cache::remember('admin:database-health', now()->addMinutes(2), fn (): array => $this->collect());
         } catch (\Throwable) {
             return [
                 Stat::make('PostgreSQL', 'unreachable')
-                    ->description('connection failed — check postgresql17 on the roundup network (MEM1147)')
+                    ->description('connection failed — check the postgresql17 container and its network')
                     ->color('danger'),
             ];
         }
 
         $total = $s['hit'] + $s['read'];
         $ratio = $total > 0 ? round($s['hit'] / $total * 100, 1) : null;
+
         $bloat = $s['bloat'];
-        $bloatText = $bloat === [] ? 'no significant bloat' : implode(' · ', $bloat).' — autovacuum behind';
+        $tables = $bloat['tables'];
+        $count = count($tables);
+        $unnamed = $count - self::TABLES_NAMED;
+
+        $share = $bloat['database_bytes'] !== null && $bloat['database_bytes'] > 0
+            ? (int) round($bloat['total_bytes'] / $bloat['database_bytes'] * 100)
+            : null;
 
         return [
             Stat::make('Buffer cache hit ratio', $ratio === null ? 'n/a' : $ratio.'%')
                 ->description(number_format($s['hit']).' heap hits · '.number_format($s['read']).' disk reads since stats reset')
                 ->color($ratio === null ? 'gray' : ($ratio >= 99 ? 'success' : ($ratio >= 95 ? 'warning' : 'danger'))),
             Stat::make('Size', $s['size'])
-                ->description($s['connections'].' connections · up '.$s['uptime'].' · '.$s['migrations'].' migrations'),
-            Stat::make('Bloat watch', $bloat === [] ? 'clean' : count($bloat).' tables')
-                ->description($bloatText)
-                ->color($bloat === [] ? 'success' : 'warning'),
+                ->description($s['connections'].' connections · up '.$s['uptime']),
+            Stat::make('Bloat watch', $count === 0 ? 'clean' : self::bytes($bloat['total_bytes']).' in '.$count.' table'.($count === 1 ? '' : 's'))
+                ->description($count === 0
+                    ? 'no table holds much more space than its rows need'
+                    : implode('', [
+                        $share === null ? '' : $share.'% of the database is dead space: ',
+                        implode(', ', array_map(
+                            fn (array $table): string => $table['name'].' '.self::bytes($table['waste']),
+                            array_slice($tables, 0, self::TABLES_NAMED),
+                        )),
+                        $unnamed > 0 ? sprintf(', +%d more', $unnamed) : '',
+                        ' — a vacuum has not reclaimed it',
+                    ]))
+                ->color($count === 0 ? 'success' : 'warning'),
         ];
+    }
+
+    /**
+     * A byte count the way pg_size_pretty writes it: 1024 to a unit, and no
+     * decimal from 10 up.
+     */
+    private static function bytes(int $bytes): string
+    {
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $value = (float) $bytes;
+        $unit = 0;
+
+        while ($value >= 1024 && $unit < count($units) - 1) {
+            $value /= 1024;
+            $unit++;
+        }
+
+        return ($unit === 0 || $value >= 10 ? (string) (int) round($value) : number_format($value, 1)).' '.$units[$unit];
     }
 }
