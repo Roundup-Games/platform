@@ -63,8 +63,9 @@
 # ROLLBACK PROCEDURE (two flavors)
 #   1. Immediate flip-back (seconds, app still running): if the OLD slot
 #      container still exists (it is retired only AFTER the new one is
-#      verified publicly), its edge entry is one edit away:
-#        printf ':8199 {\n\treverse_proxy roundup-games-<old>:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t}\n}\n' \
+#      verified publicly), its edge entry is one edit away (keep it identical
+#      to write_edge_conf below — see that function for what each line is for):
+#        printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n\n:8199 {\n\treverse_proxy roundup-games-<old>:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' \
 #          > edge/Caddyfile
 #        docker exec roundup-games-edge caddy reload --config /etc/caddy/Caddyfile
 #   2. Full rollback (any time, old container already retired):
@@ -148,7 +149,26 @@ write_edge_conf() {  # $1 = blue|green
     # an insecure request, and emits http:// URLs for Livewire endpoints and
     # Filament's dynamically imported JS — mixed content the browser blocks
     # instantly (2026-11-04 incident: Filament actions silently dead).
-    printf ':8199 {\n\treverse_proxy roundup-games-%s:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t}\n}\n' "$1" > "$EDGE_CONF"
+    #
+    # The servers block: trusted_proxies and client_ip_headers are server
+    # options, and Caddy refuses them inside the site block. With them the
+    # edge trusts that range and resolves the visitor from that header
+    # into {client_ip}; header_up X-Forwarded-For {client_ip} hands that
+    # one address to the app. Cloudflare writes the visitor's address to
+    # CF-Connecting-IP, and the tunnel reaches :8199 from a private
+    # address. Without these lines the app saw the tunnel's own address
+    # (172.22.0.1) for every visitor: each per-IP throttle was one bucket
+    # for the whole site, and nothing recorded where a request came from
+    # (found 2026-12-24).
+    #
+    # Only the resolved address goes upstream, never the incoming
+    # X-Forwarded-For. Cloudflare appends the visitor to whatever the client
+    # sent, and the app trusts every proxy and reads the left-most entry —
+    # passed through, that header would let a client choose its own IP.
+    #
+    # No line may name a slot outside the reverse_proxy line: live_slot()
+    # reads the first roundup-games-<slot> in this file.
+    printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n\n:8199 {\n\treverse_proxy roundup-games-%s:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' "$1" > "$EDGE_CONF"
 }
 edge_reload() { docker exec "$EDGE" caddy reload --config /etc/caddy/Caddyfile >/dev/null; }
 
