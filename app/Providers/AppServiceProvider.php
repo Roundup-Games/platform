@@ -61,6 +61,7 @@ use App\Services\AttendanceService;
 use App\Services\CityDirectoryService;
 use App\Services\Discord\DiscordWebhookClient;
 use App\Services\EscalatedBladeRenderer;
+use App\Services\EscalatedRuleEvaluationService;
 use App\Services\ICal\ICalFeedRenderer;
 use App\Services\PostHogClient;
 use App\Services\PostHogFeatureFlag;
@@ -86,6 +87,7 @@ use Escalated\Laravel\Models\CustomField;
 use Escalated\Laravel\Models\Department;
 use Escalated\Laravel\Models\EscalationRule;
 use Escalated\Laravel\Models\Macro;
+use Escalated\Laravel\Models\Reply;
 use Escalated\Laravel\Models\Role;
 use Escalated\Laravel\Models\Skill;
 use Escalated\Laravel\Models\SlaPolicy;
@@ -93,6 +95,7 @@ use Escalated\Laravel\Models\Tag;
 use Escalated\Laravel\Models\Ticket;
 use Escalated\Laravel\Models\TicketStatus;
 use Escalated\Laravel\Models\Webhook;
+use Escalated\Laravel\Services\EscalationService;
 use Filament\Facades\Filament;
 use Filament\View\PanelsRenderHook;
 use GuzzleHttp\Client;
@@ -221,6 +224,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Escalated customer portal: use Blade renderer instead of default Inertia.
         $this->app->singleton(EscalatedUiRenderer::class, EscalatedBladeRenderer::class);
+
+        // Escalated rule evaluation, scheduled every five minutes, with the
+        // requester eager-loaded (see EscalatedRuleEvaluationService).
+        $this->app->bind(EscalationService::class, EscalatedRuleEvaluationService::class);
 
         // Request-scoped ops audit target (M079/S04): ops tools record the
         // entity they operate on; McpAuthentication drains it into the
@@ -755,6 +762,15 @@ class AppServiceProvider extends ServiceProvider
             // morph-map enforcement needs an alias or it throws. No stored
             // rows predate the alias (the account columns are new).
             'escalated_contact' => Contact::class,
+            // Attachment owners: an attachment belongs to one of escalated's
+            // own Ticket or Reply models, and the unedited package names the
+            // owner through getMorphClass() when it stores an attachment and
+            // when it eager-loads them. Without these aliases that call
+            // throws here. An owner recorded before the map was enforced is
+            // named by class instead; the migration that restores attachable_id
+            // (2026_12_24_231758) renames those rows to the aliases.
+            'escalated_reply' => Reply::class,
+            'escalated_ticket' => Ticket::class,
             // Badge evidence alias (M069 S05, D170/D209): the guild_linked
             // pointer at a DiscordGuildOrganizer opt-in row. Badge evidence
             // is the only morph use — no stored FQCN rows exist.

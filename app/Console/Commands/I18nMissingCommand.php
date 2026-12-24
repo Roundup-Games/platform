@@ -97,7 +97,7 @@ class I18nMissingCommand extends Command
                     $e['key'],
                     is_int($e['total_count'] ?? 0) ? $e['total_count'] : 0,
                     implode(', ', array_filter(is_array($e['locales'] ?? null) ? $e['locales'] : [], fn (mixed $v) => is_string($v))),
-                    mb_substr(is_string($e['first_url'] ?? '') ? $e['first_url'] : '', 0, 60),
+                    mb_substr(is_string($e['first_url'] ?? '') ? ($e['first_url'] ?? '') : '', 0, 60),
                     is_string($e['first_seen'] ?? '') ? $e['first_seen'] : '',
                 ])->toArray(),
             );

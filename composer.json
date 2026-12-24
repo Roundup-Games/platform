@@ -137,8 +137,7 @@
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi",
-            "@php artisan filament:upgrade",
-            "test -f scripts/patch-escalated-uuid.sh && bash scripts/patch-escalated-uuid.sh || true"
+            "@php artisan filament:upgrade"
         ],
         "post-install-cmd": [
             "@install-hooks"
@@ -171,6 +170,13 @@
         "optimize-autoloader": true,
         "platform": {
             "php": "8.5"
+        },
+        "policy": {
+            "advisories": {
+                "ignore-id": {
+                    "PKSA-fzw3-cjhk-3239": "openspout ODS/XLSX reader memory exhaustion (DoS). filament/actions pins openspout ^4.23 and no fixed 4.x exists (the fix is 5.17.0). This app only WRITES XLSX through Filament exporters and has no import path, so the vulnerable readers are unreachable. Remove this entry once filament/actions allows openspout ^5.17."
+                }
+            }
         },
         "preferred-install": "dist",
         "sort-packages": true,

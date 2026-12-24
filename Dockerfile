@@ -130,9 +130,6 @@ RUN --mount=type=cache,target=/tmp/composer-cache \
 COPY --chown=www-data:www-data . .
 COPY --from=frontend --chown=www-data:www-data /app/public/build /var/www/html/public/build
 
-# Patch third-party packages that assume int user IDs (we use UUIDs)
-RUN bash scripts/patch-escalated-uuid.sh
-
 # Regenerate the package-discovery cache from the prod vendor. Any host cache
 # (which may reference dev-only providers like laravel/pail, absent under
 # --no-dev) is discarded so artisan boots cleanly. Belt-and-suspenders with
