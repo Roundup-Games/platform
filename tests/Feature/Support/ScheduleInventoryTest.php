@@ -77,3 +77,20 @@ it('pins the overlap-guard flags the concurrency comments promise', function () 
             ->and($event->withoutOverlapping)->toBeTrue();
     }
 });
+
+it('schedules the helpdesk purge once a night, single-server and overlap-guarded', function () {
+    // The trash never emptied before 2026-12-24: nothing ran
+    // escalated:purge-expired, so tickets trashed in July were still in it
+    // in December. The command deletes for good whatever has sat 30 days in
+    // the trash, so it is pinned to one run a night — a copy-paste casualty
+    // that made it more frequent would delete sooner, not just more often.
+    $purge = collect(ScheduleInventory::events())->first(
+        fn (Event $event): bool => TaskIdentity::command($event) === 'escalated:purge-expired'
+    );
+
+    expect($purge)->not->toBeNull()
+        ->and($purge->expression)->toBe('35 3 * * *')
+        ->and($purge->onOneServer)->toBeTrue()
+        ->and($purge->withoutOverlapping)->toBeTrue()
+        ->and($purge->expiresAt)->toBe(10);
+});

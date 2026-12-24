@@ -220,6 +220,12 @@ Schedule::command('escalated:run-automations')->everyMinute()->onOneServer();
 Schedule::command('escalated:wake-snoozed-tickets')->everyFiveMinutes()->onOneServer();
 Schedule::command('escalated:close-resolved')->dailyAt('02:00')->onOneServer();
 Schedule::command('escalated:purge-activities')->dailyAt('03:30')->onOneServer();
+// Empties the trash: a ticket is deleted for good 30 days after it was put
+// there. It also purges closed tickets, attachments and audit logs, but only
+// once an admin sets a retention period for them (all "never" until then).
+// Nothing ran it until 2026-12-24, so tickets trashed in July were still in
+// the trash in December. Deleting is not re-entrant, hence the overlap guard.
+Schedule::command('escalated:purge-expired')->dailyAt('03:35')->onOneServer()->withoutOverlapping(10);
 
 // Short link maintenance — entity-driven expiry + expired link cleanup + analytics retention
 Schedule::command('short-links:prune --days=90')->dailyAt('03:00')->onOneServer();
