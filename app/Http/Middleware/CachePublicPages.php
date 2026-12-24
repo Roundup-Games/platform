@@ -52,6 +52,14 @@ class CachePublicPages
         'verification.*',
         // Public event-registration form — POSTs a CSRF-guarded action.
         'events.register',
+        // The public contact form, for the same reason. It was left out of
+        // this list until 2026-12-24: the edge cached /contact with a dead
+        // token and no Set-Cookie, so a cookieless visitor's first submit
+        // got 419 and only the retry worked.
+        'contact',
+        // Two-step invite opt-out: a CSRF-guarded POST, on a URL that is
+        // one recipient's own.
+        'invite.optout.show',
         // Operator surfaces (separate guard; their session cookie is not
         // the main app's, so edge cookie-bypass rules cannot cover them).
         'escalated.*',
