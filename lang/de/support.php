@@ -42,6 +42,17 @@ return [
     'validation_issue_type_required' => 'Bitte wähle einen Problemtyp.',
     'validation_issue_type_invalid' => 'Der gewählte Problemtyp ist nicht gültig.',
     // Rate limit
+    'error_email_rate_limited' => 'Zu viele Nachrichten von dieser Adresse. Bitte versuche es später noch einmal.',
+    // Contact form bot check
+    'error_bot_check_failed' => 'Wir konnten nicht prüfen, ob Du ein Mensch bist. Bitte versuche es noch einmal.',
+    // Guest ticket confirmation mail. This mail never echoes what the
+    // submitter wrote — see App\Notifications\GuestTicketConfirmation.
+    'subject_contact_confirmation' => 'Wir haben Deine Nachricht erhalten — :reference',
+    'body_contact_confirmation_received' => 'Danke, dass Du Dich meldest — Deine Nachricht ist bei unserem Support-Team und wir antworten an diese E-Mail-Adresse.',
+    'body_contact_confirmation_reference' => 'Deine Referenz: :reference',
+    'body_contact_confirmation_portal' => 'Du kannst Deine Anfrage in unserem Support-Portal mit dieser Referenz und Deiner E-Mail-Adresse nachschlagen.',
+    'action_open_support_portal' => 'Support-Portal öffnen',
+    'body_contact_confirmation_keep_reference' => 'Hebe diese E-Mail auf, dann hast Du die Referenz griffbereit.',
     // Account issue types
     'field_issue_account_access' => 'Kontozugang',
     'field_issue_login_issue' => 'Anmeldeproblem',

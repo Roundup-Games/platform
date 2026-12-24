@@ -108,6 +108,7 @@ describe('ContactPage', function () {
         $department = Department::where('name', 'Contact')->first();
 
         post(route('contact.submit'), [
+            'form_loaded_at' => now()->subSeconds(30)->timestamp,
             'name' => 'John Doe',
             'email' => 'john@example.com',
             'subject' => 'Question about events',
@@ -136,6 +137,7 @@ describe('ContactPage', function () {
         $department = Department::where('name', 'Contact')->first();
 
         actingAs($user)->post(route('contact.submit'), [
+            'form_loaded_at' => now()->subSeconds(30)->timestamp,
             'name' => $user->name,
             'email' => $user->email,
             'subject' => 'Auth user question',
@@ -156,6 +158,7 @@ describe('ContactPage', function () {
 
     it('works without a subject', function () {
         post(route('contact.submit'), [
+            'form_loaded_at' => now()->subSeconds(30)->timestamp,
             'name' => 'Jane Doe',
             'email' => 'jane@example.com',
             'message' => 'Hello there!',
@@ -208,6 +211,7 @@ describe('ContactPage', function () {
 
     it('displays success message after submission', function () {
         post(route('contact.submit'), [
+            'form_loaded_at' => now()->subSeconds(30)->timestamp,
             'name' => 'John Doe',
             'email' => 'john@example.com',
             'message' => 'Test message.',

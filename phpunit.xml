@@ -20,6 +20,11 @@
         <env name="DB_CONNECTION" value="pgsql"/>
         <env name="DB_DATABASE" value="roundup_games_test"/>
         <env name="DB_URL" value=""/>
+        <!-- Turnstile's check off unless a test opts in via config(['services.turnstile.enabled' => true]).
+             A developer's .env may hold real keys, and every contact-form submission would then be
+             refused for lack of a widget token. This pins the switch, not the keys: an empty
+             <env> value is overwritten from .env (Dotenv treats an empty variable as unset). -->
+        <env name="TURNSTILE_ENABLED" value="false"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

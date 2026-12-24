@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Dto\ContactFormSubmission;
+use App\Enums\ContactFormVerdict;
 use App\Enums\SafetyTool;
 use App\Enums\SafetyToolCategory;
 use App\Models\Campaign;
@@ -10,12 +12,15 @@ use App\Models\User;
 use App\SEO\AlgorithmsSchema;
 use App\SEO\FaqPageSchema;
 use App\SEO\OrganizationSchema;
+use App\Services\Cloudflare\TurnstileClient;
+use App\Services\ContactFormGate;
 use Escalated\Laravel\Models\Department;
 use Escalated\Laravel\Models\Ticket;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use RalphJSmit\Laravel\SEO\SchemaCollection;
 use RalphJSmit\Laravel\SEO\Support\SEOData;
@@ -124,7 +129,11 @@ class PageController extends Controller
             description: __('pages.seo_description_contact', ['brand' => is_string($b = config('company.display_name')) ? $b : '']),
         ));
 
-        return view('pages.contact');
+        $turnstile = app(TurnstileClient::class);
+
+        return view('pages.contact', [
+            'turnstileSiteKey' => $turnstile->isEnabled() ? $turnstile->siteKey() : null,
+        ]);
     }
 
     public function faq(): View
@@ -238,6 +247,14 @@ class PageController extends Controller
             'message' => ['required', 'string', 'max:5000'],
         ]);
 
+        $gate = app(ContactFormGate::class);
+        $submission = $this->contactFormSubmission($request, $validated['email']);
+        $verdict = $gate->screen($submission);
+
+        if ($verdict !== ContactFormVerdict::Accepted) {
+            return $this->refuseContactSubmission($verdict);
+        }
+
         $category = $validated['category'] ?? 'general';
         $isAccountRecovery = $category === 'account_recovery';
 
@@ -255,6 +272,7 @@ class PageController extends Controller
             'description' => $validated['message'],
             'priority' => 'medium',
             'department_id' => $department->id,
+            'metadata' => $submission->metadata(),
         ];
         if ($isAccountRecovery) {
             $baseTicketData['ticket_type'] = 'account_recovery';
@@ -272,6 +290,59 @@ class PageController extends Controller
             ]);
         }
 
+        $gate->recordAcceptance($submission->email);
+
         return redirect()->route('contact')->with('success', __('common.content_thank_you_for_your_message'));
+    }
+
+    /**
+     * Answer a submission the gate refused. The honeypot and time-trap
+     * verdicts are answered like an accepted one on purpose, so a script
+     * cannot tell which defence it tripped — see
+     * {@see ContactFormVerdict::isAnsweredLikeSuccess()}.
+     */
+    private function refuseContactSubmission(ContactFormVerdict $verdict): RedirectResponse
+    {
+        if ($verdict->isAnsweredLikeSuccess()) {
+            return redirect()->route('contact')->with('success', __('common.content_thank_you_for_your_message'));
+        }
+
+        throw ValidationException::withMessages([
+            'form' => __($verdict->refusalMessageKey()),
+        ]);
+    }
+
+    /**
+     * The validated request as the gate reads it.
+     */
+    private function contactFormSubmission(Request $request, string $email): ContactFormSubmission
+    {
+        $turnstileToken = $request->input('cf-turnstile-response');
+
+        return new ContactFormSubmission(
+            email: $email,
+            honeypotFilled: filled($request->input('website')),
+            formLoadedAt: $this->formLoadedAt($request),
+            turnstileToken: is_scalar($turnstileToken) ? (string) $turnstileToken : null,
+            clientIp: $request->ip(),
+            userAgent: $request->userAgent(),
+        );
+    }
+
+    /**
+     * When the form was rendered, as epoch seconds, or null when the request
+     * does not carry a plausible timestamp.
+     */
+    private function formLoadedAt(Request $request): ?int
+    {
+        $submittedAt = $request->input('form_loaded_at');
+
+        if (! is_scalar($submittedAt) || ! ctype_digit((string) $submittedAt)) {
+            return null;
+        }
+
+        $loadedAt = (int) $submittedAt;
+
+        return $loadedAt > 0 ? $loadedAt : null;
     }
 }

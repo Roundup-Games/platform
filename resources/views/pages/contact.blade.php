@@ -1,5 +1,11 @@
 <x-public-layout>
 
+    @if ($turnstileSiteKey !== null)
+        @push('head-links')
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        @endpush
+    @endif
+
     <x-hero :title="__('pages.content_contact_us')" :subtitle="__('common.content_have_a_question_suggestion_or')" />
 
     <section class="py-16 sm:py-20 bg-surface">
@@ -18,8 +24,26 @@
                         </div>
                     @endif
 
+                    @error('form')
+                        <div class="mb-6 p-4 bg-error-container border border-error/20 rounded-lg" role="alert">
+                            <p class="text-sm text-on-error-container">{{ $message }}</p>
+                        </div>
+                    @enderror
+
                     <form method="POST" action="{{ route('contact.submit') }}" class="space-y-5">
                         @csrf
+
+                        {{-- Time trap: the server drops a submission posted sooner
+                             than ContactFormGate::MIN_FORM_AGE_SECONDS after this
+                             page was rendered. --}}
+                        <input type="hidden" name="form_loaded_at" value="{{ now()->getTimestamp() }}" />
+
+                        {{-- Honeypot: hidden and out of the tab order, so a person
+                             never fills it; a script that completes every field
+                             does, and the server drops the submission. --}}
+                        <div class="hidden" aria-hidden="true">
+                            <input type="text" name="website" tabindex="-1" autocomplete="off" />
+                        </div>
 
                         {{-- Category --}}
                         <div>
@@ -86,6 +110,14 @@
                                 <p id="message-error" class="mt-1 text-sm text-error">{{ $message }}</p>
                             @enderror
                         </div>
+
+                        @if ($turnstileSiteKey !== null)
+                            <div
+                                class="cf-turnstile"
+                                data-sitekey="{{ $turnstileSiteKey }}"
+                                data-theme="auto"
+                            ></div>
+                        @endif
 
                         <button type="submit"
                             class="inline-flex items-center px-6 py-3 bg-primary text-on-primary rounded-xl font-semibold hover:brightness-110 transition-all text-sm">

@@ -51,6 +51,17 @@ return [
     'validation_issue_type_required' => 'Please select an issue type.',
     'validation_issue_type_invalid' => 'The selected issue type is not valid.',
     // Rate limit
+    'error_email_rate_limited' => 'Too many messages from this address. Please try again later.',
+    // Contact form bot check
+    'error_bot_check_failed' => 'We couldn\'t check that you\'re human. Please try again.',
+    // Guest ticket confirmation mail. This mail never echoes what the
+    // submitter wrote — see App\Notifications\GuestTicketConfirmation.
+    'subject_contact_confirmation' => 'We received your message — :reference',
+    'body_contact_confirmation_received' => 'Thanks for reaching out — your message is with our support team and we\'ll reply to this email address.',
+    'body_contact_confirmation_reference' => 'Your reference: :reference',
+    'body_contact_confirmation_portal' => 'You can look up your request in our support portal with this reference and your email address.',
+    'action_open_support_portal' => 'Open support portal',
+    'body_contact_confirmation_keep_reference' => 'Keep this email so you have the reference handy.',
     // Account issue types
     'field_issue_account_access' => 'Account Access',
     'field_issue_login_issue' => 'Login Issue',

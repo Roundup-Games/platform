@@ -121,6 +121,20 @@ return [
         'scope' => ['identify', 'email', 'guilds'],
     ],
 
+    'turnstile' => [
+        // Cloudflare Turnstile bot check on public forms (the guest contact
+        // form). It is on when both keys are set. The switch takes the check
+        // off without touching the keys — an outage of challenges.cloudflare.com
+        // turns the form away (fail closed), so leave it off rather than
+        // remove the keys until Cloudflare is back. With the check off, the
+        // form still runs its honeypot, time trap and per-mailbox limit.
+        'enabled' => (bool) env('TURNSTILE_ENABLED', true),
+        // Keys: Cloudflare dashboard → Turnstile → Add widget.
+        'site_key' => env('TURNSTILE_SITE_KEY'),
+        'secret' => env('TURNSTILE_SECRET'),
+        'verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
         // Svix signing secret from the Resend webhook dashboard. Used by
