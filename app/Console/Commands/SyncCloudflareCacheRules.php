@@ -308,6 +308,15 @@ class SyncCloudflareCacheRules extends Command
         // the edge (2026-11-04 incident). "ends_with" covers dynamic
         // segments (e.g. /en/events/{slug}/register) within the Free
         // plan's expression vocabulary.
+        //
+        // This list and CachePublicPages::ALWAYS_PRIVATE_ROUTES are two
+        // halves of one list: a page with a CSRF token has to be on both.
+        // The origin's private headers are not enough on their own — the
+        // rule overrides the origin's TTLs (edge_ttl and browser_ttl
+        // below), so a page missing here is cached whatever the origin
+        // says. The contact form and the invite opt-out were missing from
+        // both until 2026-12-24, and from only this one for a few hours
+        // after that.
         $exclusions = [
             'ends_with(http.request.uri.path, "/login")',
             'ends_with(http.request.uri.path, "/register")',
@@ -315,6 +324,8 @@ class SyncCloudflareCacheRules extends Command
             'http.request.uri.path contains "/forgot-password"',
             'http.request.uri.path contains "/reset-password"',
             'http.request.uri.path contains "/verify-email"',
+            'ends_with(http.request.uri.path, "/contact")',
+            'http.request.uri.path contains "/invite-optout/"',
         ];
         $exclusionExpression = 'not ('.implode(' or ', $exclusions).')';
 

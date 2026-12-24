@@ -37,6 +37,177 @@ function cf_dry_run_output(): string
     return (string) preg_replace('/\s+/', ' ', Artisan::output());
 }
 
+/**
+ * The "Public pages" rule's expression, as the command would apply it.
+ */
+function cf_public_rule_expression(): string
+{
+    preg_match('/\[roundup-auto\] Public pages.*?Expression:\s*(.*?)\s*Edge TTL:/', cf_dry_run_output(), $matches);
+
+    return $matches[1] ?? '';
+}
+
+/**
+ * Would Cloudflare cache this request under the "Public pages" rule?
+ *
+ * @param  array{path: string, cookie?: string}  $request
+ */
+function cf_public_rule_caches(array $request): bool
+{
+    return (new CfRulesetExpression(cf_public_rule_expression()))
+        ->matches(['path' => $request['path'], 'cookie' => $request['cookie'] ?? '']);
+}
+
+/**
+ * Evaluate a ruleset expression written in the vocabulary the cache rules
+ * use: eq, starts_with, ends_with, contains, and, or, not, parentheses and
+ * double-quoted strings. Enough to ask of a rule the question that matters
+ * — would it cache this request? — instead of reading the expression as a
+ * string, which cannot tell a clause inside its `not ( ... )` group from one
+ * outside it.
+ */
+final class CfRulesetExpression
+{
+    /** @var list<string> */
+    private array $tokens;
+
+    private int $position = 0;
+
+    public function __construct(string $expression)
+    {
+        preg_match_all('/"[^"]*"|\(|\)|,|[A-Za-z_][A-Za-z0-9_.]*/', $expression, $matches);
+
+        /** @var list<string> $tokens */
+        $tokens = array_values(array_filter($matches[0], is_string(...)));
+        $this->tokens = $tokens;
+    }
+
+    /**
+     * @param  array{path: string, cookie: string}  $request
+     */
+    public function matches(array $request): bool
+    {
+        $this->position = 0;
+        $result = $this->or($request);
+
+        expect($this->position)->toBe(count($this->tokens), 'the whole expression is consumed');
+
+        return $result;
+    }
+
+    /**
+     * @param  array{path: string, cookie: string}  $request
+     */
+    private function or(array $request): bool
+    {
+        $value = $this->and($request);
+
+        while ($this->peek() === 'or') {
+            $this->take();
+            // The right-hand side is always evaluated, so the cursor reaches its end.
+            $value = $this->and($request) || $value;
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param  array{path: string, cookie: string}  $request
+     */
+    private function and(array $request): bool
+    {
+        $value = $this->term($request);
+
+        while ($this->peek() === 'and') {
+            $this->take();
+            $value = $this->term($request) && $value;
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param  array{path: string, cookie: string}  $request
+     */
+    private function term(array $request): bool
+    {
+        if ($this->peek() === 'not') {
+            $this->take();
+
+            return ! $this->term($request);
+        }
+
+        if ($this->peek() === '(') {
+            $this->take();
+            $value = $this->or($request);
+            $this->expect(')');
+
+            return $value;
+        }
+
+        $first = $this->take();
+
+        if (in_array($first, ['starts_with', 'ends_with'], true)) {
+            $this->expect('(');
+            $field = $this->take();
+            $this->expect(',');
+            $argument = $this->literal();
+            $this->expect(')');
+            $haystack = $this->field($request, $field);
+
+            return $first === 'starts_with' ? str_starts_with($haystack, $argument) : str_ends_with($haystack, $argument);
+        }
+
+        $operator = $this->take();
+        $argument = $this->literal();
+        $haystack = $this->field($request, $first);
+
+        return match ($operator) {
+            'eq' => $haystack === $argument,
+            'contains' => str_contains($haystack, $argument),
+            default => throw new RuntimeException("The cache rules do not use the operator '{$operator}'."),
+        };
+    }
+
+    /**
+     * @param  array{path: string, cookie: string}  $request
+     */
+    private function field(array $request, string $field): string
+    {
+        return match ($field) {
+            'http.request.uri.path' => $request['path'],
+            'http.cookie' => $request['cookie'],
+            default => throw new RuntimeException("The cache rules do not use the field '{$field}'."),
+        };
+    }
+
+    private function literal(): string
+    {
+        $token = $this->take();
+
+        if (! str_starts_with($token, '"') || ! str_ends_with($token, '"')) {
+            throw new RuntimeException("Expected a quoted string, found '{$token}'.");
+        }
+
+        return substr($token, 1, -1);
+    }
+
+    private function peek(): ?string
+    {
+        return $this->tokens[$this->position] ?? null;
+    }
+
+    private function take(): string
+    {
+        return $this->tokens[$this->position++] ?? throw new RuntimeException('The expression ended early.');
+    }
+
+    private function expect(string $token): void
+    {
+        expect($this->take())->toBe($token);
+    }
+}
+
 describe('SyncCloudflareCacheRules — public expression exclusions', function () {
     test('excludes auth-form paths from the cached path set', function () {
         $output = cf_dry_run_output();
@@ -56,6 +227,34 @@ describe('SyncCloudflareCacheRules — public expression exclusions', function (
             ->and($output)->toContain('starts_with(http.request.uri.path, "/de/")')
             ->and($output)->toContain('not http.cookie contains "roundup-games-session"')
             ->and($output)->toContain('not http.cookie contains "XSRF-TOKEN"');
+    });
+});
+
+// The exclusion list above is one half of CachePublicPages::ALWAYS_PRIVATE_ROUTES,
+// and the rule overrides the origin's TTLs: a page missing here is cached
+// whatever the origin says. The contact form and the invite opt-out were
+// missing from it until 2026-12-24. Reading the expression cannot tell a
+// clause inside its `not ( ... )` group from one outside it, so these cases
+// evaluate the rule as Cloudflare would.
+describe('SyncCloudflareCacheRules — the public rule, evaluated', function () {
+    test('does not cache a page whose form carries a CSRF token', function (string $path) {
+        expect(cf_public_rule_caches(['path' => $path]))->toBeFalse();
+    })->with([
+        '/en/contact',
+        '/de/contact',
+        '/en/invite-optout/'.str_repeat('a', 64),
+        // The auth pages and the event-registration form, as before.
+        '/en/login',
+        '/en/events/a-game-slug/register',
+    ]);
+
+    test('still caches ordinary public pages for a visitor without a session', function (string $path) {
+        expect(cf_public_rule_caches(['path' => $path]))->toBeTrue();
+    })->with(['/en', '/de', '/en/about', '/de/some/public/page']);
+
+    test('caches nothing for a visitor who has a session cookie', function () {
+        expect(cf_public_rule_caches(['path' => '/en', 'cookie' => 'roundup-games-session=abc']))->toBeFalse();
+        expect(cf_public_rule_caches(['path' => '/en', 'cookie' => 'other=x; XSRF-TOKEN=abc']))->toBeFalse();
     });
 });
 
