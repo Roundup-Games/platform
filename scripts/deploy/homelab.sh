@@ -63,8 +63,10 @@
 # ROLLBACK PROCEDURE (two flavors)
 #   1. Immediate flip-back (seconds, app still running): if the OLD slot
 #      container still exists (it is retired only AFTER the new one is
-#      verified publicly), its edge entry is one edit away (keep it identical
-#      to write_edge_conf below — see that function for what each line is for):
+#      verified publicly), its edge entry is one edit away. This is the
+#      routing minimum: write_edge_conf below writes the full file, access
+#      log included, and the next deploy puts that back (see that function
+#      for what each line is for):
 #        printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n\n:8199 {\n\treverse_proxy roundup-games-<old>:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' \
 #          > edge/Caddyfile
 #        docker exec roundup-games-edge caddy reload --config /etc/caddy/Caddyfile
@@ -168,7 +170,23 @@ write_edge_conf() {  # $1 = blue|green
     #
     # No line may name a slot outside the reverse_proxy line: live_slot()
     # reads the first roundup-games-<slot> in this file.
-    printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n\n:8199 {\n\treverse_proxy roundup-games-%s:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' "$1" > "$EDGE_CONF"
+    #
+    # Access log: what reaches this origin after Cloudflare. A request the
+    # WAF blocks or challenges never gets here, so these lines are the
+    # traffic that survived it. They go to the container's stdout — Docker
+    # caps that at 50 MB, one file, by the daemon default — as JSON with the
+    # visitor's address in client_ip; Caddy redacts Cookie and Authorization
+    # by default. Two things stay out. The query string, on both the access
+    # logger and the default one that reports an upstream failure together
+    # with the request: share and unsubscribe tokens travel there, and that
+    # error line was the one place a token could otherwise reach disk. And
+    # the container's own health check (loopback, every 15s), which would
+    # otherwise be most of the file. log_skip takes a named matcher only,
+    # and a site-level "log default" beside the access logger fails Caddy's
+    # include/exclude check — so the default logger's format is set in the
+    # global options block. [?], not \?, keeps a backslash out of this
+    # format string.
+    printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t\tclient_ip_headers CF-Connecting-IP\n\t}\n\tlog {\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest>uri regexp "^([^?]*)[?].*" "${1}"\n\t\t\t}\n\t\t}\n\t}\n}\n\n:8199 {\n\tlog {\n\t\toutput stdout\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest>uri regexp "^([^?]*)[?].*" "${1}"\n\t\t\t}\n\t\t}\n\t}\n\t@loopback remote_ip 127.0.0.1\n\tlog_skip @loopback\n\treverse_proxy roundup-games-%s:8080 {\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n}\n' "$1" > "$EDGE_CONF"
 }
 edge_reload() { docker exec "$EDGE" caddy reload --config /etc/caddy/Caddyfile >/dev/null; }
 
