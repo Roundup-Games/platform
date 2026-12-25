@@ -8,19 +8,21 @@ use Escalated\Laravel\Models\Department;
 use Escalated\Laravel\Models\EscalationRule;
 use Escalated\Laravel\Models\Ticket;
 use Escalated\Laravel\Services\EscalationService;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\LazyLoadingViolationException;
 
 /*
  * Escalated evaluates its escalation rules on the tickets it fetched bare, then
  * runs each rule's actions; the escalate action fires TicketStatusChanged, whose
  * listener reads $ticket->requester. Loaded one ticket at a time that is a
  * requester query per escalated ticket — the command runs every five minutes —
- * and under this app's strict mode (lazy loading disabled outside production)
- * the action dies on the first one. Escalated catches that exception and logs a
- * warning, so nothing fails anywhere while the ticket's notifications are lost.
- * The requester used to be eager-loaded by editing the vendor package after
- * every install; App\Services\EscalatedRuleEvaluationService carries that now.
- * These pins keep it wired and effective.
+ * and under this app's strict mode (lazy loading refused outside production) the
+ * action dies on every ticket of a result that holds more than one. Escalated
+ * catches that exception and logs a warning, so nothing fails anywhere while the
+ * tickets' notifications are lost. The requester used to be eager-loaded by
+ * editing the vendor package after every install;
+ * App\Services\EscalatedRuleEvaluationService carries that now. These pins keep
+ * it wired and effective.
  */
 
 /**
@@ -76,17 +78,34 @@ it('escalates several tickets under an active rule without lazy-loading their re
     seedRoles();
     $reporter = User::factory()->create(['profile_complete' => true]);
     $tickets = collect(range(1, 3))->map(fn () => agedTicketUnderEscalationRule($reporter));
-    Log::spy();
 
-    $this->artisan('escalated:evaluate-escalations')
-        ->expectsOutputToContain('3 tickets affected')
-        ->assertSuccessful();
+    // Strict mode reports a lazy load the moment it is refused. Reading that
+    // report names the model and the relation whatever else the run logs: the
+    // log is the environment's (CI has no VAPID keys, so the first push logs
+    // one warning), and Escalated's own wording is not this app's to pin.
+    $lazyLoads = [];
+    Model::handleLazyLoadingViolationUsing(function (Model $model, string $relation, LazyLoadingViolationException $exception) use (&$lazyLoads): void {
+        if (! $model->exists || $model->wasRecentlyCreated) {
+            return;
+        }
+
+        $lazyLoads[] = $model::class.'.'.$relation;
+
+        throw $exception;
+    });
+
+    try {
+        $this->artisan('escalated:evaluate-escalations')
+            ->expectsOutputToContain('3 tickets affected')
+            ->assertSuccessful();
+    } finally {
+        Model::handleLazyLoadingViolationUsing(null);
+    }
 
     foreach (Ticket::query()->whereKey($tickets->pluck('id'))->get() as $ticket) {
         expect($ticket->status)->toBe(TicketStatus::Escalated);
         expect($ticket->priority)->toBe(TicketPriority::Urgent);
     }
 
-    // A lazy-loaded requester would surface only as a logged warning.
-    Log::shouldNotHaveReceived('warning');
+    expect($lazyLoads)->toBe([]);
 });
